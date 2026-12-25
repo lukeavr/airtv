@@ -351,3 +351,18 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(catalogue.search("garden").count == 1 && catalogue.card("show:sea life:") != nil)
     }
 }
+
+@Suite struct LibraryForTVTests {
+    @Test func versionFollowsTheLibrary() throws {
+        let library = Library([
+            download(1, "Sea.Life.S01", [file(1, "Sea.Life.S01/Sea.Life.S01E01.1080p.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E01.1080p.srt")]),
+            download(2, "Garden.Route.2019.1080p", [file(1, "Garden.Route.2019.1080p/Garden.Route.2019.1080p.mkv")]),
+        ])
+        let made = LibraryForTV(Catalogue(library, Matches()), library, movieKey: "a")
+        #expect(made.version == LibraryForTV(Catalogue(library, Matches()), library, movieKey: "a").version)
+        #expect(made.version != LibraryForTV(Catalogue(library, Matches()), library, movieKey: "b").version)
+        #expect(made.parts.count == 1 && made.parts[0].titles.map(\.kind) == ["movie", "show"])
+        let episode = made.parts[0].titles[1].files[0]
+        #expect(episode.season == 1 && episode.episodes == [1] && episode.srt?.count == 1 && episode.detail.hasPrefix("1080p"))
+    }
+}

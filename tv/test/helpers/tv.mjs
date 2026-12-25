@@ -12,6 +12,7 @@ const root = join(fileURLToPath(import.meta.url), '../../..');
 const sample = join(root, '../ios/Fixtures/sample.mkv');
 const STUB_PORT = 9100;
 const BOX_PORT = 9200;
+const MOVIE_PORT = 9201;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -77,6 +78,26 @@ export function startTorBox() {
   return box;
 }
 
+/** The Movie Database, for one show. */
+export function startMovieDatabase() {
+  return http
+    .createServer((request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      const isKnown = url.searchParams.get('api_key') === 'sample-movie-pass';
+      const reply = {
+        '/3/tv/7': {
+          episode_run_time: [42],
+          credits: { cast: [{ name: 'Sample Actor' }] },
+          content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-G' }] },
+        },
+        '/3/tv/7/season/2': { episodes: [{ episode_number: 1, name: 'High tide', overview: 'The water comes up.', runtime: 41 }] },
+      }[url.pathname];
+      response.writeHead(isKnown && reply ? 200 : 404);
+      response.end(JSON.stringify(reply ?? {}));
+    })
+    .listen(MOVIE_PORT);
+}
+
 export const link = (name) => `http://localhost:${BOX_PORT}/video/${name}`;
 export const badLink = `http://localhost:${BOX_PORT}/bad/file`;
 
@@ -94,6 +115,7 @@ export class SimulatedTV {
         STUB_PORT: String(STUB_PORT),
         STUB_DATABASE: this.database,
         AIRTV_TORBOX: torbox,
+        AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });
     await until('the service', () => this.call('log').then(() => true, () => false));
@@ -159,6 +181,12 @@ export class SimulatedTV {
         }
         set.call(this, name, value);
       };
+    });
+    // Plain colours instead of The Movie Database's pictures.
+    await page.route('https://image.tmdb.org/**', (route) => {
+      const hue = [...route.request().url()].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+      const body = `<svg xmlns="http://www.w3.org/2000/svg" width="342" height="342"><linearGradient id="a" x2="1" y2="1"><stop stop-color="hsl(${hue} 45% 45%)"/><stop offset="1" stop-color="hsl(${hue + 50} 45% 18%)"/></linearGradient><rect width="342" height="342" fill="url(#a)"/></svg>`;
+      return route.fulfill({ contentType: 'image/svg+xml', body });
     });
     await page.goto(`file://${join(root, 'dist/app/index.html')}`);
   }

@@ -110,7 +110,7 @@ struct VersionButtons: View {
                         if let choose { choose(video) } else { navigation.play(card, video, season: season, episode: episode) }
                     } label: {
                         if video == usual { Image(systemName: "checkmark") }
-                        Text(Self.describe(video))
+                        Text(video.detail)
                         Text(video.fileName)
                     }
                 }
@@ -122,12 +122,6 @@ struct VersionButtons: View {
         let titles = TitleStore.shared.catalogue
         guard let card = titles.card(for: video.id), card.folder == nil, let entry = titles.entry(for: video.id) else { return false }
         return card.versions(season: entry.season, episode: entry.episodes.first).count > 1
-    }
-
-    /// Such as "4K, HDR, 24 GB".
-    private static func describe(_ video: Video) -> String {
-        [Title.quality(of: "\(video.fileName) \(video.path.first ?? "")"), video.size.formatted(.byteCount(style: .file))]
-            .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

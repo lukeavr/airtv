@@ -44,6 +44,8 @@ export interface Store {
 export type Call = (method: string, params: object) => Promise<any>;
 
 const KIND = 'app.airtv.tv.service:1';
+/** Rows can hold a part of the library, so a few at a time keeps each reply small. */
+const PAGE = 50;
 
 /** Uses the TV's own database, DB8. */
 export class DatabaseStore implements Store {
@@ -64,7 +66,7 @@ export class DatabaseStore implements Store {
       });
       let page: string | undefined;
       do {
-        const reply = await this.call('find', { query: { from: KIND, ...(page ? { page } : {}) } });
+        const reply = await this.call('find', { query: { from: KIND, limit: PAGE, ...(page ? { page } : {}) } });
         for (const row of reply.results ?? []) {
           this.ids.set(row.name, row._id);
           values.set(row.name, JSON.parse(row.value));

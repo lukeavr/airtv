@@ -1,5 +1,6 @@
 import type { AppEvent, AppReport, Card } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
+import { LibraryScreens, type PlayRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
 import { button, clock, type Direction, el, icon, moveFocus, timeLeft } from './ui';
@@ -10,6 +11,8 @@ const SKIP = 10;
 const LONG_SKIP = 30;
 const PANEL_TIME = 5000;
 const NEXT_TIME = 5 * 60 * 1000;
+/** How long OK is held before it means something else than a press. */
+const HOLD_TIME = 700;
 
 const KEYS: Record<number, string> = {
   13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down', 461: 'back', 27: 'back',
@@ -44,6 +47,12 @@ let nextTimer = 0;
 let skipTarget: number | null = null;
 let skipTimer = 0;
 
+const library = new LibraryScreens(
+  stage,
+  (request) => void openFile(request),
+  () => screen === 'ready' && !code && draw(),
+);
+
 // Telling the service
 
 function report(extra: Partial<AppReport> = {}): void {
@@ -64,7 +73,7 @@ const player = new Player(document.getElementById('video')!, {
     if (player.job) report({ failed: { file: player.job.file, reason } });
     problem = reason;
     const { job } = player;
-    retry = () => job && openFile(job, job.next);
+    retry = () => job && openFile({ file: job.file, title: job.title, next: job.next });
     show('error');
   },
   ended() {
@@ -92,20 +101,20 @@ function begin(handoff: Handoff): void {
 }
 
 /** Starts a video with a link that the TV asks TorBox for. */
-async function openFile({ file, title }: FileRef, next?: FileRef[]): Promise<void> {
+async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> {
   player.stop();
   show('player');
-  const reply = await call(`${SERVICE}/open`, { file, title, folder: '', next });
+  const reply = await call(`${SERVICE}/open`, { folder: '', ...request });
   if (screen !== 'player' || player.job) return;
   if (reply.returnValue) return begin(reply.handoff);
   problem = reply.reason ?? 'torbox';
-  retry = () => void openFile({ file, title }, next);
+  retry = () => void openFile(request);
   show('error');
 }
 
 function playNext(): void {
   const [following, ...rest] = player.job?.next ?? [];
-  if (following) void openFile(following, rest);
+  if (following) void openFile({ ...following, next: rest });
 }
 
 function stop(): void {
@@ -144,6 +153,7 @@ function finishSkip(): void {
 // Screens
 
 function show(next: Screen): void {
+  if (screen === 'ready' && next !== 'ready' && !library.isEmpty) library.leave();
   screen = next;
   clearTimeout(nextTimer);
   if (next === 'next') nextTimer = window.setTimeout(stop, NEXT_TIME);
@@ -170,6 +180,7 @@ function first(node: HTMLElement): HTMLElement {
 }
 
 function drawReady(): void {
+  if (!library.isEmpty) return library.draw();
   const at = Math.max(0, Array.from(stage.querySelectorAll('.card')).indexOf(document.activeElement!));
   const row = cards.map((card, index) => {
     const share = card.duration ? card.position / card.duration : 0;
@@ -177,7 +188,7 @@ function drawReady(): void {
     fill.style.width = `${share * 100}%`;
     const node = button(
       'card',
-      () => void openFile(card),
+      () => void openFile({ file: card.file, title: card.title }),
       el('span', 'name', card.title),
       el('span', 'progress', el('span', 'left', card.duration ? timeLeft(card.duration - card.position) : clock(card.position)), el('span', 'track', fill)),
     );
@@ -435,8 +446,36 @@ function playerKey(key: string): void {
   if (panelOpen) hidePanelSoon();
 }
 
-function otherKey(key: string): void {
-  if (key === 'ok') (document.activeElement as HTMLElement | null)?.click();
+/** OK is being held on a button that does something else then. */
+let held: { node: HTMLElement; timer: number; repeats: boolean } | null = null;
+
+function pressOk(isRepeat: boolean): void {
+  const node = document.activeElement as HTMLElement | null;
+  if (held) held.repeats = held.repeats || isRepeat;
+  else if (!isRepeat && screen === 'ready' && !code && node?.dataset.hold !== undefined) {
+    const timer = window.setTimeout(() => {
+      const wasHeld = held?.repeats;
+      held = null;
+      // Some remotes do not report letting go. Without repeats, this was a normal press.
+      if (wasHeld) node.dispatchEvent(new Event('hold'));
+      else node.click();
+    }, HOLD_TIME);
+    held = { node, timer, repeats: false };
+  } else if (!isRepeat) node?.click();
+}
+
+function releaseOk(): void {
+  if (!held) return;
+  clearTimeout(held.timer);
+  held.node.click();
+  held = null;
+}
+
+function otherKey(key: string, isRepeat: boolean): void {
+  const inLibrary = screen === 'ready' && !code && !library.isEmpty;
+  if (key === 'ok') pressOk(isRepeat);
+  else if (inLibrary && ['left', 'right', 'up', 'down'].includes(key)) library.move(key as Direction, isRepeat);
+  else if (inLibrary && key === 'back' && library.back()) return;
   else if (['left', 'right', 'up', 'down'].includes(key)) moveFocus(stage, key as Direction);
   else if (key === 'back') {
     if (code) void call(`${SERVICE}/cancelPairing`);
@@ -450,10 +489,11 @@ document.addEventListener('keydown', (event) => {
   if (!key) return;
   event.preventDefault();
   if (screen === 'player' && !code) playerKey(key);
-  else if (!event.repeat || key !== 'ok') otherKey(key);
+  else otherKey(key, event.repeat);
 });
 
 document.addEventListener('keyup', (event) => {
+  if (KEYS[event.keyCode] === 'ok') releaseOk();
   if (['left', 'right', 'rewind', 'forward'].includes(KEYS[event.keyCode])) finishSkip();
 });
 
@@ -477,7 +517,9 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
   switch (message.event) {
     case 'snapshot':
       ({ tvName, cards } = message);
+      Object.assign(library, { cards, tvName });
       if (screen === 'ready' && !code) draw();
+      void library.refresh(message.library);
       break;
     case 'pairing':
       code = message.code;

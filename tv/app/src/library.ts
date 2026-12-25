@@ -1,0 +1,433 @@
+import type { About, Card } from '../../../shared/internal';
+import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
+import { call, SERVICE } from './luna';
+import { type Place, Titles } from './titles';
+import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
+
+type Page =
+  | { name: 'home'; focus?: string }
+  | { name: 'all'; kind: Title['kind']; focus?: string; shown: number }
+  | { name: 'title'; id: string; season?: number; focus?: string };
+
+export interface PlayRequest extends FileRef {
+  folder: string;
+  position?: number;
+  srt?: FileRef[];
+  next: FileRef[];
+}
+
+const PICTURES = 'https://image.tmdb.org/t/p';
+const ROW = 24;
+const ACROSS = 7;
+const AT_ONCE = ACROSS * 12;
+const NAMES = { show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
+
+/** The library's screens: rows of posters, everything of one kind, and the page of a title. */
+export class LibraryScreens {
+  readonly titles = new Titles();
+  cards: Card[] = [];
+  tvName = '';
+  private version = '';
+  private pages: Page[] = [{ name: 'home' }];
+  private about = new Map<string, About>();
+  /** The title and place whose files are being chosen from. */
+  private choosing?: { title: Title; place?: Place };
+
+  constructor(private stage: HTMLElement, private play: (request: PlayRequest) => void, private changed: () => void) {}
+
+  get isEmpty(): boolean {
+    return !this.titles.list.length;
+  }
+
+  /** Fetches what is new since the last time. */
+  async refresh(version: string): Promise<void> {
+    const { watched } = await call(`${SERVICE}/watched`);
+    if (watched) this.titles.watched = watched;
+    if (version !== this.version || !version) {
+      const list: Title[] = [];
+      for (;;) {
+        const reply = await call(`${SERVICE}/library`, { from: list.length });
+        // Another library arrived meanwhile, and its own message will follow.
+        if (!reply.returnValue || reply.version !== version) return;
+        list.push(...reply.titles);
+        if (!reply.titles.length || list.length >= reply.total) break;
+      }
+      this.version = version;
+      this.titles.set(list);
+      this.about.clear();
+    }
+    this.changed();
+  }
+
+  // Moving between pages
+
+  private get page(): Page {
+    return this.pages[this.pages.length - 1];
+  }
+
+  private remember(): void {
+    this.page.focus = (document.activeElement as HTMLElement | null)?.dataset.id ?? this.page.focus;
+  }
+
+  private open(page: Page): void {
+    this.remember();
+    this.pages.push(page);
+    this.draw();
+  }
+
+  /** Returns false when there is nothing to go back to. */
+  back(): boolean {
+    if (this.choosing) {
+      this.choosing = undefined;
+      this.draw();
+      return true;
+    }
+    if (this.pages.length === 1) return false;
+    this.pages.pop();
+    this.draw();
+    return true;
+  }
+
+  /** Called before another screen takes over, so that the focus is still in place later. */
+  leave(): void {
+    if (!this.choosing) this.remember();
+    this.choosing = undefined;
+  }
+
+  // Drawing
+
+  draw(): void {
+    const { page } = this;
+    if (this.stage.querySelector('.library') && !this.choosing) this.keepFocus();
+    let content: HTMLElement;
+    if (page.name === 'title') {
+      const title = this.titles.get(page.id);
+      if (!title) {
+        this.pages = [{ name: 'home' }];
+        return this.draw();
+      }
+      content = this.drawTitle(title, page);
+    } else content = page.name === 'all' ? this.drawAll(page) : this.drawHome();
+    content.classList.add('library');
+    this.stage.replaceChildren(content, ...(this.choosing ? [this.drawChoice(this.choosing)] : []));
+    if (this.choosing) this.stage.querySelector<HTMLElement>('.choice button')?.focus();
+    else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector('button'));
+  }
+
+  /** Only when the page is still the one on the screen. */
+  private keepFocus(): void {
+    const id = (document.activeElement as HTMLElement | null)?.dataset.id;
+    if (id && this.stage.querySelector<HTMLElement>('.library')?.dataset.page === this.pageName) this.page.focus = id;
+  }
+
+  private get pageName(): string {
+    const { page } = this;
+    return page.name === 'title' ? page.id : page.name === 'all' ? page.kind : 'home';
+  }
+
+  private find(id?: string): HTMLElement | null {
+    return id ? this.stage.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`) : null;
+  }
+
+  private drawHome(): HTMLElement {
+    const { list } = this.titles;
+    const recent = [...list].sort((a, b) => b.added - a.added).slice(0, ROW);
+    const continuing = this.titles.continuing(this.cards);
+    return this.screen(
+      el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
+      continuing.length > 0 && this.row('Continue Watching', continuing.map((card) => this.continueCard(card))),
+      this.row('Recently added', recent.map((title) => this.poster(title, 'recent'))),
+      ...(['show', 'movie', 'folder'] as const).map((kind) => {
+        const all = list.filter((title) => title.kind === kind);
+        if (!all.length) return false;
+        const posters = all.slice(0, ROW).map((title) => this.poster(title, kind));
+        if (all.length > ROW) {
+          posters.push(this.focusable(`all:${kind}`, button('poster', () => this.open({ name: 'all', kind, shown: AT_ONCE }), el('span', 'picture', el('span', 'tile', `See all ${all.length}`)))));
+        }
+        return this.row(NAMES[kind], posters);
+      }),
+    );
+  }
+
+  private drawAll(page: Extract<Page, { name: 'all' }>): HTMLElement {
+    const all = this.titles.list.filter((title) => title.kind === page.kind);
+    const rows: HTMLElement[] = [];
+    for (let at = 0; at < Math.min(all.length, page.shown); at += ACROSS) {
+      rows.push(this.line(all.slice(at, at + ACROSS).map((title) => this.poster(title, page.kind))));
+    }
+    return this.screen(el('header', '', el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', String(all.length))), ...rows);
+  }
+
+  private drawTitle(title: Title, page: Extract<Page, { name: 'title' }>): HTMLElement {
+    const { titles } = this;
+    const current = titles.current(title);
+    const season = page.season ?? current?.season;
+    page.season = season;
+    const about = this.lookUp(title, season);
+    const record = titles.record(title, current);
+    const started = record && !record.watched && record.position >= 1;
+    const seasons = titles.seasons(title);
+    const facts = [
+      title.year && String(title.year),
+      about?.certificate,
+      title.kind === 'show' ? (seasons.length === 1 ? '1 season' : `${seasons.length} seasons`) : title.kind === 'folder' ? `${title.files.length} videos` : about?.minutes && length(about.minutes),
+      title.rating && `★ ${title.rating.toFixed(1)}`,
+      ...(title.genres ?? []).slice(0, 3),
+    ].filter(Boolean) as string[];
+    const label = `${started ? 'Resume' : 'Play'}${current ? ` S${current.season} E${current.episode}` : ''}`;
+    const actions = title.kind !== 'folder' && [
+      first(this.playButton('play', 'pill', title, current, el('span', 'label', icon('play'), label), started && el('span', 'left', timeLeft(record!.duration - record!.position)))),
+      started && this.focusable('beginning', button('pill', () => this.start(title, titles.version(title, current), 0), 'From the beginning')),
+      titles.versions(title, current).length > 1 && this.focusable('files', button('pill', () => this.choose(title, current), 'Choose a file')),
+    ];
+    const screen = this.screen(
+      el(
+        'div',
+        `about ${title.kind}`,
+        el('h1', '', title.name),
+        el('p', 'facts', facts.join('  ·  ')),
+        actions && this.line(actions),
+        title.overview && el('p', 'overview', title.overview),
+        about && about.cast.length > 0 && el('p', 'cast', `With ${about.cast.join(', ')}`),
+      ),
+      seasons.length > 1 &&
+        this.line(
+          seasons.map((number) =>
+            this.focusable(`season:${number}`, button(number === season ? 'season chosen' : 'season', () => this.showSeason(page, number), number ? `Season ${number}` : 'Specials')),
+          ),
+        ),
+      season !== undefined &&
+        this.line(titles.episodes(title, season).map((episode) => this.episode(title, { season, episode }, about, current?.season === season && current.episode === episode))),
+      ...(title.kind === 'folder' ? this.drawFiles(title) : []),
+    );
+    if (title.backdrop) screen.prepend(el('div', 'backdrop', picture(title.backdrop, 'w1280')));
+    return screen;
+  }
+
+  private showSeason(page: Extract<Page, { name: 'title' }>, season: number): void {
+    page.season = season;
+    this.draw();
+  }
+
+  private drawFiles(title: Title): HTMLElement[] {
+    const rows: HTMLElement[] = [];
+    const files = [...title.files].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+    for (let at = 0; at < files.length; at += 3) {
+      rows.push(
+        this.line(
+          files.slice(at, at + 3).map((file) => {
+            const node = this.focusable(file.file, button('card', () => this.start(title, file), el('span', 'name', file.title), this.progress(this.titles.watched[file.file]) ?? el('span', 'left', file.detail)));
+            return at === 0 && file === files[0] ? first(node) : node;
+          }),
+        ),
+      );
+    }
+    return rows;
+  }
+
+  private drawChoice({ title, place }: { title: Title; place?: Place }): HTMLElement {
+    const usual = this.titles.version(title, place);
+    return el(
+      'div',
+      'choice',
+      el(
+        'div',
+        'files',
+        el('h2', '', `Files for ${title.name}${place ? `, S${place.season} E${place.episode}` : ''}`),
+        ...this.titles.versions(title, place).map((file) => {
+          const node = button('file', () => this.start(title, file, undefined, place), el('span', 'detail', (file === usual ? '✓ ' : '') + file.detail), el('span', 'quiet', file.name));
+          return el('div', 'line', node);
+        }),
+      ),
+    );
+  }
+
+  // Parts
+
+  private screen(...children: Child[]): HTMLElement {
+    const node = el('main', '', ...children);
+    node.dataset.page = this.pageName;
+    return node;
+  }
+
+  /** Buttons beside each other. Up and down move between lines. */
+  private line(children: Child[]): HTMLElement {
+    return el('div', 'line', ...children);
+  }
+
+  private row(name: string, children: HTMLElement[]): HTMLElement {
+    return el('section', '', el('h2', '', name), this.line(children));
+  }
+
+  private focusable<Node extends HTMLElement>(id: string, node: Node): Node {
+    node.dataset.id = id;
+    return node;
+  }
+
+  private poster(title: Title, row: string): HTMLElement {
+    const record = title.kind === 'movie' ? this.titles.record(title) : undefined;
+    return this.focusable(
+      `${row}:${title.id}`,
+      button(
+        'poster',
+        () => this.open({ name: 'title', id: title.id }),
+        el('span', 'picture', el('span', 'tile', title.name), title.poster && picture(title.poster, 'w342'), record && !record.watched && record.position >= 60 && track(record.position / record.duration)),
+        el('span', 'name', title.name),
+      ),
+    );
+  }
+
+  private continueCard(card: Card): HTMLElement {
+    const known = this.titles.of(card.file);
+    const file = known?.file;
+    const place = file?.season === undefined ? '' : `S${file.season} E${file.episodes![0]}, `;
+    const press = () =>
+      known ? this.start(known.title, known.file) : this.play({ file: card.file, title: card.title, folder: card.folder, next: [] });
+    const node = button(
+      'still',
+      press,
+      el('span', 'picture', el('span', 'tile', known?.title.name ?? card.title), known?.title.backdrop && picture(known.title.backdrop, 'w780'), track(card.duration ? card.position / card.duration : 0)),
+      el('span', 'name', known?.title.name ?? card.title),
+      el('span', 'left', place + timeLeft(card.duration - card.position)),
+    );
+    return first(this.focusable(`continue:${card.file}`, node));
+  }
+
+  private episode(title: Title, place: Place, about: About | undefined, isCurrent: boolean): HTMLElement {
+    const known = about?.episodes.find((episode) => episode.number === place.episode);
+    const record = this.titles.record(title, place);
+    const still = known?.still ?? title.backdrop;
+    const node = this.playButton(
+      `episode:${place.season}:${place.episode}`,
+      'still episode',
+      title,
+      place,
+      el('span', 'picture', el('span', 'tile', `Episode ${place.episode}`), still && picture(still, 'w300'), record && !record.watched && record.position >= 1 && track(record.position / record.duration)),
+      el('span', 'left', `Episode ${place.episode}${record?.watched ? ', watched' : known?.minutes ? `, ${length(known.minutes)}` : ''}`),
+      el('span', 'name', known?.name ?? this.titles.version(title, place).title),
+      known?.overview && el('span', 'overview', known.overview),
+    );
+    if (isCurrent) node.classList.add('current');
+    return node;
+  }
+
+  /** Plays the usual file. Holding OK lists every file. */
+  private playButton(id: string, className: string, title: Title, place: Place | undefined, ...children: Child[]): HTMLElement {
+    const node = this.focusable(id, button(className, () => this.start(title, this.titles.version(title, place), undefined, place), ...children));
+    node.dataset.hold = '';
+    node.addEventListener('hold', () => this.choose(title, place));
+    return node;
+  }
+
+  private progress(record?: { position: number; duration: number; watched: boolean }): HTMLElement | undefined {
+    if (record?.watched) return el('span', 'left', 'Watched');
+    if (!record || record.position < 1 || !record.duration) return undefined;
+    return el('span', 'progress', el('span', 'left', timeLeft(record.duration - record.position)), track(record.position / record.duration));
+  }
+
+  // Actions
+
+  private choose(title: Title, place?: Place): void {
+    this.remember();
+    this.choosing = { title, place };
+    this.draw();
+  }
+
+  private start(title: Title, file: TitleFile, position?: number, place?: Place): void {
+    if (position === undefined && title.kind !== 'folder') {
+      const record = this.titles.record(title, place ?? (file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] }));
+      position = record && !record.watched ? record.position : 0;
+    }
+    this.play({ file: file.file, title: file.title, folder: title.name, position, srt: file.srt, next: this.titles.following(file.file) });
+  }
+
+  /** What is known now. The rest is asked for, and drawn when it arrives. */
+  private lookUp(title: Title, season?: number): About | undefined {
+    const id = `${title.id}/${season ?? ''}`;
+    const known = this.about.get(id);
+    if (!known) {
+      this.about.set(id, { cast: [], episodes: [] });
+      void call(`${SERVICE}/about`, { id: title.id, season }).then((reply) => {
+        if (!reply.returnValue) return void this.about.delete(id);
+        this.about.set(id, reply.about);
+        const { page } = this;
+        if (page.name === 'title' && page.id === title.id) this.changed();
+      });
+    }
+    return known;
+  }
+
+  // Remote
+
+  move(direction: Direction, isHeld: boolean): void {
+    const area = this.choosing ? this.stage.querySelector('.choice')! : this.stage;
+    const from = document.activeElement as HTMLElement | null;
+    const line = from?.closest<HTMLElement>('.line');
+    if (!from || !line) return this.focus(area.querySelector('button'));
+    if (direction === 'left' || direction === 'right') {
+      const all = Array.from(line.querySelectorAll('button'));
+      return this.focus(all[all.indexOf(from as HTMLButtonElement) + (direction === 'left' ? -1 : 1)], isHeld);
+    }
+    const lines = Array.from(area.querySelectorAll<HTMLElement>('.line'));
+    const at = lines.indexOf(line);
+    const next = lines[at + (direction === 'up' ? -1 : 1)];
+    if (next) this.focus(this.nearest(next, from), isHeld);
+    else if (direction === 'up') this.stage.querySelector('.library')?.scrollTo({ top: 0, behavior: 'smooth' });
+    if (direction === 'down' && at >= lines.length - 3) this.showMore();
+  }
+
+  /** The episode to carry on with, the chosen season, or else the button closest to straight above or below. */
+  private nearest(line: HTMLElement, from: HTMLElement): HTMLElement | null {
+    const chosen = line.querySelector<HTMLElement>('.current, .chosen');
+    if (chosen) return chosen;
+    const middle = (node: HTMLElement) => node.getBoundingClientRect().left + node.offsetWidth / 2;
+    const target = middle(from);
+    const all = Array.from(line.querySelectorAll<HTMLElement>('button'));
+    return all.sort((a, b) => Math.abs(middle(a) - target) - Math.abs(middle(b) - target))[0] ?? null;
+  }
+
+  private showMore(): void {
+    const { page } = this;
+    if (page.name !== 'all' || page.shown >= this.titles.list.length) return;
+    const screen = this.stage.querySelector('.library')!;
+    const all = this.titles.list.filter((title) => title.kind === page.kind);
+    for (let at = page.shown; at < Math.min(all.length, page.shown + AT_ONCE); at += ACROSS) {
+      screen.append(this.line(all.slice(at, at + ACROSS).map((title) => this.poster(title, page.kind))));
+    }
+    page.shown += AT_ONCE;
+  }
+
+  private focus(node: HTMLElement | null | undefined, isHeld = false): void {
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    const isFirst = this.stage.querySelector('.line') === node.closest('.line');
+    // The first line keeps what is above it on the screen.
+    if (isFirst) this.stage.querySelector('.library')?.scrollTo({ top: 0 });
+    node.scrollIntoView({ block: isFirst ? 'nearest' : 'center', inline: 'center', behavior: isHeld ? 'auto' : 'smooth' });
+  }
+}
+
+function first<Node extends HTMLElement>(node: Node): Node {
+  node.dataset.first = '';
+  return node;
+}
+
+/** Lies over a tile with the name, which shows when there is no picture. */
+function picture(path: string, size: string): HTMLImageElement {
+  const node = el('img');
+  node.loading = 'lazy';
+  node.alt = '';
+  node.addEventListener('error', () => node.remove());
+  node.src = `${PICTURES}/${size}${path}`;
+  return node;
+}
+
+function track(share: number): HTMLElement {
+  const fill = el('span', 'fill');
+  fill.style.width = `${Math.min(1, share || 0) * 100}%`;
+  return el('span', 'track', fill);
+}
+
+function length(minutes: number): string {
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}

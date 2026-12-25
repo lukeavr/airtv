@@ -41,6 +41,8 @@ enum Message {
         var appOpen: Bool
         var hasKey: Bool
         var storage: String?
+        /// The version of the library that the TV has. Nil when AirTV on the TV is too old to show one.
+        var library: String?
     }
 
     struct Track: Codable, Equatable { var language: String; var name: String; var format: String }

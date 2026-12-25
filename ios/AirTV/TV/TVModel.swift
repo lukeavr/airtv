@@ -122,6 +122,9 @@ final class TVModel {
         return welcome
     }
 
+    @ObservationIgnored private var libraryOnTV: String?
+    @ObservationIgnored private var sendingLibrary: Task<Void, Never>?
+
     private func connected(_ welcome: Message.Welcome) {
         isRecognised = true
         isReconnecting = false
@@ -130,8 +133,27 @@ final class TVModel {
         connection.send("positions", Message.Positions(records: Array(app.positions.changed(since: paired?.synced ?? 0).prefix(500))))
         remember { $0.synced = TVConnection.now }
         if !welcome.hasKey { sendKey() }
+        libraryOnTV = welcome.library
+        libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
         log("connected, app \(welcome.appVersion)")
+    }
+
+    /// Sends the library when the TV has another one. The TV keeps it, and then works by itself.
+    func libraryChanged() {
+        sendingLibrary?.cancel()
+        let titles = TitleStore.shared
+        // A device without a key for The Movie Database does not replace a library that has pictures.
+        guard isRecognised, let libraryOnTV, titles.isReady, titles.waiting == 0, !titles.key.isEmpty || libraryOnTV.isEmpty else { return }
+        let (catalogue, library, key) = (titles.catalogue, app.library, titles.key)
+        guard !catalogue.cards.isEmpty else { return }
+        sendingLibrary = Task {
+            let made = await Task.detached(priority: .utility) { LibraryForTV(catalogue, library, movieKey: key) }.value
+            guard !Task.isCancelled, isRecognised, made.version != self.libraryOnTV else { return }
+            for part in made.parts { connection.send("library", part) }
+            self.libraryOnTV = made.version
+            log("library sent, \(catalogue.cards.count) titles in \(made.parts.count) parts")
+        }
     }
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }

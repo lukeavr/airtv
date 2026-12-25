@@ -4,6 +4,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport } from '../../../shared/internal';
 import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
+import type { Library } from './library';
 import { log } from './log';
 import type { Positions } from './positions';
 import type { Config, Extras } from './store';
@@ -46,6 +47,7 @@ export class Hub {
   constructor(
     private config: Config,
     private positions: Positions,
+    private library: Library,
     private storage: string,
     private appVersion: string,
     private saveConfig: () => void,
@@ -140,6 +142,9 @@ export class Hub {
       case 'control':
         if (this.appOpen) this.app?.({ event: 'control', control: body });
         return;
+      case 'library':
+        if (this.library.receive(link, body)) this.sendSnapshot();
+        return;
       case 'positions':
         return this.receivePositions(link, body.records);
       case 'tv.rename':
@@ -167,6 +172,7 @@ export class Hub {
         appOpen: this.appOpen,
         hasKey: this.config.torboxKey !== '',
         storage: this.storage,
+        library: this.library.version,
       },
       id,
     );
@@ -268,7 +274,10 @@ export class Hub {
 
   private forget(link: Link): void {
     this.config.devices = this.config.devices.filter((device) => device.id !== link.deviceId);
-    if (!this.config.devices.length) this.config.torboxKey = '';
+    if (!this.config.devices.length) {
+      this.config.torboxKey = '';
+      this.library.clear();
+    }
     this.saveConfig();
     this.sendSnapshot();
     const { deviceId } = link;
@@ -334,6 +343,7 @@ export class Hub {
       tvName: this.config.tvName,
       cards: this.positions.continueWatching(),
       hasKey: this.config.torboxKey !== '',
+      library: this.library.version,
     });
   }
 }

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { badLink, link, Remote, SimulatedTV, sleep, startTorBox, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startTorBox, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
 const iphone = new Remote('iphone', 'Sample iPhone');
 let box;
+let movies;
 
 before(async () => {
   box = startTorBox();
+  movies = startMovieDatabase();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -19,6 +21,8 @@ after(async () => {
   await tv.stop();
   box.server.closeAllConnections();
   box.server.close();
+  movies.closeAllConnections();
+  movies.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -194,6 +198,78 @@ test('positions are shared between devices, and the newest wins', async () => {
   iphone.close();
 });
 
+const episode = (file, season, number, extra = {}) => ({
+  file, title: `Sea Life S${season} E${number}`, name: `Sea.Life.S0${season}E0${number}.mkv`, detail: '1080p, 2 GB', folder: `torrent:7/${season}`, season, episodes: [number], ...extra,
+});
+
+test('the library arrives in parts, and playing a show starts where it was left', async () => {
+  assert.equal((await ipad.hello()).body.library, '');
+  const show = {
+    id: 'show:7', kind: 'show', name: 'Sea Life', year: 2020, genres: ['Animation'], overview: 'Fish.', rating: 7.5, poster: '/p.jpg', added: 2,
+    files: [episode('torrent:7:1', 1, 1), episode('torrent:7:2', 1, 2), episode('torrent:7:4', 2, 1, { detail: '4K, 9 GB' }), episode('torrent:8:4', 2, 1)],
+  };
+  const others = Array.from({ length: 70 }, (_, index) => ({
+    id: `movie:${index}`, kind: 'movie', name: `Movie ${index}`, added: 1,
+    files: [{ file: `usenet:9:${index}`, title: `Movie ${index}`, name: 'a.mkv', detail: '1 GB', folder: `usenet:9:${index}` }],
+  }));
+  const send = (part, titles) => ipad.send('library', { version: 'one', part, parts: 2, movieKey: 'sample-movie-pass', titles });
+  send(0, [show]);
+  send(1, others);
+  await until('the library', async () => (await tv.text()).includes('See all 70'));
+  const now = Date.now();
+  ipad.send('positions', {
+    records: [
+      { file: 'torrent:7:2', title: '', folder: '', position: 0, duration: 300, watched: true, changed: now, device: '' },
+      { file: 'torrent:8:4', title: 'Sea Life S2 E1', folder: '', position: 120, duration: 300, watched: false, changed: now - 1, device: '' },
+    ],
+  });
+  await until('the show in Continue Watching', () => tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:8:4"]')));
+  await tv.page.evaluate(() => document.querySelector('[data-id="show:show:7"]').focus());
+  await tv.key('Enter');
+  // The first season was watched to its end last, so the show carries on with the next one.
+  await until('the page of the show', async () => /Resume S2 E1/.test(await tv.text()));
+  await until('the details', async () => /High tide/.test(await tv.text()) && /TV-G/.test(await tv.text()) && /With Sample Actor/.test(await tv.text()));
+  await tv.key('ArrowDown');
+  await tv.key('ArrowDown');
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'episode:2:1');
+  await tv.key('ArrowUp');
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'season:2');
+  await tv.key('ArrowUp');
+
+  // Holding OK lists the files. The one watched last has the tick.
+  await tv.page.keyboard.down('Enter');
+  await tv.page.keyboard.down('Enter');
+  await until('the files', async () => (await tv.text()).includes('Files for Sea Life, S2 E1'));
+  await tv.page.keyboard.up('Enter');
+  assert.match(await tv.text(), /✓ 1080p, 2 GB/);
+  assert.equal((await tv.video()).count, 0);
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  const state = await ipad.next('state', playing);
+  assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
+  assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
+
+  // Back returns to the show, then to the library.
+  await tv.tvKey(461);
+  await tv.tvKey(461);
+  await until('the page of the show', async () => (await tv.text()).includes('High tide'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'show:show:7');
+});
+
+test('a normal press plays, also on remotes that do not report letting go', async () => {
+  await tv.key('Enter');
+  await until('the page of the show', async () => /Resume S2 E1/.test(await tv.text()));
+  ipad.received.length = 0;
+  await tv.page.keyboard.down('Enter');
+  await ipad.next('state', playing);
+  await tv.page.keyboard.up('Enter');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await tv.key('Escape');
+});
+
 test('the service carries on when the app closes, and everything survives a restart', async () => {
   const { certificate } = ipad;
   ipad.received.length = 0;
@@ -208,6 +284,8 @@ test('the service carries on when the app closes, and everything survives a rest
   const { body } = await ipad.hello();
   assert.equal(ipad.certificate, certificate, 'the TV has the same identity');
   assert.equal(body.hasKey, true);
+  assert.equal(body.library, 'one');
+  await until('the library', async () => (await tv.text()).includes('See all 70'));
 });
 
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
@@ -222,10 +300,11 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   assert.equal((await iphone.hello()).body.hasKey, true, 'another device still uses the key');
   iphone.send('device.forget');
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
+  await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
 });
 
 test('nothing went wrong in the app, and the log holds no private details', async () => {
   assert.deepEqual(tv.errors, []);
   const log = JSON.stringify((await tv.call('log')).events);
-  assert.ok(!/sample-box-pass|http|holiday|localhost/i.test(log), log);
+  assert.ok(!/sample-box-pass|sample-movie-pass|http|holiday|sea life|localhost/i.test(log), log);
 });

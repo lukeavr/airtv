@@ -1,4 +1,4 @@
-import type { Card } from '../../../shared/internal';
+import type { Card, Watched } from '../../../shared/internal';
 import type { PositionRecord } from '../../../shared/protocol';
 import type { Extras, Store, StoredPosition } from './store';
 
@@ -44,6 +44,13 @@ export class Positions {
       .filter((record) => !record.watched && record.position >= 60)
       .slice(0, CARDS)
       .map(({ file, title, folder, position, duration }) => ({ file, title, folder, position, duration }));
+  }
+
+  /** Everything known, for the marks in the library. */
+  all(): Record<string, Watched> {
+    const all: Record<string, Watched> = {};
+    this.records.forEach(({ position, duration, watched, changed }, file) => (all[file] = { position, duration, watched, changed }));
+    return all;
   }
 
   private newest(): StoredPosition[] {

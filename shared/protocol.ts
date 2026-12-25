@@ -99,3 +99,47 @@ export const IDLE: PlaybackState = {
   subtitle: 'off',
   tracks: NO_TRACKS,
 };
+
+/** One movie, show or folder of other videos. The iPad or iPhone makes these, because it does the matching. */
+export interface Title {
+  /** Such as `movie:603`, in The Movie Database. Other IDs mean that there is no match. */
+  id: string;
+  kind: 'movie' | 'show' | 'folder';
+  name: string;
+  year?: number;
+  genres?: string[];
+  overview?: string;
+  rating?: number;
+  /** Paths of pictures at The Movie Database. */
+  poster?: string;
+  backdrop?: string;
+  /** Milliseconds since 1970. */
+  added: number;
+  /** The largest file comes first. */
+  files: TitleFile[];
+}
+
+export interface TitleFile {
+  file: string;
+  title: string;
+  /** The original file name. */
+  name: string;
+  /** Such as "4K, HDR, 24 GB". */
+  detail: string;
+  /** The folder it is in, for finding the next video. */
+  folder: string;
+  season?: number;
+  episodes?: number[];
+  srt?: FileRef[];
+}
+
+/** The library is sent in parts, because one message can hold 1 MB. */
+export interface LibraryPart {
+  /** Changes when anything in the library changes. */
+  version: string;
+  part: number;
+  parts: number;
+  /** The key for The Movie Database, or empty. */
+  movieKey: string;
+  titles: Title[];
+}

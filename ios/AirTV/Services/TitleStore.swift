@@ -74,6 +74,7 @@ final class TitleStore {
             guard !Task.isCancelled else { return }
             catalogue = made
             isReady = true
+            if waiting == 0 { TVModel.shared.libraryChanged() }
         }
         arranging = task
         await task.value
@@ -87,8 +88,7 @@ final class TitleStore {
         looking = Task {
             let wanted = catalogue.guesses.filter { matches.needsLookup($0.key) }.map(\.value)
             waiting = wanted.count
-            guard !wanted.isEmpty else { return }
-            defer { if !Task.isCancelled { waiting = 0 } }
+            guard !wanted.isEmpty else { return TVModel.shared.libraryChanged() }
             do {
                 for kind in [Guess.Kind.movie, .show] where genres[kind] == nil { genres[kind] = try await database.genres(kind) }
                 let genres = genres
@@ -109,7 +109,7 @@ final class TitleStore {
                             found += 1
                         }
                         waiting -= 1
-                        if waiting % Self.showEvery == 0 {
+                        if waiting > 0, waiting % Self.showEvery == 0 {
                             save()
                             await arrange()
                         }
@@ -125,6 +125,7 @@ final class TitleStore {
                 problem = error.localizedDescription
                 EventLog.shared.add("Titles: stopped, \(error is MovieDatabase.Failure ? "\(error)" : "error")")
             }
+            waiting = 0
             save()
             await arrange()
         }
