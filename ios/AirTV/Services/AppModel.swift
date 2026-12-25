@@ -202,11 +202,10 @@ final class AppModel {
         TitleStore.shared.catalogue.continuing(positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }, positions)
     }
 
-    func save(_ video: Video, position: Double, duration: Double, watched: Bool? = nil) {
-        let isWatched = watched ?? (duration > 0 && position / duration >= Positions.watchedShare)
+    func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
         positions.put(PositionRecord(
             file: video.id.description, title: video.title, folder: video.folderName, position: position, duration: duration,
-            watched: isWatched, changed: Self.now, device: UIDevice.current.name
+            watched: watched, changed: Self.now, device: UIDevice.current.name
         ))
         SavedFile<Positions>("positions").save(positions)
     }

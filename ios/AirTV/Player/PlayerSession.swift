@@ -33,6 +33,9 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var watcher: Task<Void, Never>?
     @ObservationIgnored private var hasLeft = false
     @ObservationIgnored private let startsPaused: Bool
+    @ObservationIgnored private var viewing: Viewing
+    /// The player still says that the video has ended for a moment after going back from the end.
+    @ObservationIgnored private var isLeavingEnd = false
     @ObservationIgnored private(set) var isClosed = false
     @ObservationIgnored private var leaving: Task<Void, Never>?
 
@@ -44,6 +47,11 @@ final class PlayerSession: Identifiable {
         self.video = video
         resumeAt = position
         startsPaused = paused
+        viewing = Self.viewing(video)
+    }
+
+    private static func viewing(_ video: Video) -> Viewing {
+        Viewing(isWatched: TitleStore.shared.catalogue.isWatched(video, AppModel.shared.positions))
     }
 
     var next: Video? { app.library.following(video).first }
@@ -96,6 +104,7 @@ final class PlayerSession: Identifiable {
         logResult()
         video = next
         subtitleFile = nil
+        viewing = Self.viewing(next)
         open(at: app.positions.start(of: next.id))
     }
 
@@ -150,6 +159,7 @@ final class PlayerSession: Identifiable {
         player.seek(to: min(max(0, position), max(0, duration - 1)))
         if phase == .ended {
             phase = .playing
+            isLeavingEnd = true
             player.play()
         }
         savedAt = .distantPast
@@ -270,8 +280,7 @@ final class PlayerSession: Identifiable {
         showWaiting(state)
         if phase == .playing || phase == .ended, state.duration > 0 {
             nowPlaying.update(
-                title: video.title, folder: video.folderName, position: state.position, duration: state.duration,
-                isPlaying: player.isPlaying && !state.buffering
+                video, position: state.position, duration: state.duration, isPlaying: player.isPlaying && !state.buffering
             )
         }
     }
@@ -289,7 +298,9 @@ final class PlayerSession: Identifiable {
             log("Opening steps after the link: \(state.steps.joined(separator: ", "))")
         }
         if phase == .opening || phase == .playing, state.failure != nil { return recover() }
-        if phase == .playing, state.ended {
+        if !state.ended { isLeavingEnd = false }
+        if phase == .playing, !isLeavingEnd { viewing.moved(to: state.position, duration: state.duration) }
+        if phase == .playing, state.ended, !isLeavingEnd {
             // A video that stops well before its end has lost its connection.
             if state.duration > 0, state.position < state.duration - 15 { recover() } else { finish() }
         }
@@ -343,7 +354,8 @@ final class PlayerSession: Identifiable {
         savedAt = .now
         guard phase == .playing, player.state.startTime != nil, duration > 0 else { return }
         resumeAt = player.state.position
-        app.save(video, position: player.state.position, duration: duration)
+        guard !viewing.keepsRecord(at: resumeAt, duration: duration) else { return }
+        app.save(video, position: resumeAt, duration: duration, watched: viewing.isWatched)
     }
 
     private func logResult() {

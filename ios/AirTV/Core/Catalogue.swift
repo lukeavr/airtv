@@ -29,6 +29,14 @@ struct TitleID: Hashable, Codable, CustomStringConvertible, Sendable {
     }
 }
 
+/// Two lines about a video, for Control Centre and the lock screen.
+struct Caption: Equatable, Sendable {
+    /// The movie, or the episode's number and name.
+    var title: String
+    /// The series, or the year.
+    var detail: String
+}
+
 /// What a card needs: enough to show the library without asking The Movie Database.
 struct TitleSummary: Codable, Equatable, Hashable, Sendable {
     var id: TitleID
@@ -361,6 +369,26 @@ struct Catalogue: Equatable, Sendable {
 
     func card(for video: FileID) -> TitleCard? { places[video].map { cards[$0.card] } }
     func entry(for video: FileID) -> TitleCard.Entry? { places[video]?.entry }
+
+    /// How a video is named outside AirTV. A file that belongs to no movie or show keeps its own name and its folder's.
+    func caption(for video: Video, episodes: [EpisodeDetails] = []) -> Caption {
+        guard let card = card(for: video.id), !card.isCollection, let entry = entry(for: video.id) else {
+            return Caption(title: video.title, detail: video.folderName)
+        }
+        guard card.kind == .show, let season = entry.season, let first = entry.episodes.first, let last = entry.episodes.last else {
+            return Caption(title: card.name, detail: card.year.map(String.init) ?? "")
+        }
+        let number = "S\(season) E\(first)" + (last != first ? "-\(last)" : "")
+        let name = episodes.first { $0.number == first }?.name ?? ""
+        // An unnamed episode is called Episode 3 there, which the number already says.
+        return Caption(title: name.isEmpty || name == "Episode \(first)" ? number : "\(number) · \(name)", detail: card.name)
+    }
+
+    /// Whether this movie or episode has been watched, in any of its files.
+    func isWatched(_ video: Video, _ positions: Positions) -> Bool {
+        guard let card = card(for: video.id), !card.isCollection, let entry = entry(for: video.id) else { return positions[video.id]?.watched ?? false }
+        return card.record(season: entry.season, episode: entry.episodes.first, positions)?.watched ?? false
+    }
 
     /// Titles whose name has every word typed.
     func search(_ text: String) -> [TitleCard] {

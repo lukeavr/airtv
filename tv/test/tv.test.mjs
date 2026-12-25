@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
 import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startTorBox, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
@@ -172,6 +173,20 @@ test('Play next appears at the end', async () => {
   assert.equal(state.title, 'Sample holiday, part 2');
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
+});
+
+test('a watched video counts as started again after a minute', async () => {
+  const { outputFiles } = await build({ entryPoints: ['service/src/positions.ts'], bundle: true, format: 'esm', write: false });
+  const { Viewing } = await import(`data:text/javascript,${encodeURIComponent(outputFiles[0].text)}`);
+  const viewing = new Viewing(true);
+  for (let place = 0; place <= 800; place += 10) viewing.moved(place, 1000);
+  assert.ok(viewing.keepsRecord(800, 1000), 'skips do not count');
+  for (let place = 300; place <= 360; place += 1) viewing.moved(place, 1000);
+  assert.ok(viewing.watched && viewing.keepsRecord(360, 1000));
+  viewing.moved(361, 1000);
+  assert.ok(!viewing.watched && !viewing.keepsRecord(361, 1000));
+  viewing.moved(900, 1000);
+  assert.ok(viewing.watched && !viewing.keepsRecord(900, 1000));
 });
 
 test('positions are shared between devices, and the newest wins', async () => {

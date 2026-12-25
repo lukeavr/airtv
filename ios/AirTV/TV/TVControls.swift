@@ -16,6 +16,9 @@ final class TVControls {
     private var volumeBefore: Float?
     private var lastVolume: Float = 0
     private var isCentring = false
+    private var centring: Task<Void, Never>?
+    /// For the report: how often the buttons were used, and how often the volume could not be put back.
+    private var presses = (here: 0, away: 0, stuck: 0)
     private var pausedSince: Date?
     /// Another app has taken the sound. AirTV asks for it again only when it comes back on screen.
     private var hasGivenWay = false
@@ -43,6 +46,7 @@ final class TVControls {
     func returned() {
         hasGivenWay = false
         update()
+        if isOn { centre() }
     }
 
     /// Call this whenever the TV's state changes, and when a video opens or closes on this device.
@@ -54,9 +58,12 @@ final class TVControls {
         guard tv.isPlaying, !PlayerModel.shared.isInUse, !hasRested else { return stop() }
         if !isOn { start() }
         guard isOn, let state = tv.state else { return }
-        nowPlaying.update(
-            title: state.title ?? "Video", folder: "On \(tv.name)", position: tv.livePosition, duration: state.duration, isPlaying: !isPaused
-        )
+        let place = "On \(tv.name)"
+        if let video = tv.video {
+            nowPlaying.update(video, place: place, position: tv.livePosition, duration: state.duration, isPlaying: !isPaused)
+        } else {
+            nowPlaying.update(title: state.title ?? "Video", place: place, position: tv.livePosition, duration: state.duration, isPlaying: !isPaused)
+        }
     }
 
     private func start() {
@@ -70,7 +77,8 @@ final class TVControls {
         let tv = TVModel.shared
         nowPlaying.start(.init(
             play: { tv.control("play") },
-            pause: { tv.control("pause") },
+            // The silence plays on while the TV is paused, so Control Centre takes AirTV to be playing and sends another pause.
+            pause: { tv.control(tv.state?.status == "paused" ? "play" : "pause") },
             skip: { tv.seek(to: tv.livePosition + $0) },
             seek: { tv.seek(to: $0) }
         ))
@@ -85,6 +93,11 @@ final class TVControls {
         silence = nil
         nowPlaying.stop()
         volumeWatch = nil
+        centring?.cancel()
+        isCentring = false
+        if presses.here + presses.away > 0 {
+            EventLog.shared.add("TV volume: \(presses.here) presses in AirTV, \(presses.away) outside it, not put back \(presses.stuck) times")
+        }
         if let volumeBefore { setVolume(volumeBefore) }
         volumeBefore = nil
         volumeView.removeFromSuperview()
@@ -99,9 +112,9 @@ final class TVControls {
     private func watchVolume(_ session: AVAudioSession) {
         volumeBefore = session.outputVolume
         lastVolume = session.outputVolume
+        presses = (0, 0, 0)
         volumeView.isAccessibilityElement = false
         volumeView.accessibilityElementsHidden = true
-        window?.addSubview(volumeView)
         volumeWatch = session.observe(\.outputVolume, options: .new) { session, _ in
             let volume = session.outputVolume
             Task { @MainActor in TVControls.shared.volumeChanged(to: volume) }
@@ -122,8 +135,9 @@ final class TVControls {
             return
         }
         guard change != 0 else { return }
-        let presses = max(1, (abs(change) * Self.presses).rounded()) * (change < 0 ? -1 : 1)
-        TVModel.shared.changeVolume(by: Double(presses) * Self.step)
+        let count = max(1, (abs(change) * Self.presses).rounded()) * (change < 0 ? -1 : 1)
+        if UIApplication.shared.applicationState == .active { presses.here += 1 } else { presses.away += 1 }
+        TVModel.shared.changeVolume(by: Double(count) * Self.step)
         centre()
     }
 
@@ -131,9 +145,19 @@ final class TVControls {
         guard abs(lastVolume - Self.middle) > 0.01 else { return }
         isCentring = true
         setVolume(Self.middle)
+        centring?.cancel()
+        centring = Task {
+            // iOS can ignore this while AirTV is not on screen. The next press then counts from where the volume is.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, isCentring else { return }
+            isCentring = false
+            presses.stuck += 1
+        }
     }
 
     private func setVolume(_ volume: Float) {
+        // The slider works only inside a window, and there is none yet when AirTV started away from the screen.
+        if volumeView.window == nil { window?.addSubview(volumeView) }
         let slider = volumeView.subviews.lazy.compactMap { $0 as? UISlider }.first
         slider?.setValue(volume, animated: false)
         slider?.sendActions(for: .valueChanged)

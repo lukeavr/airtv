@@ -6,7 +6,7 @@ import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, 
 import { sha256 } from './certificate';
 import type { Library } from './library';
 import { log } from './log';
-import type { Positions } from './positions';
+import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
 
 const PORTS = [8766, 8767, 8768, 8769, 8770];
@@ -42,6 +42,7 @@ export class Hub {
   private visible = false;
   private state: PlaybackState = IDLE;
   private current?: Handoff;
+  private viewing = new Viewing(false);
   private lastSaved = 0;
 
   constructor(
@@ -181,8 +182,7 @@ export class Hub {
 
   private handOff(link: Link, body: Handoff, id: string): void {
     if (!this.app || !this.appOpen) return this.send(link, 'failed', { file: body.file, reason: 'appClosed' }, id);
-    this.savePosition();
-    this.current = body;
+    this.start(body);
     this.app({ event: 'handoff', handoff: body });
   }
 
@@ -211,7 +211,9 @@ export class Hub {
     if (state.status === 'loading' || state.status === 'error' || state.status === 'idle') return;
     this.lastSaved = Date.now();
     const duration = state.duration || current.duration;
-    const watched = state.status === 'ended' || (duration > 0 && state.position / duration >= 0.9);
+    if (state.status === 'ended') this.viewing.watched = true;
+    else if (this.viewing.keepsRecord(state.position, duration)) return;
+    const { watched } = this.viewing;
     const extras: Extras = {
       audio: state.audio,
       subtitle: state.subtitle,
@@ -318,8 +320,13 @@ export class Hub {
 
   /** Remembers what the TV app is playing when it starts a video by itself. */
   playing(handoff: Handoff): void {
+    this.start(handoff);
+  }
+
+  private start(video: Handoff): void {
     this.savePosition();
-    this.current = handoff;
+    this.current = video;
+    this.viewing = new Viewing(this.positions.get(video.file)?.watched ?? false);
   }
 
   report(report: AppReport): void {
@@ -330,6 +337,7 @@ export class Hub {
     // Going back to Ready clears the video, so its last position is saved first.
     if (changedVideo || next.status === 'idle') this.savePosition();
     this.state = next;
+    if (next.status === 'playing' && next.file === this.current?.file) this.viewing.moved(next.position, next.duration || this.current?.duration || 0);
     if (next.status !== before.status || Date.now() - this.lastSaved >= SAVE_EVERY) this.savePosition();
     if (next.status !== before.status && (next.status === 'idle' || next.status === 'ended')) this.sendSnapshot();
     this.broadcast('state', next);

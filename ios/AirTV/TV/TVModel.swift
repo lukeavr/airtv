@@ -34,9 +34,16 @@ final class TVModel {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var reconnecting: Task<Void, Never>?
     @ObservationIgnored private var isRecognised = false
+    @ObservationIgnored private var startingFile = ""
     @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
     @ObservationIgnored private var loadTimes = SavedFile<LoadTimes>("load-times").load() ?? LoadTimes()
     @ObservationIgnored private var openTimes = SavedFile<LoadTimes>("open-times").load() ?? LoadTimes()
+    @ObservationIgnored private var volumeWanted: Double?
+    @ObservationIgnored private var volumeChange = 0.0
+    /// The volume the TV was last known to have, and when.
+    @ObservationIgnored private var volumeSent: Double?
+    @ObservationIgnored private var volumeRead = Date.distantPast
+    @ObservationIgnored private var volumeWork: Task<Void, Never>?
     @ObservationIgnored private var pairingHost = (host: "", port: Int?.none)
 
     private static let wakeSignals = [0.0, 3, 8]
@@ -44,6 +51,7 @@ final class TVModel {
     private static let openLimit = 15.0
     private static let startLimit = 30.0
     private static let readingAge = 0.1
+    private static let volumeLife = 5.0
 
     private init() {
         connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
@@ -203,19 +211,37 @@ final class TVModel {
         guard step == nil || step == .stayedOff else { return }
         notice = nil
         step = .checking
+        work = Task { await carry(session) }
+    }
+
+    private func carry(_ session: PlayerSession) async {
+        do {
+            try await move(session)
+        } catch is CancellationError {
+            // Cancelled by hand.
+        } catch let refusal as HandoffPlan.Refusal {
+            notice = refusal.text
+        } catch {
+            if step == .stayedOff { return }
+            notice = Self.explain(error, name)
+            log("handoff failed, \((error as? TVError)?.summary ?? "unknown")")
+        }
+        step = nil
+    }
+
+    /// Puts another video on a TV that is already playing one. This device opens it, without playing it, to find its tracks.
+    /// The TV plays the old video until then. If the new one cannot go to the TV, or this is cancelled, it plays here.
+    func replace(with session: PlayerSession) {
+        notice = nil
+        step = .loading
         work = Task {
-            do {
-                try await move(session)
-            } catch is CancellationError {
-                // Cancelled by hand.
-            } catch let refusal as HandoffPlan.Refusal {
-                notice = refusal.text
-            } catch {
-                if step == .stayedOff { return }
-                notice = Self.explain(error, name)
-                log("handoff failed, \((error as? TVError)?.summary ?? "unknown")")
+            while session.phase == .opening, !session.isClosed, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            if session.phase == .playing, !session.isClosed, !Task.isCancelled { await carry(session) } else if !Task.isCancelled { step = nil }
+            if session.isOnTV { return }
+            Task {
+                while session.phase == .opening, !session.isClosed { try? await Task.sleep(for: .milliseconds(50)) }
+                if session.phase == .playing, !session.isClosed { PlayerModel.shared.play() }
             }
-            step = nil
         }
     }
 
@@ -249,6 +275,7 @@ final class TVModel {
             let seeks = session.jumps
             guard var handoff = try await session.handoff(plan, lead: lead) else { throw CancellationError() }
             if isMoving { handoff.playAt = TVConnection.now + lead * 1000 + connection.clockDifference }
+            startingFile = handoff.file
             connection.send("handoff", handoff)
             // After a skip, the video is sent again for the new place.
             started = try await waitForStart(limit: max(Self.startLimit, lead + 25)) { session.jumps != seeks || player.isPlaying != isMoving }
@@ -363,7 +390,7 @@ final class TVModel {
 
     /// After a dropped connection, the TV's state shows whether the video has started.
     private func finishStart(file: String, position: Double) {
-        guard starting != nil, abs(position - PlayerModel.shared.livePosition) < 10 else { return }
+        guard starting != nil, file == startingFile, abs(position - PlayerModel.shared.livePosition) < 10 else { return }
         finish(.success(Message.Started(file: file, position: position, loadTime: nil)))
     }
 
@@ -451,20 +478,68 @@ final class TVModel {
     }
 
     func loadVolume() async {
-        guard let host = paired?.host else { return }
-        if !remote.isOpen { try? await remote.connect(host: host) }
+        do { try await openRemote() } catch { return }
         volume = try? await remote.volume()
+        (volumeSent, volumeRead) = (volume, .now)
     }
 
     func setVolume(_ level: Double) {
         volume = level
-        Task { try? await remote.setVolume(Int(level.rounded())) }
+        (volumeWanted, volumeChange) = (level, 0)
+        sendVolume()
     }
 
     func changeVolume(by change: Double) {
-        if let volume { return setVolume(min(100, max(0, volume + change))) }
-        // Some sound systems do not share their volume, and only take steps.
-        Task { try? await remote.stepVolume(up: change > 0) }
+        volumeChange += change
+        // Shown at once, and corrected when the TV answers.
+        volume = volume.map { min(100, max(0, $0 + change)) }
+        sendVolume()
+    }
+
+    /// Sends one change at a time. Presses that come in meanwhile go together in the next one.
+    private func sendVolume() {
+        guard volumeWork == nil else { return }
+        volumeWork = Task {
+            while volumeWanted != nil || volumeChange != 0 {
+                let (wanted, change) = (volumeWanted, volumeChange)
+                (volumeWanted, volumeChange) = (nil, 0)
+                do {
+                    try await applyVolume(wanted, change)
+                } catch TVError.refused(let code) {
+                    log("volume refused (\(code))")
+                } catch {
+                    // The TV ends this connection when it is quiet for long, and that is noticed only now.
+                    remote.close()
+                    do { try await applyVolume(wanted, change) } catch { log("volume not changed") }
+                }
+            }
+            volumeWork = nil
+        }
+    }
+
+    private func applyVolume(_ wanted: Double?, _ change: Double) async throws {
+        try await openRemote()
+        var level = wanted
+        if change != 0 {
+            // The TV's own remote can have changed it meanwhile.
+            if level == nil, Date.now.timeIntervalSince(volumeRead) < Self.volumeLife { level = volumeSent }
+            if level == nil { level = try await remote.volume() }
+            guard let known = level else {
+                // Some sound systems do not share their volume, and only take steps.
+                return try await remote.stepVolume(up: change > 0)
+            }
+            level = min(100, max(0, known + change))
+        }
+        guard let level else { return }
+        try await remote.setVolume(Int(level.rounded()))
+        (volumeSent, volumeRead) = (level, .now)
+        if volumeWanted == nil, volumeChange == 0 { volume = level }
+    }
+
+    private func openRemote() async throws {
+        guard !remote.isOpen else { return }
+        guard let host = paired?.host else { throw TVError.noAnswer }
+        try await remote.connect(host: host)
     }
 
     // MARK: Pairing
@@ -541,9 +616,11 @@ final class TVModel {
             read(new)
             if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
         case "started":
-            if let body = TVConnection.body(Message.Started.self, data) { finish(.success(body)) }
+            // The video that is being replaced can still report too.
+            if let body = TVConnection.body(Message.Started.self, data), body.file == startingFile { finish(.success(body)) }
         case "failed":
-            finish(.failure(.refused(TVConnection.body(Message.Failed.self, data)?.reason ?? "unknown")))
+            let body = TVConnection.body(Message.Failed.self, data)
+            if body == nil || body?.file == startingFile { finish(.failure(.refused(body?.reason ?? "unknown"))) }
         case "positions":
             guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
             app.merge(records)

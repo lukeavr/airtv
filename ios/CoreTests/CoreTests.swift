@@ -484,3 +484,47 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(linked.card("show:8")?.version(season: 1, episode: 1, Positions())?.title == "At home")
     }
 }
+
+@Suite struct ViewingTests {
+    private func play(_ viewing: inout Viewing, from start: Double, seconds: Int) {
+        for second in 0...seconds { viewing.moved(to: start + Double(second), duration: 1000) }
+    }
+
+    @Test func aMinuteAgainMakesItStarted() {
+        var viewing = Viewing(isWatched: true)
+        play(&viewing, from: 300, seconds: 60)
+        #expect(viewing.isWatched && viewing.keepsRecord(at: 360, duration: 1000))
+        play(&viewing, from: 361, seconds: 1)
+        #expect(!viewing.isWatched && !viewing.keepsRecord(at: 362, duration: 1000))
+        play(&viewing, from: 899, seconds: 1)
+        #expect(viewing.isWatched && !viewing.keepsRecord(at: 900, duration: 1000))
+    }
+
+    @Test func skipsDoNotCount() {
+        var viewing = Viewing(isWatched: true)
+        for place in stride(from: 0.0, to: 800, by: 10) { viewing.moved(to: place, duration: 1000) }
+        #expect(viewing.isWatched)
+        var new = Viewing(isWatched: false)
+        play(&new, from: 0, seconds: 5)
+        #expect(!new.isWatched && !new.keepsRecord(at: 5, duration: 1000))
+    }
+}
+
+@Suite struct CaptionTests {
+    @Test func titleEpisodeAndSeries() throws {
+        let library = Library([
+            download(1, "Sea.Life.S01", [file(1, "Sea.Life.S01/Sea.Life.S01E03.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E04E05.mkv")]),
+            download(2, "Garden.Route.2019.1080p", [file(1, "Garden.Route.2019.1080p/Garden.Route.2019.1080p.mkv")]),
+        ])
+        let catalogue = Catalogue(library, Matches())
+        let names = [(3, "The reef"), (4, "Episode 4")].map { EpisodeDetails(number: $0.0, name: $0.1, overview: "") }
+        func caption(_ id: String, _ episodes: [EpisodeDetails] = []) throws -> Caption {
+            let id = try #require(FileID(id))
+            return catalogue.caption(for: try #require(library.videos[id]), episodes: episodes)
+        }
+        #expect(try caption("torrent:1:1") == Caption(title: "S1 E3", detail: "Sea Life"))
+        #expect(try caption("torrent:1:1", names) == Caption(title: "S1 E3 · The reef", detail: "Sea Life"))
+        #expect(try caption("torrent:1:2", names) == Caption(title: "S1 E4-5", detail: "Sea Life"))
+        #expect(try caption("torrent:2:1") == Caption(title: "Garden Route", detail: "2019"))
+    }
+}

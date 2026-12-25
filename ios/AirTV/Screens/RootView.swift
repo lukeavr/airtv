@@ -58,6 +58,8 @@ final class Navigation {
     /// The card whose title is being changed.
     var matching: TitleCard?
 
+    private static let samePlace = 30.0
+
     func play(_ video: Video, from position: Double? = nil) {
         let app = AppModel.shared
         let position = position ?? app.positions.start(of: video.id)
@@ -72,7 +74,23 @@ final class Navigation {
             case .allow: break
             }
         }
-        watching = .player(PlayerSession(video, from: position))
+        open(video, from: position)
+    }
+
+    /// While the TV is playing, a video goes there instead of playing on this device.
+    private func open(_ video: Video, from position: Double) {
+        let tv = TVModel.shared
+        guard tv.isPlaying, !tv.isReconnecting, tv.step == nil else { return watching = .player(PlayerSession(video, from: position)) }
+        if tv.video?.id == video.id {
+            // It is on the TV already. A saved place can be a few seconds old.
+            if abs(position - tv.livePosition) > Self.samePlace { tv.seek(to: position) }
+            if tv.state?.status == "paused" { tv.control("play") }
+            tv.showsRemote = true
+            return
+        }
+        let session = PlayerSession(video, from: position, paused: true)
+        watching = .player(session)
+        tv.replace(with: session)
     }
 
     /// Plays one file of a title from where that title was left, even when another file was used then.
@@ -83,7 +101,7 @@ final class Navigation {
 
     func answer(allow: Bool) {
         AppModel.shared.settings.mobileData = allow ? .allow : .never
-        if allow, let asking { watching = .player(PlayerSession(asking.video, from: asking.position)) }
+        if allow, let asking { open(asking.video, from: asking.position) }
         asking = nil
     }
 }
