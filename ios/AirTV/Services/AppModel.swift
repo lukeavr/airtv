@@ -177,10 +177,10 @@ final class AppModel {
         await task.value
     }
 
-    func search(_ text: String) -> [LibraryItem] {
-        let index = searchIndex ?? SearchIndex(library)
-        searchIndex = index
-        return index.search(text)
+    /// Runs away from the main thread, so that typing never waits for it.
+    func search(_ text: String) async -> [LibraryItem] {
+        let (index, library) = (searchIndex, library)
+        return await Task.detached { (index ?? SearchIndex(library)).search(text) }.value
     }
 
     // MARK: Links

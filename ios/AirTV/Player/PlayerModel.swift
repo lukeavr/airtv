@@ -12,17 +12,15 @@ final class PlayerModel {
     @ObservationIgnored let surface = SurfaceView()
     @ObservationIgnored private var positionRead = Date.now
     @ObservationIgnored private var core: MPVCore!
-    @ObservationIgnored private var small: SmallPicture!
     @ObservationIgnored private(set) var pictureInPicture: PictureInPicture!
     @ObservationIgnored private var turn = 0
 
     private init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        small = SmallPicture(output: surface.smallLayer.sampleBufferRenderer)
-        core = MPVCore(layer: surface.metalLayer, small: small) { snapshot in
+        core = MPVCore(layer: surface.videoLayer) { snapshot in
             Task { @MainActor in PlayerModel.shared.update(snapshot) }
         }
-        pictureInPicture = PictureInPicture(player: self, layer: surface.smallLayer)
+        pictureInPicture = PictureInPicture(player: self, layer: surface.videoLayer)
         let center = NotificationCenter.default
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             // A phone call or another app has taken the sound.
@@ -41,6 +39,7 @@ final class PlayerModel {
         guard snapshot.turn == turn, state != snapshot else { return }
         if state.position != snapshot.position { positionRead = .now }
         state = snapshot
+        reviveLayer()
         pictureInPicture.update()
     }
 
@@ -78,62 +77,44 @@ final class PlayerModel {
     func seek(to position: Double) { core.seek(to: position) }
     func select(_ kind: PlayerTrack.Kind, number: Int?) { core.select(kind, number: number) }
     func addSubtitle(_ link: String, title: String) { core.addSubtitle(link, title: title) }
-    func prepareSmallPicture(black: Bool) { core.prepareSmallPicture(black: black) }
 
-    func setOutput(_ output: PictureOutput, ready: @escaping () -> Void = {}) {
-        core.setOutput(output) {
-            Task { @MainActor in
-                // The old picture stays until the new one is there.
-                if output != .none { PlayerModel.shared.surface.showsSmall = output == .small }
-                ready()
-            }
-        }
+    /// The video can be seen again, in the app or in the small window.
+    func refresh() {
+        reviveLayer()
+        core.refresh()
     }
 
-    var smallPictureResult: String {
-        let result = small.result()
-        return "\(result.count) pictures, \(String(format: "%.1f", result.milliseconds)) ms each, decoder \(state.decoder)"
+    /// iOS can stop the layer while the app is away. It then ignores every picture until it is emptied.
+    private func reviveLayer() {
+        guard surface.videoLayer.requiresFlushToResumeDecoding,
+              pictureInPicture.isActive || UIApplication.shared.applicationState != .background else { return }
+        surface.videoLayer.flush()
+        EventLog.shared.add("Picture: iOS had stopped it, started again")
     }
 }
 
 final class SurfaceView: UIView {
-    let metalLayer = MetalLayer()
-    /// Holds the picture for picture in picture. It lies behind the other one.
-    let smallLayer = AVSampleBufferDisplayLayer()
-
-    var showsSmall = false {
-        didSet {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            metalLayer.isHidden = showsSmall
-            CATransaction.commit()
-        }
-    }
+    /// Shows the video. Picture in picture takes over this same layer.
+    let videoLayer = AVSampleBufferDisplayLayer()
 
     init() {
-        // mpv needs a real size before the view is on screen.
         super.init(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
         backgroundColor = .black
         isUserInteractionEnabled = false
-        metalLayer.framebufferOnly = true
-        metalLayer.backgroundColor = UIColor.black.cgColor
-        metalLayer.frame = bounds
-        smallLayer.videoGravity = .resizeAspect
-        smallLayer.frame = bounds
-        layer.addSublayer(smallLayer)
-        layer.addSublayer(metalLayer)
+        videoLayer.videoGravity = .resizeAspect
+        videoLayer.preferredDynamicRange = .high
+        videoLayer.frame = bounds
+        layer.addSublayer(videoLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 1, bounds.height > 1, let window else { return }
+        guard bounds.width > 1, bounds.height > 1 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        metalLayer.contentsScale = window.screen.nativeScale
-        metalLayer.frame = bounds
-        smallLayer.frame = bounds
+        videoLayer.frame = bounds
         CATransaction.commit()
     }
 }

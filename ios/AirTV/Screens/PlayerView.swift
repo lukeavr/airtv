@@ -56,7 +56,6 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) } }
         .onChange(of: scene) { _, phase in
-            if phase == .inactive { session.mayLeave() }
             if phase == .background { session.leftApp() }
             if phase == .active { session.returned() }
         }

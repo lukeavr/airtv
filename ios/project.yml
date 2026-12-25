@@ -5,9 +5,8 @@ options:
     iOS: "27.0"
   createIntermediateGroups: true
 packages:
-  MPVKit:
-    url: https://github.com/mpvkit/MPVKit.git
-    exactVersion: 1.1.1
+  VideoEngine:
+    path: VideoEngine
 targets:
   AirTV:
     type: application
@@ -15,15 +14,15 @@ targets:
     sources:
       - AirTV
     dependencies:
-      - package: MPVKit
-        product: MPVKit
+      - package: VideoEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.5"
+        MARKETING_VERSION: "0.6"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
+        OTHER_LDFLAGS: [$(inherited), -ObjC]
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
@@ -77,5 +76,3 @@ schemes:
       targets: [AirTVUITests]
     run:
       config: Debug
-      # MoltenVK can stop on HDR video with Metal validation switched on.
-      enableGPUValidationMode: disabled

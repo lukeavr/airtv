@@ -40,7 +40,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ios/build/packages
-          key: packages-${{ hashFiles('ios/project.yml') }}
+          key: packages-${{ hashFiles('ios/project.yml', 'ios/VideoEngine/Package.swift') }}
 
       - name: Build for iPad and iPhone
         run: |
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ios/build/packages
-          key: packages-${{ hashFiles('ios/project.yml') }}
+          key: packages-${{ hashFiles('ios/project.yml', 'ios/VideoEngine/Package.swift') }}
 
       - name: Test the rules
         run: swift test

@@ -1,6 +1,5 @@
-import Foundation
-import Libmpv
-import QuartzCore
+import AVFoundation
+import VideoEngine
 
 struct PlayerTrack: Equatable, Identifiable {
     enum Kind: String { case video, audio, sub }
@@ -31,6 +30,8 @@ struct PlayerSnapshot: Equatable {
     var tracks: [PlayerTrack] = []
     /// Seconds from asking for the video until it played.
     var startTime: Double?
+    /// When each step of opening the video happened, in seconds.
+    var steps: [String] = []
     /// Seconds the video should have been moving but was not, since it started.
     var stalled = 0.0
     /// The part of that spent waiting for more of the video to arrive.
@@ -56,31 +57,16 @@ struct PlayerRequest {
     var paused = false
 }
 
-/// Where the picture goes.
-enum PictureOutput {
-    /// The whole player, drawn by the graphics chip.
-    case screen
-    /// Picture in picture.
-    case small
-    /// Nowhere, while the app is in the background.
-    case none
-}
-
 /// Owns mpv. Every call to mpv runs on one queue, so the main thread never waits for it.
 final class MPVCore {
     private let queue = DispatchQueue(label: "app.airtv.mpv", qos: .userInitiated)
-    private let layer: MetalLayer
-    private let small: SmallPicture
-    private var output = PictureOutput.screen
-    private var outputTurn = 0
-    /// Width divided by height.
-    private var shape = 16.0 / 9
+    /// Shows the video in the app and in the small window, so that moving between them changes nothing here.
+    private let layer: AVSampleBufferDisplayLayer
 
     #if targetEnvironment(simulator)
-    private static let (screenDecoder, memoryDecoder) = ("no", "no")
+    private static let decoder = "no"
     #else
-    /// The second one also copies each picture to memory, where the small window's pictures are made.
-    private static let (screenDecoder, memoryDecoder) = ("videotoolbox", "videotoolbox-copy")
+    private static let decoder = "videotoolbox"
     #endif
     private var mpv: OpaquePointer?
     private var timer: DispatchSourceTimer?
@@ -89,11 +75,14 @@ final class MPVCore {
     private var lastSample: (time: Double, position: Double)?
     private var ticks = 0
     private var seekStart: Double?
+    /// The video chip has decoded this video, so it can again.
+    private var hasUsedChip = false
+    /// Until when to go back to the video chip, if iOS has taken it away.
+    private var chipWantedUntil = 0.0
     private let onChange: (PlayerSnapshot) -> Void
 
-    init(layer: MetalLayer, small: SmallPicture, onChange: @escaping (PlayerSnapshot) -> Void) {
+    init(layer: AVSampleBufferDisplayLayer, onChange: @escaping (PlayerSnapshot) -> Void) {
         self.layer = layer
-        self.small = small
         self.onChange = onChange
         queue.async { self.start() }
     }
@@ -132,6 +121,7 @@ final class MPVCore {
         snapshot.turn = turn
         lastSample = nil
         seekStart = nil
+        hasUsedChip = false
     }
 
     func seek(to position: Double) {
@@ -144,7 +134,10 @@ final class MPVCore {
 
     /// Adds a separate subtitle file and switches it on.
     func addSubtitle(_ link: String, title: String) {
-        queue.async { self.run(["sub-add", link, "select", title]) }
+        queue.async {
+            self.run(["sub-add", link, "select", title])
+            self.redrawIfPaused()
+        }
     }
 
     func setPaused(_ paused: Bool) {
@@ -156,79 +149,32 @@ final class MPVCore {
 
     func select(_ kind: PlayerTrack.Kind, number: Int?) {
         let name = kind == .audio ? "aid" : "sid"
-        queue.async { self.set(name, number.map(String.init) ?? "no") }
-    }
-
-    /// Moves the picture without touching the sound. `ready` is called when the new place shows a moving picture.
-    ///
-    /// iOS does not allow the graphics chip to be used in the background, so `none` waits briefly for it to stop.
-    func setOutput(_ output: PictureOutput, ready: @escaping () -> Void) {
-        let done = DispatchSemaphore(value: 0)
         queue.async {
-            self.change(to: output, ready: ready)
-            done.signal()
-        }
-        if output == .none { _ = done.wait(timeout: .now() + 0.5) }
-    }
-
-    private func change(to output: PictureOutput, ready: @escaping () -> Void) {
-        guard output != self.output else { return }
-        self.output = output
-        outputTurn += 1
-        // Changing the output while a picture track is on would also restart the sound.
-        set("vid", "no")
-        switch output {
-        case .none: return
-        case .small:
-            small.begin(aspect: number("video-params/aspect") ?? shape, firstPicture: ready)
-            set("vo", "libmpv")
-            set("hwdec", Self.memoryDecoder)
-        case .screen:
-            set("vo", "gpu-next")
-            set("hwdec", Self.screenDecoder)
-        }
-        set("vid", "auto")
-        if output == .screen { waitForScreen(turn: outputTurn, tries: 50, ready) }
-    }
-
-    private func waitForScreen(turn: Int, tries: Int, _ ready: @escaping () -> Void) {
-        guard turn == outputTurn else { return }
-        if tries == 0 || string("vo-configured") == "yes" {
-            // The first picture follows a moment after mpv has set up the screen.
-            queue.asyncAfter(deadline: .now() + 0.08) { if turn == self.outputTurn { ready() } }
-        } else {
-            queue.asyncAfter(deadline: .now() + 0.02) { self.waitForScreen(turn: turn, tries: tries - 1, ready) }
+            self.set(name, number.map(String.init) ?? "no")
+            if kind == .sub { self.redrawIfPaused() }
         }
     }
 
-    /// Gives the small window something to show from the start: the current picture, or black in the right shape.
-    func prepareSmallPicture(black: Bool) {
+    /// Call this when the picture can be seen again. iOS may have taken the video chip away, and a paused picture has to be drawn again.
+    func refresh() {
         queue.async {
-            guard self.output == .screen, let mpv = self.mpv else { return }
-            self.shape = self.number("video-params/aspect") ?? self.shape
-            if black { return self.small.show(nil, width: Int(self.shape * 1000), height: 1000, stride: 0) }
-            var result = mpv_node()
-            var arguments: [UnsafePointer<CChar>?] = (["screenshot-raw", "subtitles"] as [String]).map { UnsafePointer(strdup($0)) }
-            arguments.append(nil)
-            defer { arguments.forEach { free(UnsafeMutablePointer(mutating: $0)) } }
-            guard mpv_command_ret(mpv, &arguments, &result) >= 0 else { return }
-            defer { mpv_free_node_contents(&result) }
-            guard result.format == MPV_FORMAT_NODE_MAP, let list = result.u.list?.pointee else { return }
-            var (width, height, stride) = (0, 0, 0)
-            var data: UnsafeRawPointer?
-            for index in 0..<Int(list.num) {
-                guard let key = list.keys[index] else { continue }
-                let value = list.values[index]
-                switch String(cString: key) {
-                case "w": width = Int(value.u.int64)
-                case "h": height = Int(value.u.int64)
-                case "stride": stride = Int(value.u.int64)
-                case "data": data = value.u.ba.map { UnsafeRawPointer($0.pointee.data) }
-                default: break
-                }
-            }
-            if let data, width > 0, height > 0 { self.small.show(data, width: width, height: height, stride: stride) }
+            self.chipWantedUntil = Self.now + 3
+            if !self.regainChip() { self.redrawIfPaused() }
         }
+    }
+
+    private func regainChip() -> Bool {
+        guard hasUsedChip, Self.now < chipWantedUntil, string("hwdec-current") == "no" else { return false }
+        chipWantedUntil = 0
+        set("hwdec", "no")
+        set("hwdec", Self.decoder)
+        return true
+    }
+
+    /// The layer shows new pictures only. Going to the same place makes one, from what has already arrived.
+    private func redrawIfPaused() {
+        guard snapshot.startTime != nil, string("pause") == "yes", let position = number("time-pos") else { return }
+        run(["seek", String(position), "absolute+exact"])
     }
 
     // MARK: Setup
@@ -244,12 +190,14 @@ final class MPVCore {
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &window)
 
         let options = [
-            ("vo", "gpu-next"),
-            ("gpu-api", "vulkan"),
-            ("gpu-context", "moltenvk"),
-            ("hwdec", Self.screenDecoder),
+            ("vo", "avfoundation"),
+            // Draws subtitles into the picture, so that the small window shows them too. The simulator cannot do this.
+            ("avfoundation-composite-osd", Self.decoder == "no" ? "no" : "yes"),
+            ("hwdec", Self.decoder),
             ("keep-open", "yes"),
-            ("target-colorspace-hint", "yes"),
+            // This player does not know which certificates iOS trusts, so the usual list comes with the app.
+            ("tls-verify", "yes"),
+            ("tls-ca-file", Bundle.main.path(forResource: "cacert", ofType: "pem") ?? ""),
             ("cache", "yes"),
             ("demuxer-max-bytes", "150MiB"),
             // Carries on by itself after a short break in the connection.
@@ -261,11 +209,6 @@ final class MPVCore {
             ("video-rotate", "no"),
             // Without this, mpv mixes its sound with other apps. They would keep playing, and Control Centre would not show the video.
             ("audio-exclusive", "yes"),
-            // Drawing programs made for one video are kept, so that the next one starts sooner.
-            ("gpu-shader-cache", "yes"),
-            ("gpu-shader-cache-dir", URL.cachesDirectory.appending(path: "shaders").path(percentEncoded: false)),
-            // Used only for the small pictures, where speed matters more.
-            ("sws-scaler", "fast-bilinear"),
             ("sid", "no"),
         ]
         for (name, value) in options where mpv_set_option_string(handle, name, value) < 0 {
@@ -277,7 +220,13 @@ final class MPVCore {
             return
         }
         snapshot.engine = string("mpv-version") ?? ""
-        if !small.attach(to: handle) { snapshot.failure = "Picture in picture could not be prepared" }
+        // Only the times of a few steps are kept. The messages themselves can hold links.
+        mpv_request_log_messages(handle, "v")
+        mpv_set_wakeup_callback(handle, { context in
+            guard let context else { return }
+            let core = Unmanaged<MPVCore>.fromOpaque(context).takeUnretainedValue()
+            core.queue.async { core.wake() }
+        }, Unmanaged.passUnretained(self).toOpaque())
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: 0.25)
@@ -287,6 +236,24 @@ final class MPVCore {
     }
 
     // MARK: Reading state
+
+    /// The start of a video and the end of a skip are passed on at once.
+    private func wake() {
+        let (started, seeks) = (snapshot.startTime != nil, snapshot.seeks)
+        readEvents()
+        if (snapshot.startTime != nil) != started || snapshot.seeks != seeks { tick() }
+    }
+
+    /// Steps of opening a video, by how mpv's message about them begins. Each jump is a new connection.
+    private static let steps = [
+        "Trying demuxers": "connected", "stream level seek": "jump", "All headers are parsed": "headers",
+        "Parsing cues": "index", "execute seek": "to the saved place", "seek done": "there",
+    ]
+
+    private func note(_ step: String) {
+        guard snapshot.startTime == nil, snapshot.steps.count < 30, step != "connected" || snapshot.steps.isEmpty else { return }
+        snapshot.steps.append("\(step) \(String(format: "%.1f", Self.now - loadedAt))")
+    }
 
     private func tick() {
         readEvents()
@@ -299,6 +266,8 @@ final class MPVCore {
         if snapshot.loaded, ticks % 4 == 0 {
             snapshot.height = Int(number("video-params/h") ?? 0)
             snapshot.decoder = string("hwdec-current") ?? ""
+            if snapshot.decoder.hasPrefix("videotoolbox") { hasUsedChip = true }
+            _ = regainChip()
             snapshot.tracks = readTracks()
             snapshot.speed = (number("cache-speed") ?? 0) * 8 / 1_000_000
             snapshot.ahead = number("demuxer-cache-duration") ?? 0
@@ -329,7 +298,12 @@ final class MPVCore {
     private func readEvents() {
         while let mpv, let event = mpv_wait_event(mpv, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             switch event.event_id {
+            case MPV_EVENT_LOG_MESSAGE:
+                guard snapshot.startTime == nil, let text = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee.text else { break }
+                let message = String(cString: text)
+                if let step = Self.steps.first(where: { message.hasPrefix($0.key) }) { note(step.value) }
             case MPV_EVENT_FILE_LOADED:
+                note("open")
                 snapshot.loaded = true
                 snapshot.tracks = readTracks()
             case MPV_EVENT_PLAYBACK_RESTART:

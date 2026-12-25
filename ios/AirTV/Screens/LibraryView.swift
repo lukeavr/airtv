@@ -6,11 +6,15 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var width
     var section: LibrarySection
     @State private var search = ""
+    /// Nil until the first search has finished.
+    @State private var found: [LibraryItem]?
+
+    private static let resultLimit = 200
 
     var body: some View {
         List {
             notices
-            if !search.trimmingCharacters(in: .whitespaces).isEmpty {
+            if isSearching {
                 results
             } else {
                 switch section {
@@ -23,6 +27,14 @@ struct LibraryView: View {
         .navigationTitle(section.title)
         .searchable(text: $search, prompt: "Search your videos")
         .autocorrectionDisabled()
+        .task(id: Search(text: search, videos: app.library.videos.count)) {
+            guard isSearching else { return found = nil }
+            // A new letter cancels this, so a search only starts when typing pauses for a moment.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let result = await app.search(search)
+            if !Task.isCancelled { found = result }
+        }
         .refreshable { await app.pullToRefresh() }
         .toolbar {
             if section == .library { SortMenu() }
@@ -31,6 +43,13 @@ struct LibraryView: View {
             }
         }
     }
+
+    private struct Search: Equatable {
+        var text: String
+        var videos: Int
+    }
+
+    private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     @ViewBuilder
     private var notices: some View {
@@ -102,11 +121,15 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var results: some View {
-        let found = app.search(search)
-        if found.isEmpty {
-            ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
-        } else {
-            ForEach(found) { ItemRow(item: $0, showsFolder: true) }
+        if let found {
+            if found.isEmpty {
+                ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
+            } else {
+                ForEach(found.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
+                if found.count > Self.resultLimit {
+                    Text("Showing \(Self.resultLimit) of \(found.count). Type more to narrow this down.").foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }

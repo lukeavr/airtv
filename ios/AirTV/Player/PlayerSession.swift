@@ -31,6 +31,7 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var openedFileAfter: Double?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var hasLeft = false
     @ObservationIgnored private var leaving: Task<Void, Never>?
 
     private static let saveEvery: TimeInterval = 5
@@ -60,7 +61,6 @@ final class PlayerSession: Identifiable {
         ))
         player.pictureInPicture.skipped = { [weak self] in self?.seek(to: (self?.position ?? 0) + $0) }
         player.pictureInPicture.closed = { [weak self] in
-            self?.player.setOutput(.none)
             if self?.player.state.paused == false { self?.togglePause() }
         }
         watcher = Task { [weak self] in
@@ -150,17 +150,12 @@ final class PlayerSession: Identifiable {
         jumps += 1
     }
 
-    /// The app may be about to leave the screen.
-    func mayLeave() {
-        if phase == .playing, player.isPlaying, !player.pictureInPicture.isActive { player.prepareSmallPicture(black: false) }
-    }
-
     func leftApp() {
+        hasLeft = true
         save()
         let small = player.pictureInPicture!
         guard !small.isActive else { return }
         let opensSmall = phase == .playing && small.opensOnLeaving
-        player.setOutput(.none)
         guard opensSmall else { return player.pause() }
         leaving = Task {
             // The small window can open a moment after the app has left the screen. When the device was locked, it does not open.
@@ -171,14 +166,12 @@ final class PlayerSession: Identifiable {
 
     func returned() {
         leaving?.cancel()
-        player.setOutput(.screen)
+        if hasLeft { player.refresh() }
+        hasLeft = false
         player.pictureInPicture.stop()
     }
 
-    func openSmallWindow() {
-        player.prepareSmallPicture(black: false)
-        player.pictureInPicture.start()
-    }
+    func openSmallWindow() { player.pictureInPicture.start() }
 
     // MARK: Moving to the TV
 
@@ -286,9 +279,8 @@ final class PlayerSession: Identifiable {
         if phase == .opening, state.startTime != nil {
             phase = .playing
             savedAt = .now
-            // iOS opens the small window only when its layer has a picture.
-            player.prepareSmallPicture(black: true)
             log("Started in \(seconds(Date.now.timeIntervalSince(openedAt))), link \(seconds(linkTime)), file open at \(seconds(openedFileAfter ?? 0)), from \(resumeAt > 0 ? "a saved place" : "the start")")
+            log("Opening steps after the link: \(state.steps.joined(separator: ", "))")
         }
         if phase == .opening || phase == .playing, state.failure != nil { return recover() }
         if phase == .playing, state.ended {

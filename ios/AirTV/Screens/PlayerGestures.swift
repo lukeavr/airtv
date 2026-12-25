@@ -25,7 +25,8 @@ final class GestureView: UIView, UIGestureRecognizerDelegate {
     /// and having that view on screen also hides the system's volume display.
     private let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
     private var swipe: (kind: PlayerGestures.Swipe, start: Double)?
-    private var brightnessBefore: CGFloat?
+    /// The brightness before the first swipe. The screen is kept with it, because this view has left it by the time the player closes.
+    private var brightnessBefore: (screen: UIScreen, level: CGFloat)?
 
     /// Swipes that start this close to the top or bottom belong to the system.
     private static let edge: CGFloat = 40
@@ -52,7 +53,7 @@ final class GestureView: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     func restoreBrightness() {
-        if let brightnessBefore { screen?.brightness = brightnessBefore }
+        if let (screen, level) = brightnessBefore { screen.brightness = level }
         brightnessBefore = nil
     }
 
@@ -75,7 +76,7 @@ final class GestureView: UIView, UIGestureRecognizerDelegate {
             if pan.location(in: self).x > bounds.midX {
                 swipe = (.volume, Double(AVAudioSession.sharedInstance().outputVolume))
             } else if let screen {
-                brightnessBefore = brightnessBefore ?? screen.brightness
+                brightnessBefore = brightnessBefore ?? (screen, screen.brightness)
                 swipe = (.brightness, screen.brightness)
             }
         case .changed:

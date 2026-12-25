@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
                 Section("About") {
                     LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
-                    LabeledContent("MPVKit", value: "1.1.1")
+                    LabeledContent("MPVKit", value: "1.1.1-av1")
                 }
             }
             .navigationTitle("Settings")
