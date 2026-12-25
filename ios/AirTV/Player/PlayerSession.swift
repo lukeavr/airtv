@@ -32,14 +32,18 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var watcher: Task<Void, Never>?
     @ObservationIgnored private var hasLeft = false
+    @ObservationIgnored private let startsPaused: Bool
+    @ObservationIgnored private(set) var isClosed = false
     @ObservationIgnored private var leaving: Task<Void, Never>?
 
     private static let saveEvery: TimeInterval = 5
     private static let slowAfter: TimeInterval = 20
 
-    init(_ video: Video, from position: Double) {
+    /// `paused` opens the video and waits, so that something else can start it at the right moment.
+    init(_ video: Video, from position: Double, paused: Bool = false) {
         self.video = video
         resumeAt = position
+        startsPaused = paused
     }
 
     var next: Video? { app.library.following(video).first }
@@ -52,7 +56,7 @@ final class PlayerSession: Identifiable {
 
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
-        open(at: resumeAt)
+        open(at: resumeAt, paused: startsPaused)
         nowPlaying.start(.init(
             play: { [weak self] in if self?.player.state.paused == true { self?.togglePause() } },
             pause: { [weak self] in if self?.player.state.paused == false { self?.togglePause() } },
@@ -72,6 +76,7 @@ final class PlayerSession: Identifiable {
     }
 
     func close() {
+        isClosed = true
         save()
         logResult()
         work?.cancel()

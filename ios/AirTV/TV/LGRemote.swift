@@ -41,6 +41,8 @@ final class LGRemote {
 
     func setVolume(_ level: Int) async throws { _ = try await call("audio/setVolume", ["volume": level]) }
 
+    func stepVolume(up: Bool) async throws { _ = try await call(up ? "audio/volumeUp" : "audio/volumeDown") }
+
     func close() { link?.close() }
 
     private func register(host: String, permissions: [String]) async throws {

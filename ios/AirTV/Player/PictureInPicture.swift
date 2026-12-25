@@ -7,7 +7,7 @@ final class PictureInPicture: NSObject {
 
     /// From the moment the small window starts to open until it has closed.
     private(set) var isActive = false
-    /// The window was closed, rather than brought back into the app.
+    /// The window was closed rather than brought back into the app, or the device was locked.
     var closed: () -> Void = {}
     var skipped: (Double) -> Void = { _ in }
 

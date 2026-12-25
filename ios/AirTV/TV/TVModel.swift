@@ -36,12 +36,14 @@ final class TVModel {
     @ObservationIgnored private var isRecognised = false
     @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
     @ObservationIgnored private var loadTimes = SavedFile<LoadTimes>("load-times").load() ?? LoadTimes()
+    @ObservationIgnored private var openTimes = SavedFile<LoadTimes>("open-times").load() ?? LoadTimes()
     @ObservationIgnored private var pairingHost = (host: "", port: Int?.none)
 
     private static let wakeSignals = [0.0, 3, 8]
     private static let wakeLimit = 45.0
     private static let openLimit = 15.0
     private static let startLimit = 30.0
+    private static let readingAge = 0.1
 
     private init() {
         connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
@@ -160,6 +162,7 @@ final class TVModel {
             if !isRecognised {
                 state = nil
                 power = .unknown
+                TVControls.shared.update()
             }
         }
     }
@@ -238,9 +241,52 @@ final class TVModel {
             + "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")\(woken ? ", after waking" : "")")
         notice = plan.notices.isEmpty ? nil : plan.notices.joined(separator: " ")
         power = .ready
+        let (place, left) = (player.livePosition, Date.now)
         session.movedToTV()
         showsRemote = true
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard state?.status == "playing" else { return }
+            log("5 s later, " + Self.difference(livePosition - place - Date.now.timeIntervalSince(left)))
+        }
     }
+
+    // MARK: Bringing a video back
+
+    /// How far ahead of the TV this device opens a video, so that it is ready when the TV gets there.
+    var openingTime: Double { openTimes.lead(woken: false) }
+
+    /// Starts the opened video at the moment the TV reaches the same place, then stops the TV.
+    func moveBack(to session: PlayerSession, isMoving: Bool) async {
+        let player = PlayerModel.shared
+        let begun = Date.now
+        while session.phase == .opening, !session.isClosed { try? await Task.sleep(for: .milliseconds(50)) }
+        guard session.phase == .playing, !session.isClosed else { return }
+        guard isMoving else { return stop() }
+        openTimes.add(Date.now.timeIntervalSince(begun), woken: false)
+        SavedFile<LoadTimes>("open-times").save(openTimes)
+        for _ in 0..<4 where player.state.paused && state?.status == "playing" {
+            let wait = player.state.position - livePosition
+            if wait > -0.05, wait < 20 {
+                try? await Task.sleep(for: .seconds(max(0, wait - Self.resumeTime)))
+                break
+            }
+            // The TV is already past this place, or was moved.
+            let seeks = player.state.seeks
+            session.seek(to: livePosition + 3)
+            for _ in 0..<80 where player.state.seeks == seeks { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        guard !session.isClosed else { return }
+        let gap = player.state.position - livePosition
+        player.play()
+        stop()
+        log("back here after \(seconds(Date.now.timeIntervalSince(begun))), " + Self.difference(gap))
+    }
+
+    private static func difference(_ gap: Double) -> String { "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")" }
+
+    /// About how long a paused video takes to make sound again.
+    private static let resumeTime = 0.1
 
     /// Opens AirTV on the TV if it is not on screen, and waits until it is.
     private func openApp() async throws {
@@ -372,6 +418,7 @@ final class TVModel {
         control("stop")
         showsRemote = false
         state = nil
+        TVControls.shared.update()
     }
 
     private func change(_ edit: (inout Message.State) -> Void) {
@@ -390,6 +437,12 @@ final class TVModel {
     func setVolume(_ level: Double) {
         volume = level
         Task { try? await remote.setVolume(Int(level.rounded())) }
+    }
+
+    func changeVolume(by change: Double) {
+        if let volume { return setVolume(min(100, max(0, volume + change))) }
+        // Some sound systems do not share their volume, and only take steps.
+        Task { try? await remote.stepVolume(up: change > 0) }
     }
 
     // MARK: Pairing
@@ -482,9 +535,15 @@ final class TVModel {
         // Small differences are only the time the message took.
         let isSmooth = new.status == "playing" && state?.status == "playing" && state?.file == new.file && abs(new.position - livePosition) < 1
         var new = new
-        if isSmooth { new.position = livePosition }
+        if new.status == "playing" {
+            // The TV measures its position a few times a second, so a reading is a little old when it arrives.
+            new.position += Self.readingAge
+            // Each reading is off by a different amount, so the position moves only part of the way.
+            if isSmooth { new.position = livePosition + (new.position - livePosition) * 0.3 }
+        }
         stateRead = .now
         state = new
+        TVControls.shared.update()
     }
 
     // MARK: Helpers

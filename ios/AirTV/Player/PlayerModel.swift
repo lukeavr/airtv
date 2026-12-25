@@ -10,6 +10,8 @@ final class PlayerModel {
     private(set) var state = PlayerSnapshot()
     /// The one view that shows the video. mpv keeps drawing into it for as long as the app runs.
     @ObservationIgnored let surface = SurfaceView()
+    /// A video is open on this device, or on its way.
+    @ObservationIgnored private(set) var isInUse = false
     @ObservationIgnored private var positionRead = Date.now
     @ObservationIgnored private var core: MPVCore!
     @ObservationIgnored private(set) var pictureInPicture: PictureInPicture!
@@ -33,6 +35,12 @@ final class PlayerModel {
             guard reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             Task { @MainActor in PlayerModel.shared.pause() }
         }
+        center.addObserver(forName: ScreenLock.locked, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let small = PlayerModel.shared.pictureInPicture!
+                if small.isActive { small.closed() }
+            }
+        }
     }
 
     private func update(_ snapshot: PlayerSnapshot) {
@@ -52,6 +60,8 @@ final class PlayerModel {
     }
 
     func load(_ request: PlayerRequest) {
+        isInUse = true
+        TVControls.shared.update()
         try? AVAudioSession.sharedInstance().setActive(true)
         turn += 1
         state = PlayerSnapshot()
@@ -66,6 +76,10 @@ final class PlayerModel {
             Task { @MainActor in
                 // iOS refuses this while sound is still playing, so it waits until the player has stopped.
                 guard isLast, PlayerModel.shared.turn == turn else { return }
+                PlayerModel.shared.isInUse = false
+                TVControls.shared.update()
+                // The TV's controls need the sound too.
+                if TVControls.shared.isOn { return }
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }

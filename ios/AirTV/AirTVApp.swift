@@ -8,6 +8,7 @@ struct AirTVApp: App {
     init() {
         // The player starts with the app, so that the first video opens sooner.
         _ = PlayerModel.shared
+        ScreenLock.watch()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-reset") { AppModel.shared.clearSavedData() }
         #endif
@@ -21,6 +22,7 @@ struct AirTVApp: App {
             if phase == .active {
                 Task { await model.refreshIfOld() }
                 TVModel.shared.returned()
+                TVControls.shared.returned()
             }
         }
     }

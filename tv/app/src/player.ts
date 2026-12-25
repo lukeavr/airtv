@@ -11,8 +11,16 @@ const READY_LIMIT = 6000;
 /** The TV counts as being in the right place within this many seconds. */
 const NEAR = 5;
 const STUCK_LIMIT = 15000;
-/** The TV takes this long to move after being told to play. Measured at 0.4 to 0.7 seconds, including noticing it. */
-const START_DELAY = 400;
+/** The TV takes about this long to move after being told to play. Each start measures it again. */
+const START_DELAY = 900;
+const LONGEST_DELAY = 3000;
+const DELAY_KEY = 'startDelay';
+/** A video can start a few seconds early and then jump to its place. That, and changing the audio track, is waited for without sound. */
+const SETTLE_LIMIT = 2500;
+const SETTLED = 0.8;
+/** After a start, the difference with the iPad is measured during this time. */
+const MEASURE_FROM = 1500;
+const MEASURE_UNTIL = 4500;
 
 type Way = 'labelled' | 'plain';
 
@@ -48,6 +56,11 @@ export class Player {
   private loadedAt = 0;
   private openedAt = 0;
   private loadTime = 0;
+  private firstMoved = 0;
+  private audioReady = false;
+  /** Where the video should be at a moment, to match the iPad. */
+  private meeting?: { position: number; time: number; begun: number; best: number };
+  private startDelay = Number(localStorage.getItem(DELAY_KEY)) || START_DELAY;
   private lastTime = 0;
   private lastMoved = 0;
   private cues: Cue[] = [];
@@ -91,6 +104,7 @@ export class Player {
   pause(): void {
     if (!this.video || !this.wantsPlay) return;
     this.wantsPlay = false;
+    this.meeting = undefined;
     this.video.pause();
     if (this.started) this.setStatus('paused');
   }
@@ -108,6 +122,7 @@ export class Player {
       if (this.job) this.open({ ...this.job, position: target, playAt: undefined, audio: this.audio, subtitle: this.subtitle });
       return;
     }
+    this.meeting = undefined;
     this.lastMoved = Date.now();
     this.video.currentTime = target;
     this.showCue();
@@ -169,6 +184,9 @@ export class Player {
     this.playCalled = false;
     this.loadedAt = Date.now();
     this.lastTime = 0;
+    this.firstMoved = 0;
+    this.audioReady = false;
+    this.meeting = undefined;
     const turn = ++this.turn;
     const video = document.createElement('video') as VideoWithTracks;
     this.video = video;
@@ -176,6 +194,7 @@ export class Player {
       if (turn === this.turn) work();
     };
     video.preload = 'auto';
+    video.muted = true;
     video.addEventListener('canplay', mine(() => this.startVideo()));
     video.addEventListener('error', mine(() => void this.recover('error')));
     video.addEventListener('ended', mine(() => this.finish()));
@@ -203,7 +222,7 @@ export class Player {
   private startVideo(): void {
     const { video, turn } = this;
     if (!video || !this.wantsPlay) return;
-    const wait = this.started ? 0 : (this.job?.playAt ?? 0) - START_DELAY - Date.now();
+    const wait = this.started ? 0 : (this.job?.playAt ?? 0) - this.startDelay - Date.now();
     if (this.playCalled && !this.started) return;
     this.playCalled = true;
     if (!this.started) this.loadTime = (Date.now() - this.openedAt) / 1000;
@@ -213,8 +232,10 @@ export class Player {
       // A refusal here shows up as an error event or as a video that does not move.
       void video.play().catch(() => {});
     };
-    if (wait > 0) setTimeout(begin, wait);
-    else begin();
+    if (wait > 0) {
+      this.meeting = { position: this.from, time: this.job!.playAt!, begun: 0, best: -Infinity };
+      setTimeout(begin, wait);
+    } else begin();
   }
 
   /** Tries the next way of playing, after an error or when nothing is moving. */
@@ -262,6 +283,7 @@ export class Player {
       if (moved) this.lastMoved = now;
       this.lastTime = time;
       this.showCue();
+      this.measure(time, now);
       const active = this.status === 'playing' || this.status === 'buffering';
       if (active && this.wantsPlay && now - this.lastMoved > STUCK_LIMIT) {
         this.lastMoved = now;
@@ -273,7 +295,18 @@ export class Player {
     // The TV first reports 0, so only a time close to the one asked for counts.
     const near = Math.abs(time - this.from) <= NEAR;
     const holding = (this.job?.playAt ?? 0) > now;
-    if (near && moved && this.lastTime > 0 && !video.paused && !holding) return this.begun();
+    if (near && moved && this.lastTime > 0 && !video.paused && !holding) {
+      if (!this.firstMoved) {
+        this.firstMoved = now;
+        const { turn } = this;
+        void this.applyAudio().then(() => {
+          if (turn === this.turn) this.audioReady = true;
+        });
+      }
+      const { meeting } = this;
+      const behind = meeting ? meeting.position + (now - meeting.time) / 1000 - time : 0;
+      if ((this.audioReady && behind < SETTLED) || now - this.firstMoved > SETTLE_LIMIT) return this.begun(video);
+    }
     this.lastTime = near ? time : 0;
     if (!this.playCalled && now - this.loadedAt > READY_LIMIT) this.startVideo();
     // Time spent waiting for the iPad does not count.
@@ -285,13 +318,34 @@ export class Player {
     }
   }
 
-  private begun(): void {
+  /** Learns how early to start, so that the next start matches the iPad more closely. */
+  private measure(time: number, now: number): void {
+    const { meeting } = this;
+    if (!meeting) return;
+    if (this.status !== 'playing') {
+      this.meeting = undefined;
+      return;
+    }
+    const since = now - meeting.begun;
+    if (since < MEASURE_FROM) return;
+    // The TV updates its position only a few times a second, so the furthest reading is the right one.
+    meeting.best = Math.max(meeting.best, time - meeting.position - (now - meeting.time) / 1000);
+    if (since < MEASURE_UNTIL) return;
+    this.meeting = undefined;
+    // A large difference has another cause, such as a slow connection.
+    if (Math.abs(meeting.best) > 2) return;
+    this.startDelay = Math.round(Math.max(0, Math.min(LONGEST_DELAY, this.startDelay - meeting.best * 1000)));
+    localStorage.setItem(DELAY_KEY, String(this.startDelay));
+  }
+
+  private begun(video: HTMLVideoElement): void {
     this.started = true;
+    video.muted = false;
+    if (this.meeting) this.meeting.begun = Date.now();
     this.lastMoved = Date.now();
     // Only the first start waits for the iPad. Later loads are repairs.
     if (this.job) this.job = { ...this.job, playAt: undefined };
     this.setStatus('playing');
-    void this.applyAudio();
     void this.applySubtitle();
     if (!this.reported) {
       this.reported = true;

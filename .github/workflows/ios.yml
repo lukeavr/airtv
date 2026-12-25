@@ -73,8 +73,9 @@ jobs:
           name: build-log
           path: ios/build-device.log
 
-  # Runs after the build, so that a slow or missing Mac here never holds up the app itself.
+  # Started by hand, or for a release. The simulators have hung GitHub's Macs, which then keeps the next build waiting.
   test:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: xcode-27
     timeout-minutes: 30

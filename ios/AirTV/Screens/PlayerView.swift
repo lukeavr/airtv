@@ -42,7 +42,8 @@ struct PlayerView: View {
         }
         .animation(.easeOut(duration: 0.2), value: isShowingControls)
         .persistentSystemOverlays(.hidden)
-        .statusBarHidden(!isShowingControls)
+        // Showing and hiding it with the controls made it flash and moved the top bar.
+        .statusBarHidden()
         .environment(\.colorScheme, .dark)
         .tint(.amber)
         .onAppear {
@@ -176,21 +177,25 @@ struct PlayerView: View {
     private var middle: some View {
         HStack(spacing: 34) {
             Button("Back 10 seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { skip(-Self.skipLength) }
+                .frame(width: 56, height: 92)
+                .contentShape(.rect)
             Button(player.state.paused ? "Play" : "Pause", systemImage: player.state.paused ? "play.fill" : "pause.fill") {
                 session.togglePause()
             }
             .font(.system(size: 38))
-            .frame(width: 56)
+            .frame(width: 64, height: 92)
+            .contentShape(.rect)
             .contentTransition(.symbolEffect(.replace))
             .accessibilityIdentifier("pause")
             Button("Forward 10 seconds", systemImage: "10.arrow.trianglehead.clockwise") { skip(Self.skipLength) }
+                .frame(width: 56, height: 92)
+                .contentShape(.rect)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .font(.system(size: 28, weight: .semibold))
-        .padding(.horizontal, 34)
         .frame(height: 92)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .shadow(color: .black.opacity(0.6), radius: 10)
     }
 
     private var bottom: some View {

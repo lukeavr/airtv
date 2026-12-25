@@ -112,19 +112,14 @@ struct RootView: View {
         }
     }
 
-    /// Moves the video back to this device. The TV stops once it plays here.
+    /// Moves the video back to this device. The TV plays on until this one can take over at the same moment.
     private func playHere(_ video: Video, _ position: Double) {
-        let session = PlayerSession(video, from: position + (tv.state?.status == "playing" ? Self.openingTime : 0))
+        let isMoving = tv.state?.status == "playing"
+        let session = PlayerSession(video, from: position + (isMoving ? tv.openingTime : 0), paused: isMoving)
         navigation.watching = .player(session)
         tv.showsRemote = false
-        Task {
-            while session.phase == .opening { try? await Task.sleep(for: .milliseconds(100)) }
-            if session.phase == .playing { tv.stop() }
-        }
+        Task { await tv.moveBack(to: session, isMoving: isMoving) }
     }
-
-    /// About how long a video takes to open here, during which the TV plays on.
-    private static let openingTime = 4.0
 
     private var asks: Binding<Bool> {
         Binding(get: { navigation.asking != nil }, set: { _ in })
