@@ -25,9 +25,24 @@ struct CheckView: View {
             }
         }
         .task {
-            if ProcessInfo.processInfo.arguments.contains("-playSample") { player.playSample() }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-playSample") { await checkSample() }
+            #endif
         }
     }
+
+    #if DEBUG
+    /// Used by the GitHub build: plays the sample and saves the report for the build to read.
+    private func checkSample() async {
+        player.playSample()
+        let file = URL.documentsDirectory.appending(path: "report.txt")
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            let text = Report.text(player: player.state, wake: wake) + "\nPosition: \(player.state.position)\n"
+            try? text.write(to: file, atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
 
     private var playback: some View {
         Section {
