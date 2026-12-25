@@ -27,6 +27,38 @@ import Testing
     }
 }
 
+@Suite struct HandoffTests {
+    private func track(_ codec: String, _ language: String = "en", _ selected: Bool = false) -> HandoffPlan.Track {
+        .init(codec: codec, language: language, name: "", selected: selected)
+    }
+
+    @Test func soundTheTVCannotPlay() throws {
+        let sameLanguage = try HandoffPlan(picture: "hevc", audio: [track("ac3", "fr"), track("dts", "eng", true), track("eac3", "en")], subtitles: [])
+        #expect(sameLanguage.audio == 2 && sameLanguage.notices.count == 1)
+        let otherLanguage = try HandoffPlan(picture: "hevc", audio: [track("truehd", "en", true), track("aac", "fr")], subtitles: [])
+        #expect(otherLanguage.audio == 1)
+        #expect(throws: HandoffPlan.Refusal.sound) { try HandoffPlan(picture: "h264", audio: [track("dts", "en", true)], subtitles: []) }
+        #expect(throws: HandoffPlan.Refusal.picture) { try HandoffPlan(picture: "vc1", audio: [track("aac")], subtitles: []) }
+    }
+
+    @Test func subtitlesCountTextTracksOnly() throws {
+        let plan = try HandoffPlan(picture: "h264", audio: [track("aac", "en", true)], subtitles: [track("hdmv_pgs_subtitle"), track("subrip", "en", true)])
+        #expect(plan.subtitle == 0 && plan.notices.isEmpty)
+        let image = try HandoffPlan(picture: "h264", audio: [], subtitles: [track("hdmv_pgs_subtitle", "en", true), track("subrip")])
+        #expect(image.subtitle == nil && image.notices.count == 1)
+    }
+
+    @Test func leadFollowsRecentLoadTimes() {
+        var times = LoadTimes()
+        #expect(times.lead(woken: false) == 7)
+        for time in [100.0, 3, 3, 4, 4, 6] { times.add(time, woken: false) }
+        #expect(times.lead(woken: false) == 6)
+        #expect(times.lead(woken: true) == 6)
+        times.add(10, woken: true)
+        #expect(times.lead(woken: true) == 12)
+    }
+}
+
 @Suite struct SpeedTests {
     /// About the size of a real library. The limit is loose, because GitHub's machines vary.
     @Test func largeLibrary() {

@@ -73,7 +73,27 @@ jobs:
           name: build-log
           path: ios/build-device.log
 
-      # One job does everything, because GitHub does not always have a second Mac free.
+  # Runs after the build, so that a slow or missing Mac here never holds up the app itself.
+  test:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - uses: actions/cache@v4
+        with:
+          path: ios/build/packages
+          key: packages-${{ hashFiles('ios/project.yml') }}
+
       - name: Test the rules
         run: swift test
 
@@ -86,7 +106,7 @@ jobs:
             | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
 
       - name: Use the app on a simulated iPad and iPhone
-        timeout-minutes: 20
+        timeout-minutes: 18
         run: |
           node Fixtures/torbox.mjs > torbox.log 2>&1 &
           server=$!
@@ -97,13 +117,16 @@ jobs:
           import json, sys
           groups = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "$name")
+            echo "$name: starting at $(date +%T)"
             xcrun simctl boot "$device"
             xcrun simctl bootstatus "$device" -b > /dev/null
+            echo "$name: ready at $(date +%T)"
             if [ "$name" = iPhone ]; then xcrun simctl ui "$device" appearance dark; fi
             TEST_RUNNER_PICTURES="$PWD/build/pictures/$name" xcodebuild test-without-building -project AirTV.xcodeproj -scheme AirTV \
               -destination "id=$device" -derivedDataPath build/simulator -clonedSourcePackagesDirPath build/packages \
-              > "test-$name.log" 2>&1 || result=1
-            grep -E "error:|Test Case|Event:|Executed|    t = " "test-$name.log" || true
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 2>&1 \
+              | tee "test-$name.log" | grep --line-buffered -E "error:|Test Case|Event:|Executed|    t = " || true
+            grep -q "TEST EXECUTE SUCCEEDED" "test-$name.log" || result=1
             sips -s format bmp "build/pictures/$name-player.png" --out build/player.bmp > /dev/null
             python3 ../scripts/check-picture.py build/player.bmp || result=1
             xcrun simctl shutdown "$device"
@@ -117,6 +140,7 @@ jobs:
         run: |
           cd build/pictures
           for picture in *.png; do
+            [ -f "$picture" ] || continue
             sips -s format jpeg -s formatOptions 45 -Z 900 "$picture" --out "${picture%.png}.jpg" > /dev/null
             echo "PICTURE $picture $(base64 -i "${picture%.png}.jpg" | tr -d '\n')"
           done
@@ -134,7 +158,7 @@ jobs:
   # A tag such as v0.1.0 publishes the app as a GitHub release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
