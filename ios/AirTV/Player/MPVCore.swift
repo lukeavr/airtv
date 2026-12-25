@@ -100,6 +100,9 @@ final class MPVCore {
             self.reset(turn)
             self.loadedAt = Self.now
             self.set("start", request.position > 0 ? String(request.position) : "none")
+            // An exact start has to download and decode everything since the last whole picture, which takes seconds. Starting with that
+            // picture is almost immediate, and only a few seconds earlier. A paused start has to meet the TV, so that one is exact.
+            self.set("hr-seek", request.paused ? "default" : "no")
             self.set("alang", request.audioLanguages)
             self.set("slang", request.subtitleLanguages)
             self.set("aid", "auto")

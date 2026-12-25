@@ -298,37 +298,35 @@ private func length(_ minutes: Int) -> String { minutes < 60 ? "\(minutes) min" 
 private struct EpisodeCard: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
-    @ScaledMetric private var width = 290.0
+    @Environment(\.horizontalSizeClass) private var size
     var card: TitleCard
     var season: Int
     var number: Int
     var details: EpisodeDetails?
+    private let titles = TitleStore.shared
 
     var body: some View {
+        let width = size == .regular ? 420.0 : 300.0
         let record = card.record(season: season, episode: number, app.positions)
         let video = card.version(season: season, episode: number, app.positions)
         Button {
             if let video { navigation.play(card, video, season: season, episode: number) }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .still) }) {
+                Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
                     Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
                 }
-                .aspectRatio(16 / 9, contentMode: .fit)
+                // A set size, because the row would otherwise make the picture smaller to fit its height.
+                .frame(width: width, height: width * 9 / 16)
+                .watchedMark(record?.watched == true)
                 .overlay(alignment: .bottom) {
                     if let record, !record.watched, record.position >= 1 { ProgressLine(share: record.share).padding(10) }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if record?.watched == true {
-                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Color.onAmber, Color.amber).padding(10)
-                            .accessibilityLabel("Watched")
-                    }
                 }
                 .clipShape(.rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Episode \(number)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Text(details?.name ?? video?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(details?.name ?? video.map { titles.name(of: $0) } ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                     if let overview = details?.overview, !overview.isEmpty {
                         Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
                     }

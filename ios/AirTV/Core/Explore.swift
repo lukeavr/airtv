@@ -8,7 +8,23 @@ enum ExploreList: Hashable, Sendable {
         var genre: Int?
         /// The first year of ten, such as 1970.
         var decade: Int?
+        /// One of `themes`.
+        var theme: String?
+        /// The lowest rating, from 0 to 10.
+        var rating: Int?
+        /// The language it was made in, such as `en`.
+        var language: String?
     }
+
+    /// Themes to choose from, by The Movie Database's own names. The TV has the same list in explore.ts.
+    static let themes = [
+        "alien", "artificial intelligence", "based on novel or book", "based on true story", "christmas", "coming of age", "dinosaur", "dystopia",
+        "friendship", "ghost", "heist", "high school", "magic", "martial arts", "monster", "murder", "musical", "ocean", "pirate",
+        "post-apocalyptic future", "revenge", "road trip", "robot", "serial killer", "space travel", "sports", "spy", "superhero", "survival",
+        "time travel", "vampire", "war", "world war ii", "zombie",
+    ]
+    static let languages = ["en", "af", "zu", "ar", "zh", "da", "nl", "fr", "de", "hi", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr"]
+    static let ratings = [8, 7, 6, 5]
 
     case trending(Guess.Kind)
     case inCinemas
@@ -41,8 +57,8 @@ enum ExploreList: Hashable, Sendable {
         }
     }
 
-    /// The address and options of a request. The TV has the same list in moviedb.ts.
-    func request(page: Int) -> (path: String, items: [String: String]) {
+    /// The address and options of a request. The TV has the same list in moviedb.ts. `theme` is the number of the chosen theme.
+    func request(page: Int, theme: Int? = nil) -> (path: String, items: [String: String]) {
         var items = ["page": String(page)]
         switch self {
         case .trending(let kind): return ("trending/\(kind.path)/week", items)
@@ -60,6 +76,13 @@ enum ExploreList: Hashable, Sendable {
                 let date = filter.kind == .movie ? "primary_release_date" : "first_air_date"
                 items["\(date).gte"] = "\(decade)-01-01"
                 items["\(date).lte"] = "\(decade + 9)-12-31"
+            }
+            if let theme { items["with_keywords"] = String(theme) }
+            if let language = filter.language { items["with_original_language"] = language }
+            if let rating = filter.rating {
+                items["vote_average.gte"] = String(rating)
+                // A handful of votes says little.
+                items["vote_count.gte"] = "50"
             }
             return ("discover/\(filter.kind.path)", items)
         }

@@ -51,6 +51,10 @@ struct TitleSummary: Codable, Equatable, Hashable, Sendable {
     var poster: String?
     var backdrop: String?
     var popularity: Double
+    /// The language it was made in, such as `en`.
+    var language: String?
+    /// What it is about, such as "time travel". Nil until this has been asked for.
+    var themes: [String]?
 }
 
 enum TitleMatch {
@@ -74,7 +78,10 @@ enum TitleMatch {
     private static func score(_ guess: Guess, _ result: TitleSummary) -> Double? {
         let wanted = short(guess.name)
         let (first, second) = (likeness(wanted, short(result.name)), likeness(wanted, short(result.originalName)))
-        let best = first.value >= second.value ? first : second
+        var best = first.value >= second.value ? first : second
+        if guess.isStrict, best.value < 1 { return nil }
+        // A short title with a long subtitle after it, or the other way round. The year has to agree then.
+        if best.value < 0.6, best.isStart, let year = guess.releaseYear, year == result.year { best.value = 0.6 }
         guard best.value >= 0.6 else { return nil }
         // A date says that this is a recording, and one word is too little to go by then.
         if guess.isDated, wanted.count < 2 { return nil }
@@ -96,20 +103,21 @@ enum TitleMatch {
         return score + 0.05 * Double(known) / Double(max(1, wanted.count))
     }
 
-    /// How much two names have in common, from 0 to 1, and whether one of them holds the other.
-    private static func likeness(_ first: [Substring], _ second: [Substring]) -> (value: Double, isPart: Bool) {
-        guard !first.isEmpty, !second.isEmpty else { return (0, false) }
-        if first.joined() == second.joined() { return (1, false) }
+    /// How much two names have in common, from 0 to 1, whether one of them holds the other, and whether one begins with the other.
+    private static func likeness(_ first: [Substring], _ second: [Substring]) -> (value: Double, isPart: Bool, isStart: Bool) {
+        guard !first.isEmpty, !second.isEmpty else { return (0, false, false) }
+        if first.joined() == second.joined() { return (1, false, false) }
         // "Story 2" is never "Story 3", or "Story".
         let numbers = { (words: [Substring]) in Set(words.filter { $0.allSatisfy(\.isNumber) }) }
-        guard numbers(first) == numbers(second) else { return (0, false) }
+        guard numbers(first) == numbers(second) else { return (0, false, false) }
         let shared = Set(first).intersection(second).count
         let same = Double(2 * shared) / Double(Set(first).count + Set(second).count) * 0.95
         let (short, long) = first.count < second.count ? (first, second) : (second, first)
         let share = Double(short.count) / Double(long.count)
         let isPart = short.count >= 2 && share >= 0.4
             && (0...(long.count - short.count)).contains { long[$0..<($0 + short.count)].elementsEqual(short) }
-        return isPart ? (max(same, 0.6 + share * 0.3), true) : (same, false)
+        let isStart = long.starts(with: short) && short.contains { $0.count > 3 }
+        return isPart ? (max(same, 0.6 + share * 0.3), true, isStart) : (same, false, isStart)
     }
 
     private static func short(_ name: String) -> [Substring] {
@@ -132,7 +140,7 @@ struct Matches: Codable, Equatable, Sendable {
     var titles: [TitleID: TitleSummary] = [:]
     /// Which rules for matching found them. Better rules try everything again that nothing fitted.
     private var rules: Int?
-    private static let newestRules = 2
+    private static let newestRules = 3
 
     mutating func useNewestRules() {
         guard rules != Self.newestRules else { return }
@@ -274,6 +282,24 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
         return !files.isEmpty && files.allSatisfy { positions[$0.id]?.watched == true }
     }
 
+    /// Everything on the card has been watched. This is asked for every card on the screen, so it goes through the files only once.
+    func isDone(_ positions: Positions) -> Bool {
+        let records = entries.map { (entry: $0, record: positions[$0.video.id]) }
+        guard records.contains(where: { $0.record?.watched == true }) else { return false }
+        if isCollection { return records.allSatisfy { $0.record?.watched == true } }
+        guard kind == .show else { return record(positions)?.watched == true }
+        var newest: [Place: PositionRecord?] = [:]
+        for (entry, record) in records {
+            guard let season = entry.season else { continue }
+            for episode in entry.episodes {
+                let place = Place(season: season, episode: episode)
+                let old = newest[place] ?? nil
+                newest[place] = .some(old.map { old in record.map { $0.changed > old.changed ? $0 : old } ?? old } ?? record)
+            }
+        }
+        return newest.values.allSatisfy { $0?.watched == true }
+    }
+
     /// Some of it has been watched, or started.
     func hasStarted(_ range: Range, _ positions: Positions) -> Bool {
         files(in: range, positions).contains { video in positions[video.id].map { $0.watched || $0.position > 0 } ?? false }
@@ -338,6 +364,14 @@ struct Catalogue: Equatable, Sendable {
             let guess = all[index].guess
             if guess.kind == .show, let year = guess.year { all[index].guess.year = shows[guess.base]?[year] ?? year }
         }
+        // An episode of a show that was not found can be a movie, such as part of a collection.
+        let sizes = all.reduce(into: [String: Int]()) { $0[$1.guess.key, default: 0] += 1 }
+        for index in all.indices {
+            let guess = all[index].guess
+            guard guess.kind == .show, let entry = matches.entries[guess.key], entry.title == nil, !entry.isChosen,
+                  let movie = guess.movie(isAlone: sizes[guess.key] == 1) else { continue }
+            if matches.summary(for: movie.key) != nil { all[index].guess = movie } else { guesses[movie.key] = movie }
+        }
         let series = all.reduce(into: [String: Int]()) { counts, one in
             if let key = one.series?.key { counts[key, default: 0] += 1 }
         }
@@ -373,10 +407,30 @@ struct Catalogue: Equatable, Sendable {
             }
             parts[id, default: []].append(part)
         }
+        Self.gather(&parts, matches)
         cards = parts.flatMap(Self.cards).sorted { Library.inOrder($0.name, $1.name) }
         known = Set(cards.compactMap { $0.summary?.id })
         for (index, card) in cards.enumerated() {
             for entry in card.entries { places[entry.video.id] = (index, entry) }
+        }
+    }
+
+    /// Puts titles together that were not found and have almost the same name, such as "Garden walk A1" and "Garden walk B2".
+    private static func gather(_ parts: inout [String: [Part]], _ matches: Matches) {
+        // Two years mean two different videos, and a title chosen by hand stays as it is.
+        let loose = parts.filter { _, all in
+            all.allSatisfy { $0.kind == .movie && $0.summary == nil && !$0.isCollection && matches.entries[$0.key]?.isChosen != true }
+                && Set(all.compactMap(\.year)).count < 2
+        }
+        let ids = loose.keys.sorted()
+        for group in Alike.groups(ids.map { (loose[$0]![0].name, loose[$0]!.compactMap(\.year).first) }) {
+            let names = group.map { loose[ids[$0]]![0].name }.sorted()
+            var together: [Part] = []
+            for place in group { together += parts.removeValue(forKey: ids[place]) ?? [] }
+            for index in together.indices {
+                (together[index].name, together[index].isCollection) = (Alike.name(names), true)
+            }
+            parts["alike:\(Guess.plain(names[0]))"] = together
         }
     }
 
@@ -444,6 +498,13 @@ struct Catalogue: Equatable, Sendable {
         let name = episodes.first { $0.number == first }?.name ?? ""
         // An unnamed episode is called Episode 3 there, which the number already says.
         return Caption(title: name.isEmpty || name == "Episode \(first)" ? number : "\(number) · \(name)", detail: card.name)
+    }
+
+    /// The same in one line, such as "Sea Life, S1 E3 · The reef".
+    func name(of video: Video, episodes: [EpisodeDetails] = []) -> String {
+        guard let card = card(for: video.id), !card.isCollection else { return video.title }
+        let caption = caption(for: video, episodes: episodes)
+        return card.kind == .show && !caption.detail.isEmpty ? "\(caption.detail), \(caption.title)" : caption.title
     }
 
     /// Whether this movie or episode has been watched, in any of its files.

@@ -71,6 +71,14 @@ final class TVModel {
 
     var video: Video? { state?.file.flatMap(FileID.init).flatMap { app.library.videos[$0] } }
 
+    /// What is on the TV, by its real name when this device knows the video.
+    var caption: Caption? {
+        guard let state, isPlaying else { return nil }
+        return video.map { TitleStore.shared.caption(for: $0) } ?? Caption(title: state.title ?? "Video", detail: state.folder ?? "")
+    }
+
+    var playingName: String? { video.map { TitleStore.shared.name(of: $0) } ?? state?.title }
+
     // MARK: Is the TV on?
 
     /// Connects when AirTV is already open on the TV. It never opens or wakes anything.

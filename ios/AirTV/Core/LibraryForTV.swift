@@ -20,6 +20,8 @@ struct LibraryForTV: Sendable {
         var rating: Double?
         var poster: String?
         var backdrop: String?
+        var language: String?
+        var themes: [String]?
         /// Milliseconds since 1970.
         var added: Double
         var files: [File]
@@ -57,7 +59,7 @@ struct LibraryForTV: Sendable {
         func count(_ data: Data) { for byte in data { sum = (sum ^ UInt64(byte)) &* 0x100_0000_01b3 } }
         count(Data(movieKey.utf8))
         for card in catalogue.cards {
-            let title = Self.title(card, library)
+            let title = Self.title(card, catalogue, library)
             guard let data = try? encoder.encode(title) else { continue }
             count(data)
             if size + data.count > Self.partSize, size > 0 {
@@ -72,17 +74,18 @@ struct LibraryForTV: Sendable {
         parts = groups.enumerated().map { Part(version: version, part: $0, parts: groups.count, movieKey: movieKey, titles: $1) }
     }
 
-    private static func title(_ card: TitleCard, _ library: Library) -> Title {
+    private static func title(_ card: TitleCard, _ catalogue: Catalogue, _ library: Library) -> Title {
         let summary = card.summary
         return Title(
             id: card.id, kind: card.isCollection ? "folder" : card.kind.rawValue, name: card.name, year: card.year, genres: summary?.genres,
             overview: summary?.overview, rating: summary?.rating, poster: summary?.poster, backdrop: summary?.backdrop,
+            language: summary?.language, themes: summary?.themes,
             added: (card.added.timeIntervalSince1970 * 1000).rounded(),
             files: card.entries.sorted { $0.video.size > $1.video.size }.map { entry in
                 let video = entry.video
                 let subtitles = library.subtitles(for: video).map { Subtitle(file: $0.id.description, title: $0.name) }
                 return File(
-                    file: video.id.description, title: video.title, name: video.fileName, detail: video.detail, folder: video.folder,
+                    file: video.id.description, title: catalogue.name(of: video), name: video.fileName, detail: video.detail, folder: video.folder,
                     season: entry.season, episodes: entry.season == nil ? nil : entry.episodes, srt: subtitles.isEmpty ? nil : subtitles
                 )
             }

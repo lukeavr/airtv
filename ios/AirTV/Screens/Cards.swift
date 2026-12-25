@@ -21,6 +21,7 @@ struct PosterCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .poster) }) { NameTile(card: card) }
                     .aspectRatio(2 / 3, contentMode: .fit)
+                    .watchedMark(card.isDone(app.positions))
                     .clipShape(.rect(cornerRadius: 12))
                     .overlay(alignment: .bottom) {
                         if card.kind == .movie, let record = card.record(app.positions), !record.watched, record.position >= 1 {
@@ -28,7 +29,7 @@ struct PosterCard: View {
                         }
                     }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(card.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
                     Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -162,7 +163,7 @@ struct ContinueCard: View {
         let titles = TitleStore.shared.catalogue
         let card = titles.card(for: video.id)
         let entry = titles.entry(for: video.id)
-        let name = card?.summary?.name ?? video.title
+        let name = card.flatMap { $0.isCollection ? nil : $0.name } ?? video.title
         Button { navigation.play(video) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card?.summary?.backdrop.flatMap { MovieDatabase.picture($0, .wide) }) {

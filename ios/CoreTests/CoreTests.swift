@@ -52,10 +52,10 @@ import Testing
         var times = LoadTimes()
         #expect(times.lead(woken: false) == 7)
         for time in [100.0, 3, 3, 4, 4, 6] { times.add(time, woken: false) }
-        #expect(times.lead(woken: false) == 6)
-        #expect(times.lead(woken: true) == 6)
+        #expect(times.lead(woken: false) == 8.5)
+        #expect(times.lead(woken: true) == 8.5)
         times.add(10, woken: true)
-        #expect(times.lead(woken: true) == 12)
+        #expect(times.lead(woken: true) == 12.5)
     }
 }
 
@@ -427,7 +427,48 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(TitleMatch.best(for: try guess("Garden Route Mystery 2011.mkv"), in: [summary(.movie, 4, "Garden Route", 2019)]) == nil)
         #expect(Title.queries(for: "Sea Life Extended [Group] The Long Way Home") == [
             "Sea Life Extended [Group] The Long Way Home", "Sea Life The Long Way Home", "Sea Life The Long Way", "Sea Life The Long", "Sea Life The",
+            "Sea Life", "Long Way Home",
         ])
+    }
+
+    @Test func subtitlesWithoutPunctuation() throws {
+        let long = try guess("Seaside The Long Way Home Again 2019.mkv")
+        #expect(TitleMatch.best(for: long, in: [summary(.movie, 1, "Seaside", 2019)])?.id.number == 1)
+        #expect(TitleMatch.best(for: long, in: [summary(.movie, 1, "Seaside", 2016)]) == nil)
+        #expect(TitleMatch.best(for: long, in: [summary(.movie, 1, "Seaside", 2019), summary(.movie, 2, "Seaside: The Long Way Home Again", 2019)])?.id.number == 2)
+        #expect(Title.queries(for: "Seaside The Long Way Home Again").contains("Seaside"))
+    }
+
+    @Test func episodesThatAreMovies() throws {
+        let library = Library([
+            download(1, "Sea Stories", [file(1, "Sea Stories/Sea Stories S01E01 The Long Way Home.mkv"), file(2, "Sea Stories/Sea Stories S01E02 Low Tide.mkv")]),
+            download(2, "Garden Route 1x01.mkv", [file(1, "Garden Route 1x01.mkv")]),
+        ])
+        var matches = Matches()
+        #expect(Set(Catalogue(library, matches).guesses.keys) == ["show:sea stories:", "show:garden route:"])
+        // Once the shows were not found, each episode is looked up as a movie.
+        for key in ["show:sea stories:", "show:garden route:"] { matches.entries[key] = .init(title: nil, time: .now) }
+        let guesses = Catalogue(library, matches).guesses
+        #expect(guesses.keys.filter { $0.hasPrefix("movie") }.sorted() == ["movie:garden route:", "movie:low tide:", "movie:the long way home:"])
+        #expect(guesses["movie:low tide:"]?.isStrict == true && guesses["movie:garden route:"]?.isStrict == false)
+        matches.titles[.init(.movie, 5)] = summary(.movie, 5, "The Long Way Home", 1999)
+        matches.entries["movie:the long way home:"] = .init(title: .init(.movie, 5), time: .now)
+        let catalogue = Catalogue(library, matches)
+        #expect(catalogue.card("movie:5")?.entries.map(\.video.id.file) == [1])
+        #expect(catalogue.cards.map(\.name) == ["Garden Route", "Sea Stories", "The Long Way Home"])
+    }
+
+    @Test func almostTheSameName() throws {
+        #expect(Alike.groups([("Garden walk A12", nil), ("Concert", 2019), ("Garden walk B7", nil), ("Concert", 2020), ("Beach", nil)]) == [[0, 2]])
+        #expect(Alike.groups([("Evening at the harbour", nil), ("Evening at the harbor", nil), ("Evening on a boat", nil)]) == [[0, 1]])
+        #expect(Alike.name(["Garden walk A12", "Garden walk B7"]) == "Garden walk")
+        #expect(Alike.name(["Evening at the harbour", "Evening at the harbor"]) == "Evening at the")
+        let library = Library([download(1, "Garden walk A12.mkv", [file(1, "Garden walk A12.mkv")]), download(2, "Garden walk B7.mkv", [file(1, "Garden walk B7.mkv")]),
+                               download(3, "The beach.mkv", [file(1, "The beach.mkv")])])
+        let catalogue = Catalogue(library, Matches())
+        #expect(catalogue.cards.map(\.name) == ["Garden walk", "The beach"] && catalogue.cards[0].isCollection && catalogue.cards[0].entries.count == 2)
+        // They are still looked up one by one.
+        #expect(catalogue.guesses.count == 3)
     }
 
     @Test func differentYearsStayApart() throws {
@@ -541,6 +582,52 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
     }
 }
 
+@Suite struct FilterTests {
+    @Test func librarySelection() throws {
+        let library = Library([
+            download(1, "Sea.Life.S01", [file(1, "Sea.Life.S01/Sea.Life.S01E01.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E02.mkv")]),
+            download(2, "Garden.Route.2019.mkv", [file(1, "Garden.Route.2019.mkv")]),
+            download(3, "Old.Harbour.1974.mkv", [file(1, "Old.Harbour.1974.mkv")]),
+        ])
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = .init(id: .init(.show, 7), name: "Sea Life", originalName: "Sea Life", year: 2020, overview: "", genres: ["Animation"],
+                                               rating: 7.5, popularity: 1, language: "en", themes: ["ocean", "friendship"])
+        matches.titles[.init(.movie, 8)] = .init(id: .init(.movie, 8), name: "Garden Route", originalName: "Garden Route", year: 2019, overview: "", genres: ["Drama"],
+                                                rating: 5, popularity: 1, language: "af", themes: ["ocean"])
+        matches.entries["show:sea life:"] = .init(title: .init(.show, 7), time: .now)
+        matches.entries["movie:garden route:2019"] = .init(title: .init(.movie, 8), time: .now)
+        let cards = Catalogue(library, matches).cards
+        var positions = Positions()
+        func shown(_ change: (inout TitleFilter) -> Void) -> [String] {
+            var filter = TitleFilter()
+            change(&filter)
+            return cards.filter { filter.shows($0, positions) }.map(\.name)
+        }
+        #expect(shown { _ in } == ["Garden Route", "Old Harbour", "Sea Life"])
+        #expect(shown { $0.lacksDetails = true } == ["Old Harbour"])
+        #expect(shown { $0.theme = "ocean" } == ["Garden Route", "Sea Life"])
+        #expect(shown { $0.rating = 7 } == ["Sea Life"] && shown { $0.language = "af" } == ["Garden Route"] && shown { $0.decade = 1970 } == ["Old Harbour"])
+        #expect(shown { $0.kind = .movie; $0.genre = "Animation" } == [])
+        func mark(_ file: String, _ time: Double) { positions.put(.init(file: file, title: "", folder: "", position: 0, duration: 0, watched: true, changed: time, device: "")) }
+        mark("torrent:1:1", 1)
+        #expect(shown { $0.state = .started } == ["Sea Life"] && shown { $0.state = .watched } == [])
+        mark("torrent:1:2", 2)
+        mark("torrent:3:1", 3)
+        #expect(shown { $0.state = .watched } == ["Old Harbour", "Sea Life"] && shown { $0.state = .unwatched } == ["Garden Route"])
+        let choices = TitleFilter.Choices(cards)
+        #expect(choices.themes == ["ocean"] && choices.genres == ["Animation", "Drama"] && choices.decades == [2020, 2010, 1970] && choices.languages == ["af", "en"])
+    }
+
+    @Test func themesInReplies() throws {
+        let movie = MovieDatabaseReply.details(Data(#"{"id":8,"title":"Garden Route","original_language":"af","keywords":{"keywords":[{"id":1,"name":"ocean"}]}}"#.utf8), kind: .movie)
+        let show = MovieDatabaseReply.details(Data(#"{"id":7,"name":"Sea Life","keywords":{"results":[]}}"#.utf8), kind: .show)
+        #expect(movie?.summary.themes == ["ocean"] && movie?.summary.language == "af" && show?.summary.themes == [])
+        #expect(MovieDatabaseReply.keyword(Data(#"{"results":[{"id":1,"name":"ocean floor"},{"id":2,"name":"Ocean"}]}"#.utf8), "ocean") == 2)
+        let request = ExploreList.browse(.init(kind: .movie, theme: "ocean", rating: 7, language: "af")).request(page: 1, theme: 2)
+        #expect(request.items["with_keywords"] == "2" && request.items["vote_average.gte"] == "7" && request.items["with_original_language"] == "af")
+    }
+}
+
 @Suite struct CaptionTests {
     @Test func titleEpisodeAndSeries() throws {
         let library = Library([
@@ -557,5 +644,8 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(try caption("torrent:1:1", names) == Caption(title: "S1 E3 · The reef", detail: "Sea Life"))
         #expect(try caption("torrent:1:2", names) == Caption(title: "S1 E4-5", detail: "Sea Life"))
         #expect(try caption("torrent:2:1") == Caption(title: "Garden Route", detail: "2019"))
+        let id = try #require(FileID("torrent:1:1"))
+        let video = try #require(library.videos[id])
+        #expect(catalogue.name(of: video, episodes: names) == "Sea Life, S1 E3 · The reef")
     }
 }

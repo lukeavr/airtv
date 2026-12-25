@@ -60,7 +60,8 @@ struct LoadTimes: Codable, Equatable, Sendable {
     private var afterWaking: [Double] = []
 
     private static let kept = 5
-    private static let spare = 2.0
+    /// The TV needs about a second to move once it is ready, and loading takes longer at times.
+    private static let spare = 2.5
     private static let firstGuess = 7.0
 
     mutating func add(_ time: Double, woken: Bool) {
@@ -69,6 +70,7 @@ struct LoadTimes: Codable, Equatable, Sendable {
 
     func lead(woken: Bool) -> Double {
         let times = woken && !afterWaking.isEmpty ? afterWaking : usual
-        return times.isEmpty ? Self.firstGuess : times.reduce(0, +) / Double(times.count) + Self.spare
+        // The slowest one counts, because arriving early costs nothing: the video plays on here until then.
+        return times.max().map { $0 + Self.spare } ?? Self.firstGuess
     }
 }

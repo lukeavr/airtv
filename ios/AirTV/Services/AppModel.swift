@@ -204,7 +204,7 @@ final class AppModel {
 
     func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
         positions.put(PositionRecord(
-            file: video.id.description, title: video.title, folder: video.folderName, position: position, duration: duration,
+            file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: position, duration: duration,
             watched: watched, changed: Self.now, device: UIDevice.current.name
         ))
         SavedFile<Positions>("positions").save(positions)
@@ -218,7 +218,7 @@ final class AppModel {
         for (index, video) in videos.enumerated() {
             let old = positions[video.id]
             positions.put(PositionRecord(
-                file: video.id.description, title: video.title, folder: video.folderName, position: 0, duration: old?.duration ?? 0,
+                file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: 0, duration: old?.duration ?? 0,
                 watched: watched, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: UIDevice.current.name
             ))
         }

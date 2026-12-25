@@ -121,8 +121,21 @@ enum MovieDatabaseReply {
             id: TitleID(kind, id), name: name, originalName: text(item[kind == .movie ? "original_title" : "original_name"]) ?? name,
             year: date.flatMap { Int($0.prefix(4)) }, overview: text(item["overview"]) ?? "", genres: genres,
             rating: votes > 0 ? (item["vote_average"] as? NSNumber)?.doubleValue : nil,
-            poster: text(item["poster_path"]), backdrop: text(item["backdrop_path"]), popularity: (item["popularity"] as? NSNumber)?.doubleValue ?? 0
+            poster: text(item["poster_path"]), backdrop: text(item["backdrop_path"]), popularity: (item["popularity"] as? NSNumber)?.doubleValue ?? 0,
+            language: text(item["original_language"]), themes: themes(item)
         )
+    }
+
+    /// Movies and shows list them under different names. They are there only when asked for.
+    private static func themes(_ item: [String: Any]) -> [String]? {
+        guard let keywords = item["keywords"] as? [String: Any] else { return nil }
+        return names(keywords["keywords"] ?? keywords["results"])
+    }
+
+    /// The number of the keyword with exactly this name.
+    static func keyword(_ data: Data, _ name: String) -> Int? {
+        let all = items(object(data)["results"])
+        return (all.first { text($0["name"])?.lowercased() == name.lowercased() } ?? all.first).flatMap { whole($0["id"]) }
     }
 
     private static func certificate(_ item: [String: Any], _ kind: Guess.Kind) -> String? {

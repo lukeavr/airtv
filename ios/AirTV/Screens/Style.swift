@@ -24,6 +24,38 @@ func timeLeft(_ time: Double) -> String {
     return minutes < 60 ? "\(minutes) min left" : "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min left"
 }
 
+/// A tick, drawn as a line.
+private struct Tick: Shape {
+    func path(in space: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: space.minX, y: space.minY + space.height * 0.55))
+            path.addLine(to: CGPoint(x: space.minX + space.width * 0.36, y: space.maxY))
+            path.addLine(to: CGPoint(x: space.maxX, y: space.minY))
+        }
+    }
+}
+
+extension View {
+    /// Darkens a picture, with an amber tick with a black border in its corner.
+    func watchedMark(_ isWatched: Bool) -> some View {
+        overlay {
+            if isWatched {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.opacity(0.6)
+                    ZStack {
+                        Tick().stroke(.black, style: .init(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                        Tick().stroke(Color.amber, style: .init(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                    }
+                    .frame(width: 24, height: 18)
+                    .padding(14)
+                }
+                .accessibilityElement()
+                .accessibilityLabel("Watched")
+            }
+        }
+    }
+}
+
 /// How much of a video has been watched.
 struct ProgressLine: View {
     var share: Double

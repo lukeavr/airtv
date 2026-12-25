@@ -35,7 +35,7 @@ struct MovieDatabase: Sendable {
     }()
 
     enum PictureSize: String {
-        case person = "w185", poster = "w342", still = "w300", wide = "w780", full = "w1280"
+        case person = "w185", poster = "w342", wide = "w780", full = "w1280"
     }
 
     static func picture(_ path: String, _ size: PictureSize) -> URL? {
@@ -58,7 +58,12 @@ struct MovieDatabase: Sendable {
     }
 
     func explore(_ list: ExploreList, page: Int, genres: [Guess.Kind: [Int: String]]) async throws -> ExplorePage {
-        let (path, items) = list.request(page: page)
+        var theme: Int?
+        if case .browse(let filter) = list, let name = filter.theme {
+            theme = MovieDatabaseReply.keyword(try await call("search/keyword", ["query": name]), name)
+            if theme == nil { return ExplorePage(titles: [], hasMore: false) }
+        }
+        let (path, items) = list.request(page: page, theme: theme)
         return MovieDatabaseReply.page(try await call(path, items), kind: list.kind, genres: genres)
     }
 
@@ -67,6 +72,11 @@ struct MovieDatabase: Sendable {
         let data = try await call("\(id.kind.path)/\(id.number)", ["append_to_response": extra])
         guard let details = MovieDatabaseReply.details(data, kind: id.kind) else { throw Failure.noAnswer }
         return details
+    }
+
+    /// The title once more, with its themes.
+    func themes(_ id: TitleID) async throws -> TitleSummary? {
+        MovieDatabaseReply.details(try await call("\(id.kind.path)/\(id.number)", ["append_to_response": "keywords"]), kind: id.kind)?.summary
     }
 
     func episodes(_ id: TitleID, season: Int) async throws -> [EpisodeDetails] {

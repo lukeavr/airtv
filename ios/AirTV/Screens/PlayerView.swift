@@ -87,7 +87,7 @@ struct PlayerView: View {
             }
         case .ended:
             if let next = session.next {
-                PlayerMessage(caption: "Next in this folder", text: next.title) {
+                PlayerMessage(caption: "Next in this folder", text: TitleStore.shared.name(of: next)) {
                     Button("Play next") { session.playNext() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
                         .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
                     Button("Close") { dismiss() }.buttonStyle(.glass)
@@ -124,6 +124,16 @@ struct PlayerView: View {
             .padding(20)
         }
         .foregroundStyle(.white)
+        // Clear glass lets the picture through, so the edges are darkened a little to keep white symbols easy to see on a bright scene.
+        .background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom).frame(height: 150)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
     }
 
     private var top: some View {
@@ -132,9 +142,9 @@ struct PlayerView: View {
                 .labelStyle(.iconOnly)
                 .frame(width: 48, height: 48)
                 .contentShape(.circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(.clear.interactive(), in: .circle)
                 .accessibilityIdentifier("close")
-            Text(session.video.title)
+            Text(TitleStore.shared.name(of: session.video))
                 .font(.headline)
                 .lineLimit(1)
                 .shadow(radius: 6)
@@ -157,7 +167,7 @@ struct PlayerView: View {
                             .presentationCompactAdaptation(.popover)
                     }
             }
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(.clear.interactive(), in: .capsule)
             .disabled(session.phase != .playing)
         }
         .buttonStyle(.plain)
@@ -213,7 +223,7 @@ struct PlayerView: View {
         .font(.subheadline.monospacedDigit())
         .padding(.horizontal, 20)
         .frame(height: 56)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.clear, in: .capsule)
     }
 
     // MARK: Behaviour

@@ -5,6 +5,8 @@ struct RemoteView: View {
     @Environment(\.dismiss) private var dismiss
     var playHere: (Video, Double) -> Void
     @State private var dragged: Double?
+    /// How far the screen has been pulled down.
+    @State private var pull = 0.0
     private let tv = TVModel.shared
 
     var body: some View {
@@ -22,8 +24,9 @@ struct RemoteView: View {
             }
             Spacer(minLength: 0)
             VStack(spacing: 6) {
-                Text(tv.state?.title ?? "Nothing playing").font(.title.bold()).multilineTextAlignment(.center)
-                if let folder = tv.state?.folder, !folder.isEmpty { Text(folder).foregroundStyle(.secondary) }
+                let caption = tv.caption
+                Text(caption?.title ?? "Nothing playing").font(.title.bold()).multilineTextAlignment(.center)
+                if let detail = caption?.detail, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
                 if let notice = tv.notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 6) }
             }
             // The TV reports once a second. In between, the position moves by itself.
@@ -61,7 +64,29 @@ struct RemoteView: View {
         .environment(\.colorScheme, .dark)
         .tint(.amber)
         .disabled(tv.isReconnecting)
+        .contentShape(.rect)
+        .offset(y: pull)
+        .gesture(pullDown)
+        .accessibilityAction(.escape) { dismiss() }
+        .presentationBackground(.clear)
         .task { await tv.loadVolume() }
+    }
+
+    /// Pulling the screen down closes it. The video plays on, and the bars for position and volume keep their own drags.
+    private var pullDown: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onChanged { drag in
+                guard pull > 0 || drag.translation.height > abs(drag.translation.width) else { return }
+                pull = max(0, drag.translation.height)
+            }
+            .onEnded { drag in
+                guard pull > 0 else { return }
+                if drag.translation.height > 140 || drag.predictedEndTranslation.height > 420 {
+                    dismiss()
+                } else {
+                    withAnimation(.snappy) { pull = 0 }
+                }
+            }
     }
 
     private var progress: some View {
@@ -142,7 +167,7 @@ struct TVBar: View {
                     HStack(spacing: 14) {
                         Image(systemName: "tv").foregroundStyle(Color.amberLine)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(state.title ?? "Video").lineLimit(1)
+                            Text(tv.playingName ?? "Video").lineLimit(1)
                             Text(tv.isReconnecting ? "Reconnecting" : "On \(tv.name)").font(.footnote).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)

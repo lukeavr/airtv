@@ -9,8 +9,7 @@ struct LibraryView: View {
     @State private var search = ""
     /// Nil until the first search has finished.
     @State private var found: Found?
-    @State private var kind: Guess.Kind?
-    @State private var genre: String?
+    @State private var filter = TitleFilter()
     private let titles = TitleStore.shared
 
     private static let resultLimit = 200
@@ -142,7 +141,16 @@ struct LibraryView: View {
                 }
             }
             filters
-            CardGrid(cards: shown)
+            let visible = shown
+            if visible.isEmpty {
+                ContentUnavailableView {
+                    Label("Nothing matches these filters", systemImage: "line.3.horizontal.decrease")
+                } actions: {
+                    Button("Clear the filters") { filter = TitleFilter() }
+                }
+            } else {
+                CardGrid(cards: visible)
+            }
         case .continueWatching:
             let watching = app.continueWatching
             if watching.isEmpty {
@@ -177,33 +185,20 @@ struct LibraryView: View {
     }
 
     private var filters: some View {
-        HStack(spacing: 14) {
-            Picker("Kind", selection: $kind) {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("Kind", selection: $filter.kind) {
                 Text("All").tag(Guess.Kind?.none)
                 Text("Movies").tag(Guess.Kind?.some(.movie))
                 Text("TV shows").tag(Guess.Kind?.some(.show))
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 380)
-            if !genres.isEmpty {
-                Menu {
-                    Picker("Genre", selection: $genre) {
-                        Text("All genres").tag(String?.none)
-                        ForEach(genres, id: \.self) { Text($0).tag(String?.some($0)) }
-                    }
-                } label: {
-                    Label(genre ?? "Genre", systemImage: "line.3.horizontal.decrease").lineLimit(1)
-                }
-            }
+            FilterBar(filter: $filter, choices: .init(titles.catalogue.cards))
         }
     }
 
-    private var genres: [String] { Set(titles.catalogue.cards.flatMap { $0.summary?.genres ?? [] }).sorted() }
-
     private var shown: [TitleCard] {
-        app.settings.sort.sorted(titles.catalogue.cards.filter { card in
-            (kind == nil || card.kind == kind && !card.isCollection) && (genre == nil || card.summary?.genres.contains(genre!) == true)
-        })
+        app.settings.sort.sorted(titles.catalogue.cards.filter { filter.shows($0, app.positions) })
     }
 
     // MARK: Search
@@ -318,12 +313,13 @@ struct VideoRow: View {
     var body: some View {
         let record = app.positions[video.id]
         let started = record.map { !$0.watched && $0.position >= 1 } ?? false
+        let name = TitleStore.shared.name(of: video)
         Button { navigation.play(video) } label: {
             HStack(spacing: 14) {
                 Image(systemName: "play.fill").foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(video.title).foregroundStyle(.primary)
-                    Text(details(record, started: started)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(name).foregroundStyle(.primary)
+                    Text(details(record, started: started, name)).font(.subheadline).foregroundStyle(.secondary)
                     if started, let record { ProgressLine(share: record.share).padding(.top, 2) }
                 }
                 Spacer(minLength: 0)
@@ -337,12 +333,13 @@ struct VideoRow: View {
         .videoMenu(video)
     }
 
-    private func details(_ record: PositionRecord?, started: Bool) -> String {
+    private func details(_ record: PositionRecord?, started: Bool, _ name: String) -> String {
         var parts: [String] = []
         if record?.watched == true { parts.append("Watched") }
         if started, let record { parts.append(timeLeft(record.timeLeft)) }
-        if showsFolder, video.folderName != video.title { parts.append(video.folderName) }
-        parts.append(video.size.formatted(.byteCount(style: .file)))
+        if showsFolder, video.folderName != name { parts.append(video.folderName) }
+        // Two files of one movie have the same name, so the quality tells them apart.
+        parts.append(video.detail)
         return parts.joined(separator: ", ")
     }
 }

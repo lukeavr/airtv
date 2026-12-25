@@ -30,7 +30,7 @@ struct PlayOnMenu: View {
     }
 
     private var status: String {
-        if tv.isPlaying { return "Playing \(tv.state?.title ?? "a video")" }
+        if tv.isPlaying { return "Playing \(tv.playingName ?? "a video")" }
         return switch tv.power {
         case .unknown, .checking: "Checking"
         case .ready: "Ready"
@@ -105,7 +105,7 @@ struct HandoffLine: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .frame(minHeight: 44)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .glassEffect(.clear, in: .rect(cornerRadius: 22))
             .padding(.horizontal, 20)
     }
 }

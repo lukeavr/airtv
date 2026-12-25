@@ -50,7 +50,7 @@ struct ExploreView: View {
                         Label(kind == .movie ? "Movies" : "TV shows", systemImage: kind == .movie ? "film" : "tv").frame(minHeight: 32)
                     }
                     .buttonStyle(.glass)
-                    .accessibilityHint("Browse by genre and decade")
+                    .accessibilityHint("Browse with filters")
                 }
             }
             .padding(.horizontal, margin)
@@ -176,7 +176,7 @@ private struct LoadingOrProblem: View {
     }
 }
 
-/// One list on its own page. Browsing adds a choice of genre and decade.
+/// One list on its own page. Browsing adds filters.
 struct ExploreListView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State var list: ExploreList
@@ -184,7 +184,7 @@ struct ExploreListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if case .browse(let filter) = list { filters(filter) }
+                if case .browse(let filter) = list { ExploreFilterBar(filter: Binding(get: { filter }, set: { list = .browse($0) })) }
                 ExploreGrid(list: list)
             }
             .padding(.horizontal, width == .regular ? 28 : 18)
@@ -193,46 +193,16 @@ struct ExploreListView: View {
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
     }
-
-    private func filters(_ filter: ExploreList.Filter) -> some View {
-        let genres = (TitleStore.shared.genres[filter.kind] ?? [:]).sorted { $0.value < $1.value }
-        return HStack(spacing: 12) {
-            Menu {
-                Picker("Genre", selection: binding(filter, \.genre)) {
-                    Text("All genres").tag(Int?.none)
-                    ForEach(genres, id: \.key) { Text($0.value).tag(Int?.some($0.key)) }
-                }
-            } label: {
-                Label(filter.genre.flatMap { TitleStore.shared.genres[filter.kind]?[$0] } ?? "All genres", systemImage: "line.3.horizontal.decrease")
-                    .frame(minHeight: 32)
-            }
-            Menu {
-                Picker("Decade", selection: binding(filter, \.decade)) {
-                    Text("Any year").tag(Int?.none)
-                    ForEach(ExploreList.decades(), id: \.self) { Text("\(String($0))s").tag(Int?.some($0)) }
-                }
-            } label: {
-                Label(filter.decade.map { "\(String($0))s" } ?? "Any year", systemImage: "calendar").frame(minHeight: 32)
-            }
-        }
-        .lineLimit(1)
-        .buttonStyle(.glass)
-    }
-
-    private func binding(_ filter: ExploreList.Filter, _ part: WritableKeyPath<ExploreList.Filter, Int?>) -> Binding<Int?> {
-        Binding(get: { filter[keyPath: part] }, set: { value in
-            var changed = filter
-            changed[keyPath: part] = value
-            list = .browse(changed)
-        })
-    }
 }
 
 private struct ExploreCard: View {
+    @Environment(AppModel.self) private var app
     var title: TitleSummary
 
     var body: some View {
-        let isInTorBox = TitleStore.shared.catalogue.known.contains(title.id)
+        let catalogue = TitleStore.shared.catalogue
+        let isInTorBox = catalogue.known.contains(title.id)
+        let isWatched = isInTorBox && catalogue.card(title.id.description)?.isDone(app.positions) == true
         NavigationLink(value: Route.title(title.id.description)) {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: title.poster.flatMap { MovieDatabase.picture($0, .poster) }) {
@@ -245,14 +215,15 @@ private struct ExploreCard: View {
                     .background(.quaternary)
                 }
                 .aspectRatio(2 / 3, contentMode: .fit)
+                .watchedMark(isWatched)
                 .clipShape(.rect(cornerRadius: 12))
                 .overlay(alignment: .topTrailing) {
-                    if isInTorBox {
+                    if isInTorBox, !isWatched {
                         Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAmber, Color.amber).padding(8).accessibilityHidden(true)
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
                     Text([title.year.map(String.init), isInTorBox ? "In TorBox" : nil].compactMap { $0 }.joined(separator: ", "))
                         .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }

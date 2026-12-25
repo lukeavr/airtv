@@ -212,11 +212,12 @@ final class PlayerSession: Identifiable {
         let track = { (track: PlayerTrack) in Message.Track(language: track.language, name: track.title, format: track.format) }
         let place = player.livePosition + lead
         guard place < duration - 1 else { return nil }
+        let titles = TitleStore.shared
         return Message.Handoff(
-            file: video.id.description, link: link, title: video.title, folder: video.folderName, position: place, duration: duration,
+            file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
             audio: plan.audio, subtitle: subtitleFile.map { "srt:\($0.id)" } ?? plan.subtitle.map { "text:\($0)" } ?? "off",
             srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
-            next: app.library.following(video).prefix(50).map { Message.FileRef(file: $0.id.description, title: $0.title) },
+            next: app.library.following(video).prefix(50).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
             deviceName: UIDevice.current.name
         )

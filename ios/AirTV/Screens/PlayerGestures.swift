@@ -149,7 +149,7 @@ struct LevelIndicator: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 20)
         .frame(height: 48)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.clear, in: .capsule)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

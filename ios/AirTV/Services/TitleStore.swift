@@ -26,7 +26,8 @@ final class TitleStore {
     @ObservationIgnored private var arranging: Task<Void, Never>?
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var details: [TitleID: TitleDetails] = [:]
-    @ObservationIgnored private var episodes: [String: [EpisodeDetails]] = [:]
+    /// Not ignored, so that names on the screen follow when an episode's name arrives.
+    private var episodes: [String: [EpisodeDetails]] = [:]
 
     private static let atOnce = 6
     private static let showEvery = 40
@@ -94,10 +95,13 @@ final class TitleStore {
         looking = Task {
             let wanted = catalogue.guesses.filter { matches.needsLookup($0.key) }.map(\.value)
             waiting = wanted.count
-            guard !wanted.isEmpty else { return TVModel.shared.libraryChanged() }
+            guard !wanted.isEmpty else {
+                TVModel.shared.libraryChanged()
+                return await addThemes(database)
+            }
             do {
                 let genres = try await allGenres(database)
-                var (next, found) = (0, 0)
+                var (next, found, near) = (0, 0, 0)
                 try await withThrowingTaskGroup(of: Found.self) { group in
                     func addOne() {
                         guard next < wanted.count else { return }
@@ -112,6 +116,8 @@ final class TitleStore {
                         if let title = one.title {
                             matches.titles[title.id] = title
                             found += 1
+                        } else if one.hadResults {
+                            near += 1
                         }
                         if let language = one.missingLanguage { missingLanguages.insert(language) }
                         waiting -= 1
@@ -123,7 +129,7 @@ final class TitleStore {
                     }
                 }
                 problem = nil
-                EventLog.shared.add("Titles: \(found) of \(wanted.count) found")
+                EventLog.shared.add("Titles: \(found) of \(wanted.count) found, \(near) had other results, \(wanted.count - found - near) had none")
             } catch is CancellationError {
                 return
             } catch {
@@ -134,33 +140,62 @@ final class TitleStore {
             waiting = 0
             save()
             await arrange()
+            // What was not found as an episode can be looked up as a movie now.
+            if problem == nil, !Task.isCancelled { lookUp() }
         }
+    }
+
+    /// Asks once for each title what it is about and which language it was made in, for the filters. Searches do not say.
+    private func addThemes(_ database: MovieDatabase) async {
+        let wanted = catalogue.known.filter { matches.titles[$0]?.themes == nil }.sorted { $0.description < $1.description }
+        guard !wanted.isEmpty else { return }
+        for start in stride(from: 0, to: wanted.count, by: Self.atOnce) {
+            let some = wanted[start..<min(start + Self.atOnce, wanted.count)]
+            let found = await withTaskGroup(of: (TitleID, TitleSummary?).self) { group in
+                for id in some { group.addTask { (id, try? await database.themes(id)) } }
+                return await group.reduce(into: [TitleID: TitleSummary]()) { $0[$1.0] = $1.1 }
+            }
+            guard !Task.isCancelled else { return }
+            for (id, new) in found {
+                matches.titles[id]?.themes = new.themes ?? []
+                matches.titles[id]?.language = new.language
+            }
+        }
+        save()
+        await arrange()
     }
 
     private struct Found: Sendable {
         var key: String
         var title: TitleSummary?
         var missingLanguage: String?
+        /// The Movie Database had something, but nothing close enough.
+        var hadResults = false
     }
 
     private nonisolated static func find(_ guess: Guess, _ database: MovieDatabase, _ genres: [Int: String]) async throws -> Found {
         var found = Found(key: guess.key)
+        func best(_ results: [TitleSummary]) -> TitleSummary? {
+            if !results.isEmpty { found.hadResults = true }
+            return TitleMatch.best(for: guess, in: results)
+        }
         do {
             if guess.kind == .movie, let year = guess.releaseYear,
-               let match = TitleMatch.best(for: guess, in: try await database.search(guess.name, .movie, year: year, genres: genres)) {
+               let match = best(try await database.search(guess.name, .movie, year: year, genres: genres)) {
                 found.title = match
                 return found
             }
             for text in Title.queries(for: guess.name) {
-                if let match = TitleMatch.best(for: guess, in: try await database.search(text, guess.kind, genres: genres)) {
+                if let match = best(try await database.search(text, guess.kind, genres: genres)) {
                     found.title = match
                     return found
                 }
+                if guess.isStrict { return found }
             }
             let name = Title.undivided(Title.bare(guess.name))
             guard let language = Translator.language(of: name) else { return found }
             // The Movie Database knows many titles in other languages. Its answer is then fetched again in English.
-            if let match = TitleMatch.best(for: guess, in: try await database.search(name, guess.kind, language: language, genres: genres)) {
+            if let match = best(try await database.search(name, guess.kind, language: language, genres: genres)) {
                 found.title = try await database.details(match.id).summary
                 return found
             }
@@ -228,6 +263,18 @@ final class TitleStore {
         return found
     }
 
+    // MARK: Names
+
+    /// The name of a movie or an episode, or the file's own name when it is not known.
+    func name(of video: Video) -> String { catalogue.name(of: video, episodes: episodes(for: video)) }
+    func caption(for video: Video) -> Caption { catalogue.caption(for: video, episodes: episodes(for: video)) }
+
+    /// The names of the episodes, when they have been loaded.
+    private func episodes(for video: Video) -> [EpisodeDetails] {
+        guard let id = catalogue.card(for: video.id)?.summary?.id, let season = catalogue.entry(for: video.id)?.season else { return [] }
+        return episodes[Self.name(id, season)] ?? []
+    }
+
     /// The card in the library, or one without files for a title that was found in Explore.
     func card(_ id: String) -> TitleCard? {
         catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] }.map { title in
@@ -254,12 +301,14 @@ final class TitleStore {
         return new
     }
 
+    private static func name(_ id: TitleID, _ season: Int) -> String { "\(id.kind.rawValue)-\(id.number)-\(season)" }
+
     func episodes(_ id: TitleID, season: Int) async -> [EpisodeDetails] {
-        let name = "\(id.kind.rawValue)-\(id.number)-\(season)"
+        let name = Self.name(id, season)
         let file: SavedFile<[EpisodeDetails]> = Self.file(name)
         let saved = episodes[name] ?? file.load()
         if let saved, file.isNewer(than: Self.detailLife) || key.isEmpty {
-            episodes[name] = saved
+            if episodes[name] == nil { episodes[name] = saved }
             return saved
         }
         guard !key.isEmpty, let new = try? await MovieDatabase(key: key).episodes(id, season: season) else { return saved ?? [] }

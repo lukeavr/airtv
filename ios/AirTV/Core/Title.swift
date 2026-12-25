@@ -70,6 +70,9 @@ enum Title {
         var all = [undivided(name), bare]
         let fewest = max(2, (words.count + 1) / 2)
         if words.count > fewest { all += (fewest..<words.count).reversed().prefix(3).map { words.prefix($0).joined(separator: " ") } }
+        // The name of a series often comes before the movie's own, or a subtitle after it, with nothing in between.
+        if words.count > 3 { all += [words.prefix(2).joined(separator: " "), words.suffix((words.count + 1) / 2).joined(separator: " ")] }
+        if words.count > 1, words[0].count > 3 { all.append(String(words[0])) }
         var seen: Set<String> = []
         return all.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }

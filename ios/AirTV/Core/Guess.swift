@@ -13,6 +13,10 @@ struct Guess: Equatable, Sendable {
     var season: Int?
     /// More than one when a file holds several episodes.
     var episodes: [Int] = []
+    /// What the file name says after the episode's number.
+    var rest = ""
+    /// Only the very same name counts, because the name is no more than a hint.
+    var isStrict = false
 
     /// The same for every file that belongs to the same movie or show, so that each is looked up once.
     var key: String { "\(base):\(year.map(String.init) ?? "")" }
@@ -29,6 +33,21 @@ struct Guess: Equatable, Sendable {
         return guess
     }
 
+    /// The movie that an episode could be, by the name after its number. A show with a single file can be a movie by its own name.
+    func movie(isAlone: Bool) -> Guess? {
+        guard kind == .show else { return nil }
+        let own = Title.split(rest)
+        var guess = Guess(.movie, own.name, own.year ?? (isDated ? year : nil))
+        if guess.year != nil || Self.plain(own.name).split(separator: " ").count > 1, !own.name.isEmpty {
+            guess.isStrict = true
+            return guess
+        }
+        guard isAlone else { return nil }
+        guess = Guess(.movie, name, year)
+        guess.isDated = isDated
+        return guess
+    }
+
     /// `path` holds the download's name and the folders inside it. `companions` is how many videos the folder has.
     /// Returns nil for extras, such as trailers.
     init?(file: String, path: [String], companions: Int) {
@@ -40,6 +59,7 @@ struct Guess: Equatable, Sendable {
 
         if let found = Title.episode(in: text) {
             self.init(show: found.show, folders: Array(folders), season: found.season, episodes: found.episodes)
+            rest = found.rest
             if year == nil, date == nil, let shown = Title.yearAfterEpisode(found.rest) { (year, isDated) = (shown, true) }
         } else if let folderSeason, let number = Self.looseEpisode(text) {
             self.init(show: "", folders: Array(folders), season: folderSeason, episodes: [number])
