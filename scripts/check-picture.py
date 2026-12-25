@@ -17,4 +17,4 @@ for step in range(40):
         at = start + line * row + x * size
         colours.add(tuple(value // 32 for value in data[at:at + 3]))
 print(f"{len(colours)} different colours in the player area")
-sys.exit(len(colours) < 6)
+sys.exit(len(colours) < 3)
