@@ -1,0 +1,201 @@
+import SwiftUI
+
+/// Every title as a poster.
+struct CardGrid: View {
+    var cards: [TitleCard]
+    @ScaledMetric private var width = 150.0
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width * 1.5), spacing: 20, alignment: .top)], spacing: 24) {
+            ForEach(cards) { PosterCard(card: $0) }
+        }
+    }
+}
+
+struct PosterCard: View {
+    @Environment(AppModel.self) private var app
+    var card: TitleCard
+
+    var body: some View {
+        NavigationLink(value: card.folder.map(Route.folder) ?? .title(card.id)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .poster) }) { NameTile(card: card) }
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay(alignment: .bottom) {
+                        if card.kind == .movie, let record = card.record(app.positions), !record.watched, record.position >= 1 {
+                            ProgressLine(share: record.share).padding(10)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .modifier(CardMenu(card: card))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        if card.folder != nil { return card.entries.count == 1 ? "1 video" : "\(card.entries.count) videos" }
+        let year = card.year.map(String.init)
+        guard card.kind == .show else { return year ?? "Movie" }
+        let count = card.seasons.count
+        return [year, count == 1 ? "1 season" : "\(count) seasons"].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// Stands in for a poster.
+private struct NameTile: View {
+    var card: TitleCard
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: card.folder != nil ? "folder" : card.kind == .show ? "tv" : "film").font(.title).foregroundStyle(.secondary)
+            Text(card.name).font(.headline).multilineTextAlignment(.center).lineLimit(5)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.quaternary)
+    }
+}
+
+/// Touch and hold on a poster.
+private struct CardMenu: ViewModifier {
+    @Environment(AppModel.self) private var app
+    var card: TitleCard
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if card.folder == nil {
+                let place = card.current(app.positions)
+                VersionButtons(card: card, season: place?.season, episode: place?.episode)
+            }
+        }
+    }
+}
+
+/// One button for each file of a movie or an episode. The one that plays by default has a tick.
+struct VersionButtons: View {
+    @Environment(Navigation.self) private var navigation
+    @Environment(AppModel.self) private var app
+    private let card: TitleCard?
+    private let season: Int?
+    private let episode: Int?
+    private var usual: Video?
+    private var choose: ((Video) -> Void)?
+
+    init(card: TitleCard, season: Int?, episode: Int?) { (self.card, self.season, self.episode) = (card, season, episode) }
+
+    /// For a play button that belongs to one file.
+    init(video: Video, choose: ((Video) -> Void)? = nil) {
+        let titles = TitleStore.shared.catalogue
+        let (card, entry) = (titles.card(for: video.id), titles.entry(for: video.id))
+        self.init(card: card?.folder == nil ? card : nil, season: entry?.season, episode: entry?.episodes.first, usual: video, choose: choose)
+    }
+
+    private init(card: TitleCard?, season: Int?, episode: Int?, usual: Video, choose: ((Video) -> Void)?) {
+        (self.card, self.season, self.episode, self.usual, self.choose) = (card, season, episode, usual, choose)
+    }
+
+    var body: some View {
+        if let card {
+            let usual = usual ?? card.version(season: season, episode: episode, app.positions)
+            Section(season.map { "Play S\($0) E\(episode ?? 1)" } ?? "Play") {
+                ForEach(card.versions(season: season, episode: episode)) { video in
+                    Button {
+                        if let choose { choose(video) } else { navigation.play(card, video, season: season, episode: episode) }
+                    } label: {
+                        if video == usual { Image(systemName: "checkmark") }
+                        Text(Self.describe(video))
+                        Text(video.fileName)
+                    }
+                }
+            }
+        }
+    }
+
+    static func hasChoice(_ video: Video) -> Bool {
+        let titles = TitleStore.shared.catalogue
+        guard let card = titles.card(for: video.id), card.folder == nil, let entry = titles.entry(for: video.id) else { return false }
+        return card.versions(season: entry.season, episode: entry.episodes.first).count > 1
+    }
+
+    /// Such as "4K, HDR, 24 GB".
+    private static func describe(_ video: Video) -> String {
+        [Title.quality(of: "\(video.fileName) \(video.path.first ?? "")"), video.size.formatted(.byteCount(style: .file))]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Something to continue, with its picture.
+struct ContinueCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    var video: Video
+
+    var body: some View {
+        let titles = TitleStore.shared.catalogue
+        let card = titles.card(for: video.id)
+        let entry = titles.entry(for: video.id)
+        let name = card?.summary?.name ?? video.title
+        Button { navigation.play(video) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Picture(url: card?.summary?.backdrop.flatMap { MovieDatabase.picture($0, .wide) }) {
+                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay(alignment: .bottom) {
+                    if let record = app.positions[video.id] {
+                        HStack(spacing: 10) {
+                            Image(systemName: "play.fill")
+                            ProgressLine(share: record.share)
+                            Text(timeLeft(record.timeLeft))
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(entry?.season.map { "S\($0) E\(entry?.episodes.first ?? 1)" } ?? card?.year.map(String.init) ?? " ")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .videoMenu(video)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A title among search results.
+struct CardRow: View {
+    var card: TitleCard
+
+    var body: some View {
+        NavigationLink(value: card.folder.map(Route.folder) ?? .title(card.id)) {
+            HStack(spacing: 14) {
+                Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .person) }) {
+                    Image(systemName: card.kind == .show ? "tv" : "film").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                }
+                .frame(width: 44, height: 66)
+                .clipShape(.rect(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(card.name)
+                    Text([card.kind == .show ? "TV show" : "Movie", card.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}

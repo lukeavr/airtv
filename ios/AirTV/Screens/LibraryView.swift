@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// The library, or one of the other places in the sidebar.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
@@ -7,20 +8,31 @@ struct LibraryView: View {
     var section: LibrarySection
     @State private var search = ""
     /// Nil until the first search has finished.
-    @State private var found: [LibraryItem]?
+    @State private var found: Found?
+    @State private var kind: Guess.Kind?
+    @State private var genre: String?
+    private let titles = TitleStore.shared
 
     private static let resultLimit = 200
+    private static let recentLimit = 60
 
     var body: some View {
-        List {
-            notices
+        Group {
             if isSearching {
-                results
+                List { results }
+            } else if section == .folders {
+                List {
+                    notices
+                    if app.library.items.isEmpty { empty } else { ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) } }
+                }
             } else {
-                switch section {
-                case .library: library
-                case .continueWatching: videos(app.continueWatching, empty: "Nothing to continue yet", symbol: "clock")
-                case .recent: videos(app.library.recentlyAdded, empty: "No videos in TorBox yet", symbol: "tray")
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 12) { notices }
+                        if titles.catalogue.cards.isEmpty { empty } else { cards }
+                    }
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, 12)
                 }
             }
         }
@@ -32,12 +44,15 @@ struct LibraryView: View {
             // A new letter cancels this, so a search only starts when typing pauses for a moment.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let result = await app.search(search)
+            let (text, catalogue) = (search, titles.catalogue)
+            async let files = app.search(text)
+            let cards = await Task.detached { catalogue.search(text) }.value
+            let result = Found(cards: cards, files: await files)
             if !Task.isCancelled { found = result }
         }
         .refreshable { await app.pullToRefresh() }
         .toolbar {
-            if section == .library { SortMenu() }
+            if section == .library || section == .folders { SortMenu() }
             if width == .compact {
                 Button("Settings", systemImage: "slider.horizontal.3") { navigation.showsSettings = true }
             }
@@ -49,7 +64,15 @@ struct LibraryView: View {
         var videos: Int
     }
 
+    private struct Found {
+        var cards: [TitleCard]
+        var files: [LibraryItem]
+    }
+
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var margin: Double { width == .regular ? 28 : 18 }
+
+    // MARK: Messages
 
     @ViewBuilder
     private var notices: some View {
@@ -67,39 +90,22 @@ struct LibraryView: View {
                 Button("Enter a new key") { navigation.showsSettings = true }
             }
         }
+        if section == .library {
+            if titles.key.isEmpty {
+                VStack(alignment: .leading) {
+                    Text("Add a free key from The Movie Database to see posters and descriptions.")
+                    Button("Open Settings") { navigation.showsSettings = true }
+                }
+            } else if titles.waiting > 0 {
+                Label("Finding details for \(titles.waiting) titles", systemImage: "sparkle.magnifyingglass").foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder
-    private var library: some View {
-        let watching = app.continueWatching
-        if !watching.isEmpty {
-            Section("Continue Watching") {
-                if width == .regular {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 14) {
-                            ForEach(watching) { ContinueCard(video: $0) }
-                        }
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                } else {
-                    ForEach(watching.prefix(3)) { VideoRow(video: $0, showsFolder: true) }
-                    if watching.count > 3 {
-                        NavigationLink("Show all") { AllContinueWatching() }
-                    }
-                }
-            }
-            .headerProminence(.increased)
-        }
-        if !app.library.items.isEmpty {
-            Section("Folders") {
-                ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) }
-            }
-            .headerProminence(.increased)
-        } else if app.isRefreshing || !app.hasLibrary && app.problems.isEmpty && !app.isOffline {
-            ProgressView("Loading your library").frame(maxWidth: .infinity).listRowBackground(Color.clear)
+    private var empty: some View {
+        if app.isRefreshing || !titles.isReady || !app.hasLibrary && app.problems.isEmpty && !app.isOffline {
+            ProgressView("Loading your library").frame(maxWidth: .infinity, minHeight: 200).listRowBackground(Color.clear)
         } else {
             ContentUnavailableView {
                 Label("No videos in TorBox yet", systemImage: "tray")
@@ -110,36 +116,115 @@ struct LibraryView: View {
         }
     }
 
+    // MARK: Cards
+
     @ViewBuilder
-    private func videos(_ videos: [Video], empty: String, symbol: String) -> some View {
-        if videos.isEmpty {
-            ContentUnavailableView(empty, systemImage: symbol).listRowBackground(Color.clear)
-        } else {
-            ForEach(videos) { VideoRow(video: $0, showsFolder: true) }
+    private var cards: some View {
+        switch section {
+        case .library:
+            continueRow
+            if width == .compact {
+                VStack(spacing: 0) {
+                    ForEach([LibrarySection.recent, .folders], id: \.self) { section in
+                        NavigationLink(value: Route.section(section)) {
+                            HStack {
+                                Label(section.title, systemImage: section.symbol)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 48)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+            }
+            filters
+            CardGrid(cards: shown)
+        case .continueWatching:
+            let watching = app.continueWatching
+            if watching.isEmpty {
+                ContentUnavailableView("Nothing to continue yet", systemImage: "clock")
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 20, alignment: .top)], spacing: 24) {
+                    ForEach(watching) { ContinueCard(video: $0) }
+                }
+            }
+        case .recent:
+            CardGrid(cards: Array(titles.catalogue.cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
+        case .folders:
+            EmptyView()
         }
     }
 
     @ViewBuilder
-    private var results: some View {
-        if let found {
-            if found.isEmpty {
-                ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
-            } else {
-                ForEach(found.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
-                if found.count > Self.resultLimit {
-                    Text("Showing \(Self.resultLimit) of \(found.count). Type more to narrow this down.").foregroundStyle(.secondary)
+    private var continueRow: some View {
+        let watching = app.continueWatching
+        if !watching.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Continue Watching").font(.title2.bold())
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(watching) { ContinueCard(video: $0).frame(width: width == .regular ? 280 : 240) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+            }
+        }
+    }
+
+    private var filters: some View {
+        HStack(spacing: 14) {
+            Picker("Kind", selection: $kind) {
+                Text("All").tag(Guess.Kind?.none)
+                Text("Movies").tag(Guess.Kind?.some(.movie))
+                Text("TV shows").tag(Guess.Kind?.some(.show))
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 380)
+            if !genres.isEmpty {
+                Menu {
+                    Picker("Genre", selection: $genre) {
+                        Text("All genres").tag(String?.none)
+                        ForEach(genres, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                } label: {
+                    Label(genre ?? "Genre", systemImage: "line.3.horizontal.decrease").lineLimit(1)
                 }
             }
         }
     }
-}
 
-private struct AllContinueWatching: View {
-    @Environment(AppModel.self) private var app
+    private var genres: [String] { Set(titles.catalogue.cards.flatMap { $0.summary?.genres ?? [] }).sorted() }
 
-    var body: some View {
-        List(app.continueWatching) { VideoRow(video: $0, showsFolder: true) }
-            .navigationTitle("Continue Watching")
+    private var shown: [TitleCard] {
+        app.settings.sort.sorted(titles.catalogue.cards.filter { card in
+            (kind == nil || card.kind == kind && card.folder == nil) && (genre == nil || card.summary?.genres.contains(genre!) == true)
+        })
+    }
+
+    // MARK: Search
+
+    @ViewBuilder
+    private var results: some View {
+        if let found {
+            if found.cards.isEmpty, found.files.isEmpty {
+                ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
+            }
+            if !found.cards.isEmpty {
+                Section("Titles") { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) } }
+            }
+            if !found.files.isEmpty {
+                Section("Files and folders") {
+                    ForEach(found.files.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
+                    if found.files.count > Self.resultLimit {
+                        Text("Showing \(Self.resultLimit) of \(found.files.count). Type more to narrow this down.").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -181,7 +266,7 @@ struct ItemRow: View {
     var body: some View {
         switch item {
         case .folder(let folder):
-            NavigationLink(value: folder.id) {
+            NavigationLink(value: Route.folder(folder.id)) {
                 LabeledContent {
                     Text(folder.videoCount == 1 ? "1 video" : "\(folder.videoCount) videos")
                 } label: {
@@ -239,42 +324,7 @@ struct VideoRow: View {
     }
 }
 
-struct ContinueCard: View {
-    @Environment(AppModel.self) private var app
-    @Environment(Navigation.self) private var navigation
-    @ScaledMetric private var cardWidth = 236.0
-    var video: Video
-
-    var body: some View {
-        Button { navigation.play(video) } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    Text(video.title).font(.headline).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    Image(systemName: "play.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Color.onAmber)
-                        .frame(width: 36, height: 36)
-                        .background(Color.amber, in: .circle)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 6)
-                if let record = app.positions[video.id] {
-                    Text(timeLeft(record.timeLeft)).font(.subheadline).foregroundStyle(.secondary)
-                    ProgressLine(share: record.share)
-                }
-            }
-            .padding(16)
-            .frame(width: cardWidth)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-            .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
-        }
-        .buttonStyle(.plain)
-        .videoMenu(video)
-    }
-}
-
-private extension View {
+extension View {
     func videoMenu(_ video: Video) -> some View { modifier(VideoMenu(video: video)) }
 }
 
@@ -296,8 +346,9 @@ private struct VideoMenu: ViewModifier {
                     Button("Mark as watched", systemImage: "checkmark.circle") { app.mark(video, watched: true) }
                 }
                 if app.continueWatching.contains(video) {
-                    Button("Remove from Continue Watching", systemImage: "minus.circle") { app.mark(video, watched: false) }
+                    Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }
+                if VersionButtons.hasChoice(video) { VersionButtons(video: video) }
                 Button("Show original file name", systemImage: "doc") { showsFileName = true }
             }
             .alert("Original file name", isPresented: $showsFileName) {

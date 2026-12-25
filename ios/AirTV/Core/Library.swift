@@ -9,6 +9,8 @@ struct Video: Identifiable, Equatable, Hashable, Sendable {
     /// The folder it is in, even when the library shows the video by itself.
     var folder: String
     var folderName: String
+    /// The download's name and the folders inside it.
+    var path: [String] = []
 }
 
 /// A file that is not a video, shown greyed out when hidden files are switched on.
@@ -100,6 +102,17 @@ enum SortOrder: String, CaseIterable, Identifiable, Sendable {
                 if first.size != second.size { return first.size > second.size }
             }
             return Library.inOrder(first.name, second.name)
+        }
+    }
+}
+
+extension SortOrder {
+    func sorted(_ cards: [TitleCard]) -> [TitleCard] {
+        switch self {
+        // The catalogue is already in name order.
+        case .name: cards
+        case .added: cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }
+        case .size: cards.sorted { ($0.size, $1.name) > ($1.size, $0.name) }
         }
     }
 }
@@ -214,7 +227,8 @@ struct Library: Equatable, Sendable {
                     size: file.size,
                     added: download.added,
                     folder: folderID,
-                    folderName: tidyFolder
+                    folderName: tidyFolder,
+                    path: [download.name] + parts
                 )
                 videos[id] = video
                 item = .video(video)

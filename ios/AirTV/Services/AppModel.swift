@@ -51,6 +51,7 @@ final class AppModel {
             }
         }
         library = Library(allDownloads, showHidden: settings.showHidden)
+        TitleStore.shared.libraryChanged(library)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.usesMobileData = path.status == .satisfied && path.usesInterfaceType(.cellular)
@@ -94,6 +95,7 @@ final class AppModel {
         SavedFile<Positions>("positions").delete()
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
+        TitleStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
     }
@@ -172,6 +174,7 @@ final class AppModel {
             }.value
             guard !Task.isCancelled else { return }
             (library, searchIndex) = (made.library, made.index)
+            TitleStore.shared.libraryChanged(library)
         }
         building = task
         await task.value
@@ -196,7 +199,7 @@ final class AppModel {
     // MARK: Positions
 
     var continueWatching: [Video] {
-        positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }
+        TitleStore.shared.catalogue.continuing(positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }, positions)
     }
 
     func save(_ video: Video, position: Double, duration: Double, watched: Bool? = nil) {
@@ -210,6 +213,13 @@ final class AppModel {
 
     func mark(_ video: Video, watched: Bool) {
         save(video, position: 0, duration: positions[video.id]?.duration ?? 0, watched: watched)
+    }
+
+    /// Forgets where every started file of this title was left, so that an older one does not take its place.
+    func removeFromContinueWatching(_ video: Video) {
+        let card = TitleStore.shared.catalogue.card(for: video.id)
+        let all = card.map { $0.folder == nil ? $0.entries.map(\.video) : [video] } ?? [video]
+        for video in all where positions[video.id].map({ !$0.watched && $0.position > 0 }) ?? false { mark(video, watched: false) }
     }
 
     /// Takes in what the TV or another device has watched.

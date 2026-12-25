@@ -14,7 +14,7 @@ struct WelcomeView: View {
                     Text("Watch your TorBox videos here, then carry on from the same place on your TV.")
                         .foregroundStyle(.secondary)
                 }
-                KeyForm(button: "Continue") {}
+                KeyForm(.torbox, button: "Continue") {}
             }
             .frame(maxWidth: 480, alignment: .leading)
             .padding(32)
@@ -25,18 +25,24 @@ struct WelcomeView: View {
     }
 }
 
-/// A field for the key, which is checked with TorBox before it is kept.
+/// A field for a key, which is checked before it is kept.
 struct KeyForm: View {
-    @Environment(AppModel.self) private var app
-    var button: String
-    var done: () -> Void
+    enum Service {
+        case torbox, movieDatabase
+    }
+
+    private var service: Service
+    private var button: String
+    private var done: () -> Void
     @State private var text = ""
     @State private var problem: String?
     @State private var isChecking = false
 
+    init(_ service: Service, button: String, done: @escaping () -> Void) { (self.service, self.button, self.done) = (service, button, done) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SecureField("TorBox API key", text: $text)
+            SecureField(service == .torbox ? "TorBox API key" : "API key or read access token", text: $text)
                 .textContentType(.password)
                 .submitLabel(.continue)
                 .onSubmit(check)
@@ -46,7 +52,10 @@ struct KeyForm: View {
             if let problem {
                 Text(problem).foregroundStyle(.red).accessibilityIdentifier("keyProblem")
             }
-            Link("Find your key in TorBox settings", destination: URL(string: "https://torbox.app/settings")!)
+            switch service {
+            case .torbox: Link("Find your key in TorBox settings", destination: URL(string: "https://torbox.app/settings")!)
+            case .movieDatabase: Link("Get a free key from The Movie Database", destination: URL(string: "https://www.themoviedb.org/settings/api")!)
+            }
             Button(action: check) {
                 Group {
                     if isChecking { ProgressView() } else { Text(button).fontWeight(.semibold) }
@@ -66,7 +75,10 @@ struct KeyForm: View {
         problem = nil
         Task {
             do {
-                try await app.useKey(text)
+                switch service {
+                case .torbox: try await AppModel.shared.useKey(text)
+                case .movieDatabase: try await TitleStore.shared.useKey(text)
+                }
                 done()
             } catch {
                 problem = error.localizedDescription

@@ -2,13 +2,14 @@ import SwiftUI
 
 /// The place shown beside the sidebar, or at the start on iPhone.
 enum LibrarySection: Hashable, CaseIterable {
-    case library, continueWatching, recent
+    case library, continueWatching, recent, folders
 
     var title: String {
         switch self {
         case .library: "Library"
         case .continueWatching: "Continue Watching"
         case .recent: "Recently added"
+        case .folders: "Folders"
         }
     }
 
@@ -17,8 +18,17 @@ enum LibrarySection: Hashable, CaseIterable {
         case .library: "play.square"
         case .continueWatching: "clock"
         case .recent: "text.line.first.and.arrowtriangle.forward"
+        case .folders: "folder"
         }
     }
+}
+
+/// A page opened from the library.
+enum Route: Hashable {
+    /// A movie or show, by the ID of its card.
+    case title(String)
+    case folder(String)
+    case section(LibrarySection)
 }
 
 /// What covers the library. Going between the player and the remote changes the content without closing the cover.
@@ -34,7 +44,7 @@ enum Watching: Identifiable {
 @Observable
 final class Navigation {
     var section: LibrarySection? = .library
-    var path: [String] = []
+    var path: [Route] = []
     var showsSettings = false
     var watching: Watching?
     /// A video waiting for the answer about mobile data.
@@ -56,6 +66,12 @@ final class Navigation {
             }
         }
         watching = .player(PlayerSession(video, from: position))
+    }
+
+    /// Plays one file of a title from where that title was left, even when another file was used then.
+    func play(_ card: TitleCard, _ video: Video, season: Int?, episode: Int?) {
+        let record = card.record(season: season, episode: episode, AppModel.shared.positions)
+        play(video, from: record.map { $0.watched ? 0 : $0.position } ?? 0)
     }
 
     func answer(allow: Bool) {
@@ -150,7 +166,13 @@ struct RootView: View {
     private func stack(_ section: LibrarySection) -> some View {
         NavigationStack(path: $navigation.path) {
             LibraryView(section: section)
-                .navigationDestination(for: String.self) { FolderView(id: $0) }
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .title(let id): TitleView(id: id).id(id)
+                    case .folder(let id): FolderView(id: id)
+                    case .section(let section): LibraryView(section: section)
+                    }
+                }
         }
     }
 }

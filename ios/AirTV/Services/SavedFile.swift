@@ -12,11 +12,17 @@ struct SavedFile<Value: Codable> {
 
     func save(_ value: Value) {
         do {
-            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             Task { @MainActor in EventLog.shared.add("Saving failed: \((error as NSError).code)") }
         }
+    }
+
+    /// Whether it was saved less than this many seconds ago.
+    func isNewer(than age: TimeInterval) -> Bool {
+        let saved = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        return saved.map { Date.now.timeIntervalSince($0) < age } ?? false
     }
 
     func delete() { try? FileManager.default.removeItem(at: url) }

@@ -4,8 +4,11 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var changesKey = false
+    @State private var addsMovieKey = false
     @State private var asksRemove = false
     @State private var asksClear = false
+
+    private let titles = TitleStore.shared
 
     private static let languages = ["en", "af", "ar", "zh", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr", "xh", "zu"]
         .map { (code: $0, name: TrackChoice.name(of: $0) ?? $0) }
@@ -19,6 +22,21 @@ struct SettingsView: View {
                     LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
                     Button("Change") { changesKey = true }
                     Button("Remove", role: .destructive) { asksRemove = true }
+                }
+                Section {
+                    if titles.key.isEmpty {
+                        Button("Add a key") { addsMovieKey = true }
+                    } else {
+                        LabeledContent("Key", value: "Ends in \(titles.key.suffix(4))")
+                        if titles.waiting > 0 { LabeledContent("Titles to look up", value: titles.waiting.formatted()) }
+                        if let problem = titles.problem { Text(problem).foregroundStyle(.secondary) }
+                        Button("Change") { addsMovieKey = true }
+                        Button("Remove", role: .destructive) { titles.removeKey() }
+                    }
+                } header: {
+                    Text("Movie and show details")
+                } footer: {
+                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links.")
                 }
                 Section("Playing") {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
@@ -46,14 +64,20 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
                     LabeledContent("MPVKit", value: "1.1.1-av1")
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .navigationDestination(isPresented: $changesKey) {
-                ScrollView { KeyForm(button: "Save") { changesKey = false }.padding(24) }
+                ScrollView { KeyForm(.torbox, button: "Save") { changesKey = false }.padding(24) }
                     .navigationTitle("TorBox key")
+                    .background(Color(.systemGroupedBackground))
+            }
+            .navigationDestination(isPresented: $addsMovieKey) {
+                ScrollView { KeyForm(.movieDatabase, button: "Save") { addsMovieKey = false }.padding(24) }
+                    .navigationTitle("The Movie Database key")
                     .background(Color(.systemGroupedBackground))
             }
             .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {

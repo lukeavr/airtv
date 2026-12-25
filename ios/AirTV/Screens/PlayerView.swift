@@ -89,6 +89,7 @@ struct PlayerView: View {
             if let next = session.next {
                 PlayerMessage(caption: "Next in this folder", text: next.title) {
                     Button("Play next") { session.playNext() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
+                        .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
                     Button("Close") { dismiss() }.buttonStyle(.glass)
                 }
             }

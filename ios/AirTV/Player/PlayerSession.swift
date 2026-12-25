@@ -89,8 +89,9 @@ final class PlayerSession: Identifiable {
 
     func tryAgain() { open(at: position) }
 
-    func playNext() {
-        guard let next else { return }
+    /// Plays the next video, or another file of the same episode.
+    func playNext(_ version: Video? = nil) {
+        guard let next = version ?? next else { return }
         save()
         logResult()
         video = next

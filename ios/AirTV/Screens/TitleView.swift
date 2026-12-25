@@ -1,0 +1,406 @@
+import SwiftUI
+
+/// A movie or show: a large picture, what it is about, its episodes and the people in it.
+struct TitleView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    @Environment(\.horizontalSizeClass) private var width
+    var id: String
+    @State private var details: TitleDetails?
+    @State private var season: Int?
+    @State private var episodes: [Int: [EpisodeDetails]] = [:]
+    @State private var showsAll = false
+    @State private var fixes = false
+    private let titles = TitleStore.shared
+
+    private static let margin = 28.0
+
+    var body: some View {
+        if let card = titles.catalogue.card(id) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 36) {
+                    top(card)
+                    if card.kind == .show, !card.seasons.isEmpty { seasons(card) }
+                    if let details { people(details) }
+                    about(card)
+                }
+                .padding(.bottom, 40)
+            }
+            .ignoresSafeArea(edges: .top)
+            .background(.black)
+            .environment(\.colorScheme, .dark)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if card.kind == .movie || !titles.key.isEmpty { menu(card) }
+            }
+            .sheet(isPresented: $fixes) {
+                FixTitleView(card: card) { chosen in
+                    // The page now belongs to another title.
+                    if !navigation.path.isEmpty { navigation.path.removeLast() }
+                    navigation.path.append(.title(chosen))
+                }
+            }
+            .task(id: id) {
+                season = season ?? card.current(app.positions)?.season ?? card.seasons.first
+                if let title = card.summary?.id { details = await titles.details(title) }
+            }
+            .onChange(of: card.current(app.positions)) { _, place in
+                // The next episode after watching one can be in another season.
+                if let place { season = place.season }
+            }
+            .task(id: season) {
+                guard let season, episodes[season] == nil, let title = card.summary?.id else { return }
+                episodes[season] = await titles.episodes(title, season: season)
+            }
+        } else {
+            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
+        }
+    }
+
+    // MARK: The top
+
+    private func top(_ card: TitleCard) -> some View {
+        Picture(url: (card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .full) }) {
+            LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .frame(height: width == .regular ? 620 : 560)
+        .overlay {
+            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(card.name).font(.system(size: width == .regular ? 48 : 34, weight: .bold)).lineLimit(3).minimumScaleFactor(0.6)
+                let genres = details?.summary.genres ?? card.summary?.genres ?? []
+                Text(([card.kind == .show ? "TV show" : "Movie"] + genres.prefix(3)).joined(separator: " · ")).font(.subheadline.weight(.medium))
+                facts(card)
+                buttons(card).padding(.vertical, 4)
+                if let overview = card.summary?.overview, !overview.isEmpty {
+                    Text(overview)
+                        .lineLimit(showsAll ? nil : 3)
+                        .frame(maxWidth: 640, alignment: .leading)
+                        .onTapGesture { withAnimation { showsAll.toggle() } }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, Self.margin)
+        }
+    }
+
+    private func facts(_ card: TitleCard) -> some View {
+        HStack(spacing: 12) {
+            if let year = card.year { Text(String(year)) }
+            if card.kind == .show {
+                Text(card.seasons.count == 1 ? "1 season" : "\(card.seasons.count) seasons")
+            } else if let minutes = details?.minutes, minutes > 0 {
+                Text(length(minutes))
+            }
+            if let certificate = details?.certificate {
+                Text(certificate).font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.6)) }
+            }
+            if let rating = card.summary?.rating {
+                Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill").labelStyle(.titleAndIcon)
+                    .accessibilityLabel("Rated \(rating.formatted(.number.precision(.fractionLength(1)))) out of 10")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.white.opacity(0.8))
+    }
+
+    private func buttons(_ card: TitleCard) -> some View {
+        let place = card.current(app.positions)
+        let record = card.record(season: place?.season, episode: place?.episode, app.positions)
+        let hasStarted = record.map { !$0.watched && $0.position >= 1 } ?? false
+        let video = card.version(season: place?.season, episode: place?.episode, app.positions)
+        return HStack(spacing: 12) {
+            Button {
+                if let video { navigation.play(card, video, season: place?.season, episode: place?.episode) }
+            } label: {
+                VStack(spacing: 2) {
+                    Label((hasStarted ? "Resume" : "Play") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), systemImage: "play.fill").font(.headline)
+                    if hasStarted, let record { Text(timeLeft(record.timeLeft)).font(.caption) }
+                }
+                .frame(minWidth: 160, minHeight: 36)
+            }
+            .buttonStyle(.glassProminent)
+            .foregroundStyle(Color.onAmber)
+            .tint(.amber)
+            .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
+            .accessibilityHint("Touch and hold to choose a file")
+            if hasStarted, let video {
+                Button("From the beginning", systemImage: "backward.end.fill") { navigation.play(video, from: 0) }
+                    .labelStyle(.iconOnly).buttonStyle(.glass)
+            }
+            if let trailer = details?.trailer, let link = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
+                Link(destination: link) { Label("Trailer", systemImage: "movieclapper").frame(minHeight: 36) }.buttonStyle(.glass)
+            }
+        }
+        .controlSize(.large)
+    }
+
+    private func menu(_ card: TitleCard) -> some View {
+        Menu("More", systemImage: "ellipsis") {
+            if card.kind == .movie, let video = card.version(app.positions) {
+                let isWatched = card.record(app.positions)?.watched == true
+                Button(isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: isWatched ? "circle" : "checkmark.circle") {
+                    app.mark(video, watched: !isWatched)
+                }
+            }
+            if !titles.key.isEmpty { Button("Choose another title", systemImage: "magnifyingglass") { fixes = true } }
+        }
+    }
+
+    // MARK: Episodes
+
+    private func seasons(_ card: TitleCard) -> some View {
+        let shown = season ?? card.seasons[0]
+        return VStack(alignment: .leading, spacing: 16) {
+            Menu {
+                Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
+                    ForEach(card.seasons, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(name(ofSeason: shown)).font(.title2.bold())
+                    if card.seasons.count > 1 { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                }
+            }
+            .disabled(card.seasons.count < 2)
+            .foregroundStyle(.white)
+            .padding(.horizontal, Self.margin)
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 18) {
+                        ForEach(card.episodes(in: shown), id: \.self) { number in
+                            EpisodeCard(card: card, season: shown, number: number, details: episodes[shown]?.first { $0.number == number }).id(number)
+                        }
+                    }
+                    .padding(.horizontal, Self.margin)
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: shown, initial: true) {
+                    let current = card.current(app.positions)
+                    let target = current?.season == shown ? current?.episode : card.episodes(in: shown).first
+                    // The row has to be laid out before it can move.
+                    Task { if let target { scroll.scrollTo(target, anchor: .leading) } }
+                }
+            }
+        }
+    }
+
+    private func name(ofSeason number: Int) -> String {
+        details?.seasons.first { $0.number == number }?.name ?? (number == 0 ? "Specials" : "Season \(number)")
+    }
+
+    // MARK: People and facts
+
+    @ViewBuilder
+    private func people(_ details: TitleDetails) -> some View {
+        let all = details.makers + details.cast
+        if !all.isEmpty {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Cast and crew").font(.title2.bold()).padding(.horizontal, Self.margin)
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 18) {
+                        // Someone can be both cast and crew.
+                        ForEach(all.indices, id: \.self) { index in
+                            let person = all[index]
+                            VStack(spacing: 6) {
+                                Picture(url: person.photo.flatMap { MovieDatabase.picture($0, .person) }) {
+                                    Image(systemName: "person.fill").font(.largeTitle).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                                }
+                                .frame(width: 104, height: 104)
+                                .clipShape(.circle)
+                                Text(person.name).font(.footnote.weight(.medium))
+                                Text(person.role).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 116)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.horizontal, Self.margin)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private func about(_ card: TitleCard) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("About").font(.title2.bold())
+            if let tagline = details?.tagline, !tagline.isEmpty { Text(tagline).italic().foregroundStyle(.secondary) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 24, alignment: .topLeading)], alignment: .leading, spacing: 16) {
+                ForEach(facts(about: card)) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name).font(.footnote).foregroundStyle(.secondary)
+                        Text(row.value).font(.subheadline)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, Self.margin)
+    }
+
+    private struct Fact: Identifiable {
+        var id: String { name }
+        var name: String
+        var value: String
+    }
+
+    private func facts(about card: TitleCard) -> [Fact] {
+        var rows: [Fact] = []
+        func add(_ name: String, _ value: String?) { if let value, !value.isEmpty { rows.append(.init(name: name, value: value)) } }
+        if let details {
+            add("Original title", details.summary.originalName == card.name ? nil : details.summary.originalName)
+            add(card.kind == .show ? "First shown" : "Released", details.released.flatMap(date))
+            add("Status", details.status)
+            if card.kind == .show, let minutes = details.minutes { add("Usual length", length(minutes)) }
+            add("Genres", details.summary.genres.joined(separator: ", "))
+            add(card.kind == .show ? "Network" : "Studio", details.studios.joined(separator: ", "))
+            add("Languages", details.languages.joined(separator: ", "))
+            add("Country", details.countries.map { Locale.current.localizedString(forRegionCode: $0) ?? $0 }.joined(separator: ", "))
+        }
+        let count = card.entries.count
+        add("In TorBox", "\(count == 1 ? "1 file" : "\(count) files"), \(card.size.formatted(.byteCount(style: .file)))")
+        return rows
+    }
+
+    private func date(_ text: String) -> String? {
+        (try? Date("\(text)T12:00:00Z", strategy: .iso8601))?.formatted(date: .long, time: .omitted)
+    }
+}
+
+private func length(_ minutes: Int) -> String { minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min" }
+
+private struct EpisodeCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    @ScaledMetric private var width = 290.0
+    var card: TitleCard
+    var season: Int
+    var number: Int
+    var details: EpisodeDetails?
+
+    var body: some View {
+        let record = card.record(season: season, episode: number, app.positions)
+        let video = card.version(season: season, episode: number, app.positions)
+        Button {
+            if let video { navigation.play(card, video, season: season, episode: number) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .still) }) {
+                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay(alignment: .bottom) {
+                    if let record, !record.watched, record.position >= 1 { ProgressLine(share: record.share).padding(10) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if record?.watched == true {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Color.onAmber, Color.amber).padding(10)
+                            .accessibilityLabel("Watched")
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Episode \(number)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(details?.name ?? video?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if let overview = details?.overview, !overview.isEmpty {
+                        Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
+                    }
+                    if let minutes = details?.minutes { Text(length(minutes)).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            .frame(width: width, alignment: .topLeading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .contextMenu {
+            VersionButtons(card: card, season: season, episode: number)
+            if let video {
+                Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                Button(record?.watched == true ? "Mark as unwatched" : "Mark as watched", systemImage: record?.watched == true ? "circle" : "checkmark.circle") {
+                    app.mark(video, watched: record?.watched != true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Finds the right title by hand.
+struct FixTitleView: View {
+    @Environment(\.dismiss) private var dismiss
+    var card: TitleCard
+    /// The ID of the card after the change.
+    var done: (String) -> Void
+    @State private var text = ""
+    @State private var kind = Guess.Kind.movie
+    @State private var results: [TitleSummary] = []
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Picker("Kind", selection: $kind) {
+                    Text("Movies").tag(Guess.Kind.movie)
+                    Text("TV shows").tag(Guess.Kind.show)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                ForEach(results, id: \.id) { result in
+                    Button { choose(result) } label: {
+                        HStack(spacing: 14) {
+                            Picture(url: result.poster.flatMap { MovieDatabase.picture($0, .person) }) { Color(.secondarySystemFill) }
+                                .frame(width: 54, height: 81)
+                                .clipShape(.rect(cornerRadius: 6))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(result.name).font(.headline)
+                                if let year = result.year { Text(String(year)).foregroundStyle(.secondary) }
+                                Text(result.overview).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+                if card.summary != nil { Button("Use the TorBox name instead") { choose(nil) } }
+            }
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search The Movie Database")
+            .navigationTitle("Choose the title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() } }
+        }
+        .onAppear { (text, kind) = (card.name, card.kind) }
+        .task(id: "\(kind.rawValue) \(text)") {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, !text.isEmpty else { return }
+            do {
+                results = try await TitleStore.shared.search(text, kind)
+                problem = results.isEmpty ? "Nothing found" : nil
+            } catch {
+                if !Task.isCancelled { problem = error.localizedDescription }
+            }
+        }
+    }
+
+    private func choose(_ title: TitleSummary?) {
+        let video = card.entries[0].video.id
+        Task {
+            await TitleStore.shared.choose(title, for: card)
+            dismiss()
+            if let new = TitleStore.shared.catalogue.card(for: video), new.id != card.id { done(new.id) }
+        }
+    }
+}

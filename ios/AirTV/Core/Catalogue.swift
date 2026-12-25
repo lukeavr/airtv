@@ -1,0 +1,277 @@
+import Foundation
+
+/// A movie or show in The Movie Database, such as `movie:603`.
+struct TitleID: Hashable, Codable, CustomStringConvertible, Sendable {
+    var kind: Guess.Kind
+    var number: Int
+
+    var description: String { "\(kind.rawValue):\(number)" }
+
+    init(_ kind: Guess.Kind, _ number: Int) { (self.kind, self.number) = (kind, number) }
+
+    init?(_ text: String) {
+        let parts = text.split(separator: ":")
+        guard parts.count == 2, let kind = Guess.Kind(rawValue: String(parts[0])), let number = Int(parts[1]) else { return nil }
+        self.init(kind, number)
+    }
+
+    init(from decoder: Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let id = TitleID(text) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a title ID"))
+        }
+        self = id
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
+}
+
+/// What a card needs: enough to show the library without asking The Movie Database.
+struct TitleSummary: Codable, Equatable, Hashable, Sendable {
+    var id: TitleID
+    var name: String
+    var originalName: String
+    var year: Int?
+    var overview: String
+    var genres: [String]
+    /// From 0 to 10, or nil without votes.
+    var rating: Double?
+    /// Paths of pictures, such as `/abc.jpg`.
+    var poster: String?
+    var backdrop: String?
+    var popularity: Double
+}
+
+enum TitleMatch {
+    /// The result that fits best, or nil when none is close enough. `results` is in The Movie Database's own order.
+    static func best(for guess: Guess, in results: [TitleSummary]) -> TitleSummary? {
+        let scored = results.enumerated().compactMap { place, result -> (score: Double, result: TitleSummary)? in
+            guard let score = score(guess, result) else { return nil }
+            // Between equals, the more popular title is more likely. The order given counts a little too.
+            return (score + min(result.popularity, 100) / 1000 - Double(place) / 1000, result)
+        }
+        return scored.max { $0.score < $1.score }?.result
+    }
+
+    private static func score(_ guess: Guess, _ result: TitleSummary) -> Double? {
+        let wanted = short(guess.name)
+        let likeness = max(likeness(wanted, short(result.name)), likeness(wanted, short(result.originalName)))
+        guard likeness >= 0.6 else { return nil }
+        var score = likeness
+        if let year = guess.year, let found = result.year {
+            switch abs(year - found) {
+            case 0: score += 0.3
+            case 1: score += 0.2
+            // Release dates differ between countries, but not by this much. A show's name can hold the year of a season.
+            default: guard guess.kind == .show || likeness == 1 && abs(year - found) <= 2 else { return nil }
+            }
+        } else if likeness < 0.85 {
+            // Without a year, only a close name counts.
+            return nil
+        }
+        return score
+    }
+
+    /// The share of words that two names have in common, from 0 to 1.
+    private static func likeness(_ first: [Substring], _ second: [Substring]) -> Double {
+        guard !first.isEmpty, !second.isEmpty else { return 0 }
+        if first.joined() == second.joined() { return 1 }
+        let shared = Set(first).intersection(second).count
+        return Double(2 * shared) / Double(Set(first).count + Set(second).count) * 0.95
+    }
+
+    private static func short(_ name: String) -> [Substring] {
+        let words = Guess.plain(name).split(separator: " ")
+        return words.count > 1 && ["the", "a", "an"].contains(words[0]) ? Array(words.dropFirst()) : words
+    }
+}
+
+/// What has been found so far. Kept on this device.
+struct Matches: Codable, Equatable, Sendable {
+    struct Entry: Codable, Equatable, Sendable {
+        /// Nil when nothing fitted.
+        var title: TitleID?
+        var time: Date
+        /// Chosen by hand, so it is never looked up again.
+        var isChosen = false
+    }
+
+    var entries: [String: Entry] = [:]
+    var titles: [TitleID: TitleSummary] = [:]
+
+    /// Titles without a match are tried again after this long, because The Movie Database grows.
+    private static let retryAfter: TimeInterval = 7 * 24 * 60 * 60
+
+    func needsLookup(_ key: String, now: Date = .now) -> Bool {
+        guard let entry = entries[key] else { return true }
+        return entry.title == nil && !entry.isChosen && now.timeIntervalSince(entry.time) > Self.retryAfter
+    }
+
+    func summary(for key: String) -> TitleSummary? { entries[key]?.title.flatMap { titles[$0] } }
+}
+
+/// One card in the library, with every file that belongs to it.
+struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
+    struct Entry: Equatable, Hashable, Sendable {
+        var video: Video
+        var season: Int?
+        var episodes: [Int]
+    }
+
+    /// The title's ID, or the key of the guess when there is no match.
+    var id: String
+    var kind: Guess.Kind
+    var name: String
+    var year: Int?
+    var summary: TitleSummary?
+    /// Set for a folder of videos that are not movies or episodes, such as home videos.
+    var folder: String?
+    /// The guesses that led here. Usually one, but files can spell a name in different ways.
+    var keys: Set<String> = []
+    var entries: [Entry] = []
+
+    var added: Date { entries.map(\.video.added).max() ?? .distantPast }
+    var size: Int64 { entries.reduce(0) { $0 + $1.video.size } }
+
+    var seasons: [Int] {
+        // Specials come last.
+        Set(entries.compactMap(\.season)).sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
+    }
+
+    func episodes(in season: Int) -> [Int] { Set(entries.filter { $0.season == season }.flatMap(\.episodes)).sorted() }
+
+    /// Every file for an episode, or for the movie, with the largest first.
+    func versions(season: Int? = nil, episode: Int? = nil) -> [Video] {
+        entries.filter { $0.season == season && (episode == nil || $0.episodes.contains(episode!)) }
+            .map(\.video).sorted { ($0.size, $1.id.description) > ($1.size, $0.id.description) }
+    }
+
+    /// The newest record among all versions, so that another version carries on from the same place.
+    func record(season: Int? = nil, episode: Int? = nil, _ positions: Positions) -> PositionRecord? {
+        versions(season: season, episode: episode).compactMap { positions[$0.id] }.max { $0.changed < $1.changed }
+    }
+
+    /// The version watched last, or the largest.
+    func version(season: Int? = nil, episode: Int? = nil, _ positions: Positions) -> Video? {
+        let all = versions(season: season, episode: episode)
+        let watched = all.compactMap { video in positions[video.id].map { (video, $0.changed) } }
+        return watched.max { $0.1 < $1.1 }?.0 ?? all.first
+    }
+
+    struct Place: Equatable, Hashable, Sendable {
+        var season: Int
+        var episode: Int
+    }
+
+    /// Where a show carries on: the episode watched last, or the one after it when that one has been watched.
+    func current(_ positions: Positions) -> Place? {
+        let latest = entries.compactMap { entry -> (entry: Entry, record: PositionRecord)? in
+            positions[entry.video.id].map { (entry, $0) }
+        }.max { $0.record.changed < $1.record.changed }
+        guard let latest, let season = latest.entry.season, let episode = latest.entry.episodes.last else { return places.first }
+        let place = Place(season: season, episode: episode)
+        // Marking an episode as not watched leaves an empty record, which is a good place to start too.
+        return latest.record.watched ? following(place) ?? place : place
+    }
+
+    /// Every episode in order.
+    var places: [Place] { seasons.flatMap { season in episodes(in: season).map { Place(season: season, episode: $0) } } }
+
+    func following(_ place: Place) -> Place? {
+        let all = places
+        return all.firstIndex(of: place).flatMap { $0 + 1 < all.count ? all[$0 + 1] : nil }
+    }
+}
+
+/// The library as titles instead of files.
+struct Catalogue: Equatable, Sendable {
+    private(set) var cards: [TitleCard] = []
+    /// Everything to look up, once for each title.
+    private(set) var guesses: [String: Guess] = [:]
+    private var places: [FileID: (card: Int, entry: TitleCard.Entry)] = [:]
+
+    init() {}
+
+    init(_ library: Library, _ matches: Matches) {
+        let companions = library.videos.values.reduce(into: [String: Int]()) { $0[$1.folder, default: 0] += 1 }
+        var made: [String: TitleCard] = [:]
+        func add(_ video: Video, _ guess: Guess, _ key: String, to id: String, name: String, folder: String?) {
+            var card = made[id] ?? TitleCard(id: id, kind: .movie, name: name, folder: folder)
+            card.keys.insert(key)
+            card.entries.append(.init(video: video, season: nil, episodes: []))
+            made[id] = card
+        }
+        for video in library.videos.values {
+            guard let guess = Guess(file: video.fileName, path: video.path, companions: companions[video.folder] ?? 1) else { continue }
+            let key = guess.key
+            let hasCompany = (companions[video.folder] ?? 1) > 1
+            if guess.kind == .movie, guess.year == nil, matches.entries[key]?.isChosen != true {
+                // "Part 1" says too little to look up. Such videos stay together in their folder.
+                if hasCompany {
+                    add(video, guess, key, to: "folder:\(video.folder)", name: video.folderName, folder: video.folder)
+                    continue
+                }
+                if matches.summary(for: key) == nil {
+                    guesses[key] = guess
+                    add(video, guess, key, to: "file:\(video.id)", name: guess.name, folder: nil)
+                    continue
+                }
+            }
+            if guesses[key] == nil || guesses[key]!.year == nil { guesses[key] = guess }
+            let summary = matches.summary(for: key)
+            let id = summary?.id.description ?? key
+            var card = made[id] ?? TitleCard(
+                id: id, kind: summary?.id.kind ?? guess.kind, name: summary?.name ?? guess.name, year: summary?.year ?? guess.year, summary: summary
+            )
+            card.keys.insert(key)
+            // A file that was named like an episode can turn out to be a movie.
+            card.entries.append(.init(video: video, season: card.kind == .show ? guess.season : nil, episodes: card.kind == .show ? guess.episodes : []))
+            made[id] = card
+        }
+        cards = made.values.map { card in
+            var card = card
+            // Files arrive in no particular order.
+            card.entries.sort { $0.video.id.description < $1.video.id.description }
+            return card
+        }.sorted { Library.inOrder($0.name, $1.name) }
+        for (index, card) in cards.enumerated() {
+            for entry in card.entries { places[entry.video.id] = (index, entry) }
+        }
+    }
+
+    /// An ID from before a title was matched still finds its card.
+    func card(_ id: String) -> TitleCard? {
+        if let card = cards.first(where: { $0.id == id || $0.keys.contains(id) }) { return card }
+        return id.hasPrefix("file:") ? FileID(String(id.dropFirst(5))).flatMap(card(for:)) : nil
+    }
+
+    func card(for video: FileID) -> TitleCard? { places[video].map { cards[$0.card] } }
+    func entry(for video: FileID) -> TitleCard.Entry? { places[video]?.entry }
+
+    /// Titles whose name has every word typed.
+    func search(_ text: String) -> [TitleCard] {
+        let words = Guess.plain(text).split(separator: " ")
+        guard !words.isEmpty else { return [] }
+        return cards.filter { card in
+            let names = Guess.plain("\(card.name) \(card.summary?.originalName ?? "")")
+            return words.allSatisfy { names.contains($0) }
+        }
+    }
+
+    /// What to continue, with each movie or show once. A file that was started is left out once another version of it was watched later.
+    func continuing(_ videos: [Video], _ positions: Positions) -> [Video] {
+        var seen: Set<String> = []
+        return videos.filter { video in
+            guard let place = places[video.id] else { return true }
+            let card = cards[place.card]
+            if card.folder != nil { return true }
+            let newest = card.record(season: place.entry.season, episode: place.entry.episodes.first, positions)
+            return newest?.file == video.id.description && seen.insert(card.id).inserted
+        }
+    }
+
+    static func == (first: Catalogue, second: Catalogue) -> Bool { first.cards == second.cards }
+}

@@ -200,3 +200,154 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(TrackChoice.name(of: "und") == nil)
     }
 }
+
+@Suite struct GuessTests {
+    private func guess(_ file: String, _ path: [String] = ["x"], _ companions: Int = 1) -> Guess? { Guess(file: file, path: path, companions: companions) }
+
+    @Test(arguments: [
+        ("Garden.Route.2019.1080p.BluRay.x265.mkv", "Garden Route", 2019),
+        ("1917.2019.2160p.UHD.mkv", "1917", 2019),
+        ("The Spider's Web.mkv", "The Spider's Web", nil),
+        ("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049", 2017),
+    ] as [(String, String, Int?)])
+    func movies(file: String, name: String, year: Int?) {
+        let found = guess(file)
+        #expect(found?.kind == .movie && found?.name == name && found?.year == year)
+    }
+
+    @Test func movieNamedByItsFolder() {
+        #expect(guess("movie.mkv", ["Garden.Route.2019.1080p"])?.name == "Garden Route")
+        #expect(guess("Part 1.mkv", ["Trips 2019"], 5)?.name == "Part 1")
+    }
+
+    @Test func shows() {
+        let usual = guess("Sea.Life.2021.S02E05.The.Beach.720p.mkv")
+        #expect(usual?.kind == .show && usual?.name == "Sea Life" && usual?.year == 2021 && usual?.season == 2 && usual?.episodes == [5])
+        #expect(guess("Sea.Life.S01E01-E03.mkv")?.episodes == [1, 2, 3])
+        #expect(guess("S01E04.mkv", ["Sea.Life.S01.1080p"])?.name == "Sea Life")
+        #expect(guess("05 - The Beach.mkv", ["Sea Life (2021)", "Season 2"], 8)?.key == usual?.key)
+        #expect(guess("05 - The Beach.mkv", ["Sea Life (2021)", "Season 2"], 8)?.season == 2)
+        let numbered = guess("[Group] Sea Life - 05 [1080p].mkv", ["Sea Life"], 12)
+        #expect(numbered?.name == "Sea Life" && numbered?.season == 1 && numbered?.episodes == [5])
+        #expect(guess("Sea Life S00E01.mkv")?.season == 0)
+    }
+
+    @Test func extras() {
+        #expect(guess("Sea.Life.2019.Trailer.mkv") == nil)
+        #expect(guess("Cast.mkv", ["Sea Life (2019)", "Featurettes"]) == nil)
+        #expect(guess("Trailer Park Holiday 2011.mkv")?.name == "Trailer Park Holiday")
+    }
+}
+
+@Suite struct CatalogueTests {
+    private func summary(_ kind: Guess.Kind, _ number: Int, _ name: String, _ year: Int?, popularity: Double = 5) -> TitleSummary {
+        .init(id: .init(kind, number), name: name, originalName: name, year: year, overview: "", genres: [], popularity: popularity)
+    }
+
+    @Test func matching() throws {
+        let sea = try #require(Guess(file: "Sea.Life.2019.mkv", path: ["x"], companions: 1))
+        let results = [summary(.movie, 1, "Sea Life", 1987, popularity: 90), summary(.movie, 2, "The Sea Life", 2019), summary(.movie, 3, "Sea", 2019)]
+        #expect(TitleMatch.best(for: sea, in: results)?.id.number == 2)
+        #expect(TitleMatch.best(for: sea, in: [results[0]]) == nil)
+        let unknown = try #require(Guess(file: "Grans birthday.mkv", path: ["x"], companions: 1))
+        #expect(TitleMatch.best(for: unknown, in: [summary(.movie, 4, "Birthday Girl", 2001)]) == nil)
+        let and = try #require(Guess(file: "Salt.and.Sand.S01E01.mkv", path: ["x"], companions: 1))
+        #expect(TitleMatch.best(for: and, in: [summary(.show, 5, "Salt & Sand", 2020)])?.id.number == 5)
+    }
+
+    @Test func oneCardForManyFiles() throws {
+        let library = Library([
+            download(1, "Sea.Life.S01.1080p", [file(1, "Sea.Life.S01.1080p/Sea.Life.S01E01.mkv"), file(2, "Sea.Life.S01.1080p/Sea.Life.S01E02.mkv")]),
+            download(2, "Sea Life S02E01 2160p", [file(1, "Sea Life S02E01 2160p.mkv")]),
+            download(3, "SeaLife.S01E01.2160p", [file(1, "SeaLife.S01E01.2160p.mkv", 9_000_000_000)]),
+            download(4, "Garden.Route.2019", [file(1, "Garden.Route.2019.mkv")]),
+        ])
+        #expect(Catalogue(library, Matches()).cards.count == 3)
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = summary(.show, 7, "Sea Life", 2020)
+        for key in ["show:sea life:", "show:sealife:"] { matches.entries[key] = .init(title: .init(.show, 7), time: .now) }
+        let catalogue = Catalogue(library, matches)
+        #expect(catalogue.cards.map(\.name) == ["Garden Route", "Sea Life"])
+        let show = try #require(catalogue.card("show:7"))
+        #expect(show.seasons == [1, 2] && show.episodes(in: 1) == [1, 2])
+        #expect(show.versions(season: 1, episode: 1).map(\.id.download) == [3, 1])
+
+        var positions = Positions()
+        #expect(show.current(positions) == .init(season: 1, episode: 1))
+        func watch(_ file: String, _ time: Double, _ watched: Bool) {
+            positions.put(.init(file: file, title: "", folder: "", position: 100, duration: 1000, watched: watched, changed: time, device: ""))
+        }
+        watch("torrent:1:1", 10, false)
+        #expect(show.version(season: 1, episode: 1, positions)?.id.download == 1)
+        watch("torrent:1:2", 20, true)
+        #expect(show.current(positions) == .init(season: 2, episode: 1))
+        #expect(matches.needsLookup("movie:garden route:2019") && !matches.needsLookup("show:sea life:"))
+    }
+}
+
+@Suite struct DetailTests {
+    @Test func quality() {
+        #expect(Title.quality(of: "Garden.Route.2019.2160p.UHD.REMUX.DV.HDR10.mkv") == "4K, Dolby Vision, HDR, Remux")
+        #expect(Title.quality(of: "Garden Route.mkv").isEmpty)
+    }
+
+    @Test func homeVideosStayInTheirFolder() {
+        let library = Library([
+            download(1, "Drakensberg holiday", [file(1, "Drakensberg holiday/Part 1.mkv"), file(2, "Drakensberg holiday/Part 2.mkv")]),
+            download(2, "Concert", [file(1, "Concert/Part 1.mkv"), file(2, "Concert/Part 2.mkv")]),
+            download(3, "Party.mkv", [file(1, "Party.mkv")]),
+        ])
+        let catalogue = Catalogue(library, Matches())
+        #expect(catalogue.cards.map(\.name) == ["Concert", "Drakensberg holiday", "Party"])
+        #expect(catalogue.cards.map(\.folder) == ["torrent:2", "torrent:1", nil])
+        #expect(Array(catalogue.guesses.keys) == ["movie:party:"])
+    }
+
+    @Test func movieDatabaseReplies() throws {
+        let results = MovieDatabaseReply.results(Data(#"""
+        {"results":[{"id":7,"name":"Sea Life","original_name":"Sea Life","first_air_date":"2020-03-01","overview":"Fish.","genre_ids":[16,99],
+          "vote_average":7.5,"vote_count":12,"poster_path":"/p.jpg","backdrop_path":null,"popularity":3.5},{"name":"no id"}]}
+        """#.utf8), kind: .show, genres: [16: "Animation"])
+        #expect(results.count == 1 && results[0].year == 2020 && results[0].genres == ["Animation"] && results[0].poster == "/p.jpg")
+        let details = try #require(MovieDatabaseReply.details(Data(#"""
+        {"id":7,"name":"Sea Life","original_name":"Sea Life","first_air_date":"2020-03-01","genres":[{"id":16,"name":"Animation"}],"overview":"Fish.",
+         "vote_average":0,"vote_count":0,"status":"Ended","episode_run_time":[42],"networks":[{"name":"Channel"}],"created_by":[{"id":3,"name":"Maker"}],
+         "spoken_languages":[{"english_name":"English"}],"origin_country":["ZA"],
+         "seasons":[{"season_number":1,"name":"Season 1","episode_count":2}],
+         "credits":{"cast":[{"id":1,"name":"Actor","character":"Fish","profile_path":"/a.jpg"}],"crew":[{"id":2,"name":"Writer","job":"Writer"}]},
+         "content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-G"}]},
+         "videos":{"results":[{"site":"YouTube","type":"Trailer","key":"abc","official":true}]}}
+        """#.utf8), kind: .show))
+        #expect(details.summary.rating == nil && details.certificate == "TV-G" && details.minutes == 42 && details.trailer == "abc")
+        #expect(details.cast.map(\.role) == ["Fish"] && details.makers.map(\.name) == ["Maker"] && details.seasons.map(\.number) == [1])
+        let episodes = MovieDatabaseReply.episodes(Data(#"{"episodes":[{"episode_number":2,"name":"Tide","overview":"Up.","still_path":"/s.jpg","runtime":40}]}"#.utf8))
+        #expect(episodes.map(\.name) == ["Tide"] && episodes[0].minutes == 40)
+    }
+}
+
+@Suite struct ContinuingTests {
+    private func record(_ file: String, _ position: Double, watched: Bool = false, changed: Double) -> PositionRecord {
+        PositionRecord(file: file, title: "", folder: "", position: position, duration: 1000, watched: watched, changed: changed, device: "")
+    }
+
+    @Test func eachTitleOnce() {
+        let library = Library([
+            download(1, "Sea.Life.S01", [file(1, "Sea.Life.S01/Sea.Life.S01E01.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E02.mkv")]),
+            download(2, "Garden.Route.2019.1080p", [file(1, "Garden.Route.2019.1080p/Garden.Route.2019.1080p.mkv")]),
+            download(3, "Garden.Route.2019.2160p", [file(1, "Garden.Route.2019.2160p/Garden.Route.2019.2160p.mkv")]),
+        ])
+        let catalogue = Catalogue(library, Matches())
+        var positions = Positions()
+        positions.put(record("torrent:1:1", 200, changed: 1))
+        positions.put(record("torrent:1:2", 300, changed: 2))
+        positions.put(record("torrent:2:1", 300, changed: 3))
+        func names() -> [String] {
+            catalogue.continuing(positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }, positions).map(\.id.description)
+        }
+        #expect(names() == ["torrent:2:1", "torrent:1:2"])
+        // The other version of the movie was watched to the end.
+        positions.put(record("torrent:3:1", 0, watched: true, changed: 4))
+        #expect(names() == ["torrent:1:2"])
+        #expect(catalogue.search("garden").count == 1 && catalogue.card("show:sea life:") != nil)
+    }
+}
