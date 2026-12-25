@@ -21,6 +21,8 @@ enum Message {
     }
 
     struct Empty: Codable {}
+    struct Rename: Codable { var tvName: String }
+    struct Positions: Codable { var records: [PositionRecord] }
     struct Problem: Codable { var code: String }
     struct PairStart: Codable { var deviceId: String; var deviceName: String }
     struct PairCode: Codable { var code: String }
@@ -66,6 +68,7 @@ enum Message {
         var status: String
         var file: String?
         var title: String?
+        var folder: String?
         var position: Double
         var duration: Double
         var audio: Int

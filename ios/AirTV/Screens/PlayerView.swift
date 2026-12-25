@@ -14,6 +14,8 @@ struct PlayerView: View {
     @State private var ripples: [Ripples.Ripple] = []
     @State private var level: (kind: PlayerGestures.Swipe, value: Double)?
 
+    @State private var addsTV = false
+
     private static let skipLength = 10.0
     private let player = PlayerModel.shared
 
@@ -32,7 +34,11 @@ struct PlayerView: View {
         .ignoresSafeArea()
         .overlay { if isShowingControls { controls.transition(.opacity) } }
         .overlay(alignment: .top) {
-            if let level { LevelIndicator(kind: level.kind, level: level.value).padding(.top, 84) }
+            VStack(spacing: 12) {
+                HandoffLine(session: session)
+                if let level { LevelIndicator(kind: level.kind, level: level.value) }
+            }
+            .padding(.top, 84)
         }
         .animation(.easeOut(duration: 0.2), value: isShowingControls)
         .persistentSystemOverlays(.hidden)
@@ -43,7 +49,12 @@ struct PlayerView: View {
             session.begin()
             hideSoon()
         }
-        .onDisappear { session.close() }
+        .onDisappear {
+            // Closing the player also gives up on the TV.
+            if !session.isOnTV { TVModel.shared.cancelHandoff() }
+            session.close()
+        }
+        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) } }
         .onChange(of: scene) { _, phase in
             if phase == .inactive { session.mayLeave() }
             if phase == .background { session.leftApp() }
@@ -136,6 +147,14 @@ struct PlayerView: View {
                         .frame(width: 52, height: 48)
                         .contentShape(.rect)
                 }
+                Button("Play on TV", systemImage: "tv") { menu = .playOn }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 52, height: 48)
+                    .contentShape(.rect)
+                    .popover(isPresented: Binding(get: { menu == .playOn }, set: { if !$0, menu == .playOn { menu = nil } })) {
+                        PlayOnMenu(session: session, addTV: { addsTV = true }, done: { menu = nil })
+                            .presentationCompactAdaptation(.popover)
+                    }
             }
             .glassEffect(.regular.interactive(), in: .capsule)
             .disabled(session.phase != .playing)
@@ -252,7 +271,7 @@ struct PlayerView: View {
     }
 }
 
-private enum PlayerMenu: Equatable { case audio, subtitles }
+private enum PlayerMenu: Equatable { case audio, subtitles, playOn }
 
 /// Counts quick taps on one side of the video.
 private struct TapSkip {
@@ -376,6 +395,7 @@ private struct TrackMenu: View {
                     ForEach(session.subtitleFiles, id: \.id) { file in
                         row(file.name, chosen: session.subtitleFile == file) { session.chooseSubtitles(file) }
                     }
+                case .playOn: EmptyView()
                 }
             }
             .padding(.vertical, 8)

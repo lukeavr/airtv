@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// Controls the video on the TV.
+struct RemoteView: View {
+    @Environment(\.dismiss) private var dismiss
+    var playHere: (Video, Double) -> Void
+    @State private var dragged: Double?
+    private let tv = TVModel.shared
+
+    var body: some View {
+        VStack(spacing: 28) {
+            HStack {
+                Button("Back to the library", systemImage: "chevron.down") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 48, height: 48)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                Spacer()
+                Label(tv.isReconnecting ? "Reconnecting" : tv.name, systemImage: "tv")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Color.clear.frame(width: 48, height: 48)
+            }
+            Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                Text(tv.state?.title ?? "Nothing playing").font(.title.bold()).multilineTextAlignment(.center)
+                if let folder = tv.state?.folder, !folder.isEmpty { Text(folder).foregroundStyle(.secondary) }
+                if let notice = tv.notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 6) }
+            }
+            // The TV reports once a second. In between, the position moves by itself.
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress }
+            buttons
+            if let volume = tv.volume {
+                HStack(spacing: 14) {
+                    Image(systemName: "speaker.fill")
+                    Slider(value: Binding(get: { volume }, set: { tv.setVolume($0) }), in: 0...100) { Text("TV volume") }
+                    Image(systemName: "speaker.wave.3.fill")
+                }
+                .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                tracks
+                Button("Stop", systemImage: "stop.fill") {
+                    tv.stop()
+                    dismiss()
+                }
+                if let video = tv.video {
+                    Button("Play here", systemImage: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone") {
+                        playHere(video, tv.livePosition)
+                    }
+                }
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .tint(.amber)
+        .disabled(tv.isReconnecting)
+        .task { await tv.loadVolume() }
+    }
+
+    private var progress: some View {
+        let position = dragged ?? tv.livePosition
+        let duration = tv.state?.duration ?? 0
+        return VStack(spacing: 4) {
+            ScrubBar(position: position, duration: duration) { target, finished in
+                dragged = finished ? nil : target
+                if finished { tv.seek(to: target) }
+            }
+            HStack {
+                Text(clock(position)).accessibilityIdentifier("tvPosition")
+                Spacer()
+                Text("-" + clock(duration - position))
+            }
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var isPaused: Bool { tv.state?.status == "paused" }
+
+    private var buttons: some View {
+        HStack(spacing: 40) {
+            Button("Back 10 seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { tv.seek(to: tv.livePosition - 10) }
+            Button(isPaused ? "Play" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") { tv.control(isPaused ? "play" : "pause") }
+                .font(.system(size: 44))
+                .frame(width: 64)
+                .contentTransition(.symbolEffect(.replace))
+            Button("Forward 10 seconds", systemImage: "10.arrow.trianglehead.clockwise") { tv.seek(to: tv.livePosition + 10) }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .font(.system(size: 30, weight: .semibold))
+        .padding(.horizontal, 40)
+        .frame(height: 100)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    @ViewBuilder
+    private var tracks: some View {
+        let audio = tv.state?.tracks.audio ?? []
+        let text = tv.state?.tracks.text ?? []
+        let files = tv.video.map { AppModel.shared.library.subtitles(for: $0) } ?? []
+        if audio.count > 1 {
+            Menu("Audio", systemImage: "waveform") {
+                Picker("Audio", selection: Binding(get: { tv.state?.audio ?? 0 }, set: { tv.control("audio", .number(Double($0))) })) {
+                    ForEach(audio.indices, id: \.self) { Text(name(audio[$0], $0)).tag($0) }
+                }
+            }
+        }
+        if !text.isEmpty || !files.isEmpty {
+            Menu("Subtitles", systemImage: "captions.bubble") {
+                Picker("Subtitles", selection: Binding(get: { tv.state?.subtitle ?? "off" }, set: { tv.control("subtitle", .text($0)) })) {
+                    Text("Off").tag("off")
+                    ForEach(text.indices, id: \.self) { Text(name(text[$0], $0)).tag("text:\($0)") }
+                    ForEach(files, id: \.id) { Text($0.name).tag("srt:\($0.id)") }
+                }
+            }
+        }
+    }
+
+    private func name(_ track: Message.Track, _ place: Int) -> String {
+        let parts = [TrackChoice.name(of: track.language), track.name].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? "Track \(place + 1)" : parts.joined(separator: ", ")
+    }
+}
+
+/// Shows what is on the TV while browsing.
+struct TVBar: View {
+    var open: () -> Void
+    private let tv = TVModel.shared
+
+    var body: some View {
+        if tv.isPlaying, let state = tv.state {
+            HStack(spacing: 14) {
+                Button(action: open) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "tv").foregroundStyle(Color.amberLine)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(state.title ?? "Video").lineLimit(1)
+                            Text(tv.isReconnecting ? "Reconnecting" : "On \(tv.name)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .accessibilityHint("Opens the remote")
+                Button(state.status == "paused" ? "Play" : "Pause", systemImage: state.status == "paused" ? "play.fill" : "pause.fill") {
+                    tv.control(state.status == "paused" ? "play" : "pause")
+                }
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .frame(height: 60)
+            .frame(maxWidth: 560)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+    }
+}

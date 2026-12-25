@@ -18,7 +18,10 @@ struct AirTVApp: App {
             RootView().environment(model)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.refreshIfOld() } }
+            if phase == .active {
+                Task { await model.refreshIfOld() }
+                TVModel.shared.returned()
+            }
         }
     }
 }

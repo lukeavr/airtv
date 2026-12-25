@@ -32,6 +32,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                TVSettings()
                 Section("Library") {
                     Toggle("Show hidden files", isOn: $settings.showHidden)
                         .onChange(of: settings.showHidden) { Task { await app.rebuild() } }

@@ -30,6 +30,17 @@ final class LGRemote {
         return [reply["state"], reply["processing"]].compactMap { $0 as? String }.joined(separator: ", ")
     }
 
+    var isOpen: Bool { link != nil }
+
+    /// From 0 to 100.
+    func volume() async throws -> Double? {
+        let reply = try await call("audio/getVolume")
+        let inner = reply["volumeStatus"] as? [String: Any]
+        return (inner?["volume"] ?? reply["volume"]).flatMap { ($0 as? NSNumber)?.doubleValue }
+    }
+
+    func setVolume(_ level: Int) async throws { _ = try await call("audio/setVolume", ["volume": level]) }
+
     func close() { link?.close() }
 
     private func register(host: String, permissions: [String]) async throws {

@@ -147,6 +147,7 @@ final class PlayerSession: Identifiable {
             player.play()
         }
         savedAt = .distantPast
+        jumps += 1
     }
 
     /// The app may be about to leave the screen.
@@ -177,6 +178,45 @@ final class PlayerSession: Identifiable {
     func openSmallWindow() {
         player.prepareSmallPicture(black: false)
         player.pictureInPicture.start()
+    }
+
+    // MARK: Moving to the TV
+
+    /// Goes up with every skip, so that a handoff under way can follow.
+    private(set) var jumps = 0
+    /// The TV has taken over.
+    private(set) var isOnTV = false
+
+    func plan() throws -> HandoffPlan {
+        let track = { (track: PlayerTrack) in
+            HandoffPlan.Track(codec: track.codec, language: track.language, name: track.title, selected: track.selected)
+        }
+        let picture = player.state.tracks.first { $0.kind == .video && $0.selected } ?? player.state.tracks.first { $0.kind == .video }
+        return try HandoffPlan(picture: picture?.codec ?? "", audio: audioTracks.map(track), subtitles: subtitleTracks.map(track))
+    }
+
+    /// `lead` is how far ahead of this device the TV should start, in seconds. Returns nil when there is nothing to hand over.
+    func handoff(_ plan: HandoffPlan, lead: Double) async throws -> Message.Handoff? {
+        let video = video
+        let link = try await app.link(to: video.id)
+        guard self.video == video, phase == .playing else { return nil }
+        let track = { (track: PlayerTrack) in Message.Track(language: track.language, name: track.title, format: track.format) }
+        let place = player.livePosition + lead
+        guard place < duration - 1 else { return nil }
+        return Message.Handoff(
+            file: video.id.description, link: link, title: video.title, folder: video.folderName, position: place, duration: duration,
+            audio: plan.audio, subtitle: subtitleFile.map { "srt:\($0.id)" } ?? plan.subtitle.map { "text:\($0)" } ?? "off",
+            srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
+            next: app.library.following(video).prefix(50).map { Message.FileRef(file: $0.id.description, title: $0.title) },
+            tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
+            deviceName: UIDevice.current.name
+        )
+    }
+
+    func movedToTV() {
+        player.pause()
+        save()
+        isOnTV = true
     }
 
     // MARK: Tracks

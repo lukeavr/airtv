@@ -1,0 +1,111 @@
+import SwiftUI
+
+/// The TV button in the player, and the list it opens.
+struct PlayOnMenu: View {
+    var session: PlayerSession
+    var addTV: () -> Void
+    var done: () -> Void
+    private let tv = TVModel.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Play on").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
+            row(UIDevice.current.name, UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", "Playing here", chosen: true, done)
+            if tv.paired != nil {
+                row(tv.name, "tv", status, chosen: false) {
+                    tv.handOff(session)
+                    done()
+                }
+                .accessibilityIdentifier("tv")
+            } else {
+                row("Add a TV", "plus", nil, chosen: false) {
+                    done()
+                    addTV()
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(minWidth: 300)
+        .task { await tv.check() }
+    }
+
+    private var status: String {
+        if tv.isPlaying { return "Playing \(tv.state?.title ?? "a video")" }
+        return switch tv.power {
+        case .unknown, .checking: "Checking"
+        case .ready: "Ready"
+        case .on: "On"
+        case .off: "Off, will be switched on"
+        }
+    }
+
+    private func row(_ title: String, _ symbol: String, _ detail: String?, chosen: Bool, _ choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 16)
+                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.amber) }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 56)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// How the handoff is going, in a line over the video.
+struct HandoffLine: View {
+    var session: PlayerSession
+    private let tv = TVModel.shared
+
+    var body: some View {
+        if let step = tv.step {
+            line {
+                if step != .stayedOff { ProgressView().tint(.white) }
+                Text(text(step))
+                if step == .stayedOff {
+                    Button("Try again") { tv.handOff(session) }
+                    Button("Keep watching here") { tv.cancelHandoff() }
+                } else {
+                    Button("Cancel") { tv.cancelHandoff() }
+                }
+            }
+        } else if let notice = tv.notice {
+            line {
+                Text(notice).fixedSize(horizontal: false, vertical: true)
+                Button("OK") { tv.notice = nil }
+            }
+            .task(id: notice) {
+                try? await Task.sleep(for: .seconds(10))
+                if !Task.isCancelled { tv.notice = nil }
+            }
+        }
+    }
+
+    private func text(_ step: TVModel.Step) -> String {
+        switch step {
+        case .checking: "Looking for \(tv.name)"
+        case .waking: "Waking \(tv.name)"
+        case .opening: "Opening AirTV on \(tv.name)"
+        case .loading: "Starting on \(tv.name)"
+        case .stayedOff: "\(tv.name) did not switch on"
+        }
+    }
+
+    private func line(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 14, content: content)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .padding(.horizontal, 20)
+    }
+}

@@ -1,0 +1,513 @@
+import SwiftUI
+
+/// The paired TV as the screens see it: whether it is on, what it is playing, and moving videos to and from it.
+@MainActor
+@Observable
+final class TVModel {
+    static let shared = TVModel()
+
+    enum Power { case unknown, checking, ready, on, off }
+
+    /// How far a video has got on its way to the TV.
+    enum Step: Equatable {
+        case checking, waking, opening, loading
+        /// The TV did not switch on in time.
+        case stayedOff
+    }
+
+    private(set) var paired = PairedTV.load()
+    private(set) var power = Power.unknown
+    private(set) var state: Message.State?
+    private(set) var isReconnecting = false
+    private(set) var step: Step?
+    /// One line about the last handoff, such as why it failed.
+    var notice: String?
+    private(set) var volume: Double?
+    var showsRemote = false
+    /// Asks for the code shown on the TV.
+    private(set) var needsCode = false
+
+    @ObservationIgnored private let connection = TVConnection()
+    @ObservationIgnored private let remote = LGRemote()
+    @ObservationIgnored private let app = AppModel.shared
+    @ObservationIgnored private var stateRead = Date.now
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var reconnecting: Task<Void, Never>?
+    @ObservationIgnored private var isRecognised = false
+    @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
+    @ObservationIgnored private var loadTimes = SavedFile<LoadTimes>("load-times").load() ?? LoadTimes()
+    @ObservationIgnored private var pairingHost = (host: "", port: Int?.none)
+
+    private static let wakeSignals = [0.0, 3, 8]
+    private static let wakeLimit = 45.0
+    private static let openLimit = 15.0
+    private static let startLimit = 30.0
+
+    private init() {
+        connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
+        connection.onClose = { [weak self] reason in self?.dropped(reason) }
+    }
+
+    var name: String { paired?.name ?? "TV" }
+
+    /// A video is on the TV, even when it is paused.
+    var isPlaying: Bool { state.map { !["idle", "ended", "error"].contains($0.status) } ?? false }
+
+    /// The position at this moment. The TV sends it once a second.
+    var livePosition: Double {
+        guard let state else { return 0 }
+        return state.status == "playing" ? min(state.duration, state.position + Date.now.timeIntervalSince(stateRead)) : state.position
+    }
+
+    var video: Video? { state?.file.flatMap(FileID.init).flatMap { app.library.videos[$0] } }
+
+    // MARK: Is the TV on?
+
+    /// Connects when AirTV is already open on the TV. It never opens or wakes anything.
+    func check() async {
+        guard paired != nil, step == nil else { return }
+        if isRecognised { return power = .ready }
+        power = .checking
+        power = await isOn() ? .on : .off
+        if power == .on, let welcome = try? await recognise(), welcome.appOpen { power = .ready }
+    }
+
+    private func isOn() async -> Bool {
+        guard let host = await findHost() else { return false }
+        guard Keychain.data("lg") != nil else { return true }
+        do {
+            try await remote.connect(host: host)
+            let state = try await remote.powerState()
+            return !["Standby", "Suspend", "Power Off"].contains { state.contains($0) }
+        } catch {
+            // Some TVs do not share their power state. One that answers counts as on.
+            return true
+        }
+    }
+
+    /// The saved address if the TV answers there, or its new one if it can be found by name.
+    private func findHost() async -> String? {
+        guard let paired else { return nil }
+        if let host = paired.host, await TVProbe.answers(at: host) { return host }
+        let finder = TVFinder()
+        finder.start()
+        defer { finder.stop() }
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let found = finder.found.first(where: { $0.name == paired.name }) ?? (finder.found.count == 1 ? finder.found.first : nil),
+                  let address = await TVFinder.address(of: found.endpoint) else { continue }
+            remember { ($0.host, $0.port) = (address.host, address.port) }
+            return address.host
+        }
+        return nil
+    }
+
+    private func remember(_ change: (inout PairedTV) -> Void) {
+        guard var tv = paired else { return }
+        change(&tv)
+        guard tv != paired else { return }
+        paired = tv
+        PairedTV.save(tv)
+    }
+
+    /// Opens AirTV's own connection and introduces this device.
+    @discardableResult
+    private func recognise() async throws -> Message.Welcome {
+        guard let paired, let host = paired.host else { throw TVError.noAnswer }
+        if !connection.isOpen { try await connection.open(host: host, port: nil, fingerprint: paired.fingerprint) }
+        let welcome = try await connection.hello(deviceId: Self.deviceId, secret: paired.secret)
+        if !isRecognised { connected(welcome) }
+        return welcome
+    }
+
+    private func connected(_ welcome: Message.Welcome) {
+        isRecognised = true
+        isReconnecting = false
+        read(welcome.state)
+        remember { $0.name = welcome.tvName }
+        connection.send("positions", Message.Positions(records: Array(app.positions.changed(since: paired?.synced ?? 0).prefix(500))))
+        remember { $0.synced = TVConnection.now }
+        if !welcome.hasKey { sendKey() }
+        if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
+        log("connected, app \(welcome.appVersion)")
+    }
+
+    func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }
+
+    // MARK: Losing the connection
+
+    /// The TV keeps playing without this device, so the connection is simply opened again.
+    private func dropped(_ reason: String) {
+        let wasRecognised = isRecognised
+        isRecognised = false
+        guard wasRecognised, step == nil || starting != nil else { return }
+        log("connection dropped (\(reason))")
+        guard isPlaying || starting != nil else { return power = .unknown }
+        reconnect()
+    }
+
+    private func reconnect() {
+        guard reconnecting == nil else { return }
+        isReconnecting = true
+        reconnecting = Task {
+            for delay in [1, 2, 4] + Array(repeating: 8, count: 40) {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled || isRecognised { break }
+                if (try? await recognise()) != nil { break }
+            }
+            reconnecting = nil
+            isReconnecting = false
+            if !isRecognised {
+                state = nil
+                power = .unknown
+            }
+        }
+    }
+
+    /// Call when the app comes back on screen.
+    func returned() {
+        guard paired != nil, isPlaying || showsRemote, !connection.isOpen else { return }
+        reconnecting?.cancel()
+        reconnecting = nil
+        Task { if (try? await recognise()) == nil { reconnect() } }
+    }
+
+    // MARK: Handing a video over
+
+    func handOff(_ session: PlayerSession) {
+        guard step == nil || step == .stayedOff else { return }
+        notice = nil
+        step = .checking
+        work = Task {
+            do {
+                try await move(session)
+            } catch is CancellationError {
+                // Cancelled by hand.
+            } catch let refusal as HandoffPlan.Refusal {
+                notice = refusal.text
+            } catch {
+                if step == .stayedOff { return }
+                notice = Self.explain(error, name)
+                log("handoff failed, \((error as? TVError)?.summary ?? "unknown")")
+            }
+            step = nil
+        }
+    }
+
+    func cancelHandoff() {
+        if starting != nil { control("stop") }
+        work?.cancel()
+        starting?.resume(returning: .failure(.closed))
+        starting = nil
+        step = nil
+    }
+
+    private func move(_ session: PlayerSession) async throws {
+        let player = PlayerModel.shared
+        _ = try session.plan()
+        let begun = Date.now
+        var woken = false
+        if !isRecognised, await !isOn() {
+            woken = true
+            try await wake()
+        }
+        try Task.checkCancellation()
+        step = .opening
+        try await openApp()
+        step = .loading
+        // The iPad has kept playing, and the tracks may have changed meanwhile.
+        let plan = try session.plan()
+        var started: Message.Started?
+        while started == nil {
+            let isMoving = player.isPlaying
+            let lead = isMoving ? loadTimes.lead(woken: woken) : 0
+            let seeks = session.jumps
+            guard var handoff = try await session.handoff(plan, lead: lead) else { throw CancellationError() }
+            if isMoving { handoff.playAt = TVConnection.now + lead * 1000 + connection.clockDifference }
+            connection.send("handoff", handoff)
+            // After a skip, the video is sent again for the new place.
+            started = try await waitForStart(limit: max(Self.startLimit, lead + 25)) { session.jumps != seeks || player.isPlaying != isMoving }
+        }
+        guard let started else { return }
+        let gap = started.position - player.livePosition
+        if let time = started.loadTime {
+            loadTimes.add(time, woken: woken)
+            SavedFile<LoadTimes>("load-times").save(loadTimes)
+        }
+        log("started \(seconds(Date.now.timeIntervalSince(begun))) after the tap, loaded in \(seconds(started.loadTime ?? 0)), "
+            + "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")\(woken ? ", after waking" : "")")
+        notice = plan.notices.isEmpty ? nil : plan.notices.joined(separator: " ")
+        power = .ready
+        session.movedToTV()
+        showsRemote = true
+    }
+
+    /// Opens AirTV on the TV if it is not on screen, and waits until it is.
+    private func openApp() async throws {
+        if let welcome = try? await recognise(), welcome.appOpen { return }
+        guard let host = await findHost() else { throw TVError.noAnswer }
+        try await remote.connect(host: host)
+        try await remote.launchAirTV()
+        let end = Date.now.addingTimeInterval(Self.openLimit)
+        var failure: Error = TVError.noAnswer
+        while Date.now < end {
+            try Task.checkCancellation()
+            do {
+                if try await recognise().appOpen { return }
+            } catch {
+                failure = error
+                if case TVError.identityChanged = error { throw error }
+                if case TVError.refused = error { throw error }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw failure
+    }
+
+    /// Returns nil when `changed` says that the video has to be sent again.
+    private func waitForStart(limit: Double, changed: @escaping () -> Bool) async throws -> Message.Started? {
+        var again = false
+        let watcher = Task {
+            let end = Date.now.addingTimeInterval(limit)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+                again = changed()
+                if again || Date.now > end { return finish(.failure(.noAnswer)) }
+            }
+        }
+        defer { watcher.cancel() }
+        let result = await withCheckedContinuation { starting = $0 }
+        try Task.checkCancellation()
+        if again { return nil }
+        switch result {
+        case .success(let started): return started
+        case .failure(let error):
+            control("stop")
+            throw error
+        }
+    }
+
+    private func finish(_ result: Result<Message.Started, TVError>) {
+        starting?.resume(returning: result)
+        starting = nil
+    }
+
+    /// After a dropped connection, the TV's state shows whether the video has started.
+    private func finishStart(file: String, position: Double) {
+        guard starting != nil, abs(position - PlayerModel.shared.livePosition) < 10 else { return }
+        finish(.success(Message.Started(file: file, position: position, loadTime: nil)))
+    }
+
+    // MARK: Waking
+
+    /// Runs the wake shortcut through its automation, until the TV answers. The video plays on.
+    private func wake() async throws {
+        step = .waking
+        let canNotify = await WakeNotification.shared.requestPermission()
+        let begun = Date.now
+        var sent = 0
+        if !canNotify { openShortcut() }
+        while Date.now.timeIntervalSince(begun) < Self.wakeLimit {
+            let elapsed = Date.now.timeIntervalSince(begun)
+            if canNotify, sent < Self.wakeSignals.count, elapsed >= Self.wakeSignals[sent] {
+                sent += 1
+                _ = await WakeNotification.shared.send(.silent)
+            }
+            if await isOn() {
+                log("woke after \(seconds(Date.now.timeIntervalSince(begun))), \(sent) signals")
+                return
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        log("did not wake, \(sent) signals")
+        step = .stayedOff
+        throw TVError.noAnswer
+    }
+
+    /// The backup method, which shows Shortcuts for a moment.
+    @discardableResult
+    func openShortcut() -> Bool {
+        let name = app.settings.wakeShortcut
+        guard !name.isEmpty else { return false }
+        var link = URLComponents()
+        (link.scheme, link.host, link.path) = ("shortcuts", "x-callback-url", "/run-shortcut")
+        link.queryItems = [
+            URLQueryItem(name: "name", value: name),
+            URLQueryItem(name: "x-success", value: "airtv://wake/done"),
+            URLQueryItem(name: "x-cancel", value: "airtv://wake/cancelled"),
+            URLQueryItem(name: "x-error", value: "airtv://wake/failed"),
+        ]
+        guard let url = link.url else { return false }
+        UIApplication.shared.open(url)
+        return true
+    }
+
+    /// Switches the TV on from Settings. Returns whether it answered.
+    func testWaking() async -> Bool {
+        guard step == nil else { return false }
+        defer { step = nil }
+        do { try await wake() } catch { return false }
+        return true
+    }
+
+    // MARK: The remote
+
+    func control(_ action: String, _ value: Message.Control.Value? = nil) {
+        connection.send("control", Message.Control(action: action, value: value))
+        // Shown at once, and corrected by the TV's next message.
+        switch (action, value) {
+        case ("play", _): change { $0.status = "playing" }
+        case ("pause", _): change { $0.status = "paused" }
+        case ("seek", .number(let position)?): change { $0.position = position }
+        case ("audio", .number(let track)?): change { $0.audio = Int(track) }
+        case ("subtitle", .text(let track)?): change { $0.subtitle = track }
+        default: break
+        }
+    }
+
+    func seek(to position: Double) { control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1)))) }
+
+    func stop() {
+        control("stop")
+        showsRemote = false
+        state = nil
+    }
+
+    private func change(_ edit: (inout Message.State) -> Void) {
+        guard var state else { return }
+        state.position = livePosition
+        edit(&state)
+        read(state)
+    }
+
+    func loadVolume() async {
+        guard let host = paired?.host else { return }
+        if !remote.isOpen { try? await remote.connect(host: host) }
+        volume = try? await remote.volume()
+    }
+
+    func setVolume(_ level: Double) {
+        volume = level
+        Task { try? await remote.setVolume(Int(level.rounded())) }
+    }
+
+    // MARK: Pairing
+
+    func pair(with found: TVFinder.Found) async throws {
+        guard let address = await TVFinder.address(of: found.endpoint) else { throw TVError.noAnswer }
+        try await pair(host: address.host, port: address.port)
+    }
+
+    /// Connects to the TV and asks it to show a code.
+    func pair(host: String, port: Int? = nil) async throws {
+        pairingHost = (host, port)
+        // LG's own question appears on the TV here. Without it, the TV cannot be opened from this device later.
+        try await remote.connect(host: host)
+        try await remote.launchAirTV()
+        var failure: Error = TVError.noAnswer
+        for _ in 0..<15 {
+            do {
+                if !connection.isOpen { try await connection.open(host: host, port: port, fingerprint: nil) }
+                connection.send("pair.start", Message.PairStart(deviceId: Self.deviceId, deviceName: UIDevice.current.name))
+                needsCode = true
+                // The TV refuses while its app is still opening.
+                try await Task.sleep(for: .seconds(1))
+                if needsCode { return }
+            } catch {
+                failure = error
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+        throw failure
+    }
+
+    func finishPairing(code: String) async throws {
+        let done: Message.PairDone = try await connection.request("pair.code", Message.PairCode(code: code))
+        let tv = PairedTV(
+            id: done.tvId, name: done.tvName, secret: done.secret, fingerprint: connection.fingerprint, host: pairingHost.host, port: pairingHost.port
+        )
+        PairedTV.save(tv)
+        paired = tv
+        needsCode = false
+        sendKey()
+        try await recognise()
+        power = .ready
+        log("paired")
+    }
+
+    func cancelPairing() {
+        needsCode = false
+        if paired == nil { connection.close() }
+    }
+
+    func rename(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        connection.send("tv.rename", Message.Rename(tvName: name))
+        remember { $0.name = name }
+    }
+
+    func forget() {
+        if isRecognised { connection.send("device.forget", Message.Empty()) }
+        isRecognised = false
+        connection.close()
+        remote.close()
+        PairedTV.save(nil)
+        (paired, state, power, showsRemote) = (nil, nil, .unknown, false)
+    }
+
+    // MARK: Messages from the TV
+
+    private func receive(_ type: String, _ data: Data) {
+        switch type {
+        case "state":
+            guard let new = TVConnection.body(Message.State.self, data) else { return }
+            read(new)
+            if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
+        case "started":
+            if let body = TVConnection.body(Message.Started.self, data) { finish(.success(body)) }
+        case "failed":
+            finish(.failure(.refused(TVConnection.body(Message.Failed.self, data)?.reason ?? "unknown")))
+        case "positions":
+            guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
+            app.merge(records)
+        case "error":
+            needsCode = false
+        default: break
+        }
+    }
+
+    private func read(_ new: Message.State) {
+        // Small differences are only the time the message took.
+        let isSmooth = new.status == "playing" && state?.status == "playing" && state?.file == new.file && abs(new.position - livePosition) < 1
+        var new = new
+        if isSmooth { new.position = livePosition }
+        stateRead = .now
+        state = new
+    }
+
+    // MARK: Helpers
+
+    static var deviceId: String {
+        if let saved = Keychain.text("device") { return saved }
+        let new = UUID().uuidString
+        Keychain.set(new, for: "device")
+        return new
+    }
+
+    static func explain(_ error: Error, _ name: String) -> String {
+        switch error as? TVError {
+        case .refused("format"): "The TV could not play this video. You can keep watching here."
+        case .refused("link"), .refused("torbox"): "The TV could not reach this video at TorBox. Try again in a moment."
+        case .refused("gone"): "This video is no longer in TorBox."
+        case .refused("noKey"): "The TV does not have your TorBox key. Send it from Settings."
+        case .refused("notPaired"): "\(name) no longer knows this device. Forget the TV in Settings, then add it again."
+        case .refused("version"): "Update AirTV on the TV and on this device."
+        case .identityChanged: "This is not the TV you paired with. If AirTV was installed again there, forget the TV in Settings and add it again."
+        default: "\(name) did not answer. Your video is still playing here."
+        }
+    }
+
+    private func log(_ text: String) { EventLog.shared.add("TV: \(text)") }
+}

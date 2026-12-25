@@ -14,7 +14,7 @@ struct PlayerTrack: Equatable, Identifiable {
     var selected: Bool
     var id: String { "\(kind.rawValue)-\(number)" }
     /// Subtitles stored as pictures, which the TV cannot show.
-    var isImage: Bool { ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"].contains(codec) }
+    var isImage: Bool { HandoffPlan.imageSubtitles.contains(codec) }
 }
 
 struct PlayerSnapshot: Equatable {

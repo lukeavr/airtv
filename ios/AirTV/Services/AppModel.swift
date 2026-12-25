@@ -94,7 +94,7 @@ final class AppModel {
         SavedFile<Positions>("positions").delete()
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
-        PairedTV.save(nil)
+        TVModel.shared.forget()
         settings.reset()
     }
 
@@ -212,6 +212,12 @@ final class AppModel {
         save(video, position: 0, duration: positions[video.id]?.duration ?? 0, watched: watched)
     }
 
+    /// Takes in what the TV or another device has watched.
+    func merge(_ records: [PositionRecord]) {
+        let changed = records.filter { positions.put($0) }
+        if !changed.isEmpty { SavedFile<Positions>("positions").save(positions) }
+    }
+
     /// Remembers a track chosen by hand for the other videos in the folder.
     func remember(in folder: String, _ change: (inout FolderTracks) -> Void) {
         change(&folderTracks[folder, default: FolderTracks()])
@@ -244,6 +250,8 @@ final class Settings {
     var subtitleLanguage: String { didSet { store.set(subtitleLanguage, forKey: "subtitleLanguage") } }
     var mobileData: MobileData { didSet { store.set(mobileData.rawValue, forKey: "mobileData") } }
     var showHidden: Bool { didSet { store.set(showHidden, forKey: "showHidden") } }
+    /// The exact name of the shortcut that wakes the TV, for the backup method.
+    var wakeShortcut: String { didSet { store.set(wakeShortcut, forKey: "wakeShortcut") } }
     var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: "sort") } }
 
     private let store = UserDefaults.standard
@@ -253,10 +261,11 @@ final class Settings {
         subtitleLanguage = store.string(forKey: "subtitleLanguage") ?? ""
         mobileData = MobileData(rawValue: store.string(forKey: "mobileData") ?? "") ?? .ask
         showHidden = store.bool(forKey: "showHidden")
+        wakeShortcut = store.string(forKey: "wakeShortcut") ?? ""
         sort = SortOrder(rawValue: store.string(forKey: "sort") ?? "") ?? .name
     }
 
     func reset() {
-        (audioLanguage, subtitleLanguage, mobileData, showHidden, sort) = ("en", "", .ask, false, .name)
+        (audioLanguage, subtitleLanguage, mobileData, showHidden, sort, wakeShortcut) = ("en", "", .ask, false, .name, "")
     }
 }
