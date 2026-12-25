@@ -1,0 +1,144 @@
+import XCTest
+
+/// Uses the app as a person would, with a stand-in for TorBox (`Fixtures/torbox.mjs`).
+final class AppTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchEnvironment["AIRTV_TORBOX"] = "http://localhost:9300"
+    }
+
+    func testLibraryAndPlayer() throws {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        enterKey("wrong")
+        XCTAssert(app.staticTexts["keyProblem"].waitForExistence(timeout: 10))
+        takePicture("welcome")
+        enterKey("sample-box-pass")
+        let folder = app.staticTexts["Drakensberg holiday"].firstMatch
+        XCTAssert(folder.waitForExistence(timeout: 15))
+        XCTAssert(app.staticTexts["Grans 80th birthday"].exists, "A single video appears by itself")
+
+        folder.tap()
+        let part = app.staticTexts["Part 1"].firstMatch
+        XCTAssert(part.waitForExistence(timeout: 5))
+        part.tap()
+        waitForPosition(past: 2)
+        takePicture("player")
+
+        // Subtitles, from the file and from the menu.
+        app.buttons["Subtitles"].firstMatch.tap()
+        let off = app.buttons["Off"].firstMatch
+        XCTAssert(off.waitForExistence(timeout: 5))
+        takePicture("subtitles")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'SRT'")).firstMatch.tap()
+
+        // Skips, and resumes from there after closing.
+        for _ in 0..<8 { press("Forward 10 seconds") }
+        waitForPosition(past: 80)
+        takePicture("player-subtitles")
+        press("close")
+        XCTAssert(app.staticTexts["Part 1"].firstMatch.waitForExistence(timeout: 5))
+        takePicture("folder")
+
+        // The library and the position are still there after a restart.
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssert(app.staticTexts["Continue Watching"].firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        takePicture("library")
+        app.staticTexts["Part 1"].firstMatch.tap()
+        waitForPosition(past: 80)
+        press("close")
+    }
+
+    func testEndAndRefusedLink() throws {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        enterKey("sample-box-pass")
+
+        // The first link to this one is refused, so it plays only if the app asks for another.
+        open("Weddings", "Part 3")
+        waitForPosition(past: 2)
+        press("close")
+        goBack()
+
+        open("Drakensberg holiday", "Part 2")
+        waitForPosition(past: 1)
+        showControls()
+        let bar = app.otherElements["Position"].firstMatch
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)))
+        let next = app.buttons["Play next"].firstMatch
+        XCTAssert(next.waitForExistence(timeout: 25))
+        takePicture("play-next")
+        next.tap()
+        XCTAssert(app.staticTexts["Part 3"].firstMatch.waitForExistence(timeout: 10))
+        waitForPosition(past: 1)
+        press("close")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Watched'")).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    // MARK: Steps
+
+    private func enterKey(_ key: String) {
+        let field = app.secureTextFields["key"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        field.tap()
+        if let old = field.value as? String, !old.isEmpty, old != "TorBox API key" {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        }
+        field.typeText(key + "\n")
+    }
+
+    private func open(_ folder: String, _ video: String) {
+        let row = app.staticTexts[folder].firstMatch
+        XCTAssert(row.waitForExistence(timeout: 15))
+        row.tap()
+        let item = app.staticTexts[video].firstMatch
+        XCTAssert(item.waitForExistence(timeout: 5))
+        item.tap()
+    }
+
+    private func goBack() {
+        let back = app.navigationBars.buttons["Library"].firstMatch
+        XCTAssert(back.waitForExistence(timeout: 5))
+        back.tap()
+    }
+
+    private func showControls() {
+        if !app.buttons["close"].isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        }
+        XCTAssert(app.buttons["close"].waitForExistence(timeout: 3))
+    }
+
+    private func press(_ name: String) {
+        showControls()
+        app.buttons[name].firstMatch.tap()
+    }
+
+    private func waitForPosition(past target: Int) {
+        let end = Date.now.addingTimeInterval(40)
+        while Date.now < end {
+            let label = app.staticTexts["position"]
+            if !label.exists, app.buttons["close"].exists == false {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            }
+            if label.exists {
+                let parts = label.label.split(separator: ":").compactMap { Int($0) }
+                if parts.reduce(0, { $0 * 60 + $1 }) >= target { return }
+            }
+            usleep(300_000)
+        }
+        XCTFail("The video did not get past \(target) seconds")
+    }
+
+    private func takePicture(_ name: String) {
+        let folder = ProcessInfo.processInfo.environment["PICTURES"] ?? NSTemporaryDirectory()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "\(folder)/\(name).png"))
+    }
+}

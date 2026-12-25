@@ -1,0 +1,290 @@
+import SwiftUI
+
+/// One visit to the player: opens a video, chooses its tracks, saves the position and finds the next one.
+@MainActor
+@Observable
+final class PlayerSession: Identifiable {
+    enum Phase: Equatable {
+        case opening, playing, ended
+        case failed(String)
+    }
+
+    private(set) var video: Video
+    private(set) var phase = Phase.opening
+    /// Waiting for more of the video for longer than half a second.
+    private(set) var isWaiting = false
+    private(set) var isSlow = false
+    /// A separate SRT file that has been switched on.
+    private(set) var subtitleFile: Library.Subtitle?
+
+    @ObservationIgnored private let app = AppModel.shared
+    @ObservationIgnored private let player = PlayerModel.shared
+    @ObservationIgnored private var openedAt = Date.now
+    @ObservationIgnored private var linkTime = 0.0
+    @ObservationIgnored private var resumeAt = 0.0
+    @ObservationIgnored private var savedAt = Date.now
+    @ObservationIgnored private var waitingSince: Date?
+    @ObservationIgnored private var tracksChosen = false
+    @ObservationIgnored private var renewedAt: Date?
+    @ObservationIgnored private var isRecovering = false
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+
+    private static let saveEvery: TimeInterval = 5
+    private static let slowAfter: TimeInterval = 20
+
+    init(_ video: Video, from position: Double) {
+        self.video = video
+        resumeAt = position
+    }
+
+    var next: Video? { app.library.following(video).first }
+    var subtitleFiles: [Library.Subtitle] { app.library.subtitles(for: video) }
+    /// Where the video is, or will be once it has opened.
+    var position: Double { phase == .opening ? resumeAt : player.state.position }
+    var duration: Double { player.state.duration }
+
+    // MARK: Opening and closing
+
+    func begin() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        open(at: resumeAt)
+        watcher = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.check()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    func close() {
+        save()
+        logResult()
+        work?.cancel()
+        watcher?.cancel()
+        player.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func tryAgain() { open(at: position) }
+
+    func playNext() {
+        guard let next else { return }
+        save()
+        logResult()
+        video = next
+        subtitleFile = nil
+        open(at: app.positions.start(of: next.id))
+    }
+
+    private func open(at position: Double, renew: Bool = false, paused: Bool = false) {
+        work?.cancel()
+        resumeAt = position
+        phase = .opening
+        isRecovering = false
+        tracksChosen = false
+        waitingSince = .now
+        openedAt = .now
+        player.stop()
+        let video = video
+        work = Task {
+            do {
+                let link = try await app.link(to: video.id, renew: renew)
+                guard !Task.isCancelled else { return }
+                linkTime = Date.now.timeIntervalSince(openedAt)
+                let tracks = app.folderTracks[video.folder]
+                var subtitles = app.settings.subtitleLanguage
+                switch tracks?.subtitles {
+                case .off: subtitles = ""
+                case .track(let track): subtitles = track.language
+                case nil: break
+                }
+                player.load(PlayerRequest(
+                    link: link, position: position, audioLanguages: tracks?.audio?.language ?? app.settings.audioLanguage,
+                    subtitleLanguages: subtitles, paused: paused
+                ))
+            } catch {
+                guard !Task.isCancelled else { return }
+                fail(error.localizedDescription, code: (error as? TorBoxError)?.code ?? "link")
+            }
+        }
+    }
+
+    // MARK: Controls
+
+    func togglePause() {
+        if player.state.paused {
+            player.play()
+        } else {
+            player.pause()
+            save()
+        }
+    }
+
+    func seek(to position: Double) {
+        guard phase == .playing || phase == .ended else { return }
+        // Stopping a second early means that Play next still appears.
+        player.seek(to: min(max(0, position), max(0, duration - 1)))
+        if phase == .ended {
+            phase = .playing
+            player.play()
+        }
+        savedAt = .distantPast
+    }
+
+    func leftApp() {
+        save()
+        player.pause()
+        player.setPictureEnabled(false)
+    }
+
+    func returned() { player.setPictureEnabled(true) }
+
+    // MARK: Tracks
+
+    var audioTracks: [PlayerTrack] { player.state.tracks.filter { $0.kind == .audio } }
+    /// Tracks inside the video. Separate files are listed on their own.
+    var subtitleTracks: [PlayerTrack] { player.state.tracks.filter { $0.kind == .sub && !$0.isExternal } }
+
+    func chooseAudio(_ track: PlayerTrack) {
+        player.select(.audio, number: track.number)
+        app.remember(in: video.folder) { $0.audio = track.memory }
+    }
+
+    func chooseSubtitles(_ track: PlayerTrack?) {
+        player.select(.sub, number: track?.number)
+        subtitleFile = nil
+        app.remember(in: video.folder) { $0.subtitles = track.map { .track($0.memory) } ?? .off }
+    }
+
+    func chooseSubtitles(_ file: Library.Subtitle) {
+        subtitleFile = file
+        let video = video
+        Task {
+            do {
+                let link = try await app.link(to: file.id)
+                guard self.video == video, subtitleFile == file else { return }
+                player.addSubtitle(link, title: file.name)
+            } catch {
+                if subtitleFile == file { subtitleFile = nil }
+                log("Subtitle file: failed, \((error as? TorBoxError)?.code ?? "link")")
+            }
+        }
+    }
+
+    /// The languages were given when the video was opened. This also matches the names, once they are known.
+    private func chooseRememberedTracks() {
+        let tracks = app.folderTracks[video.folder]
+        if let wanted = tracks?.audio { choose(wanted, from: audioTracks, .audio) }
+        if case .track(let wanted) = tracks?.subtitles { choose(wanted, from: subtitleTracks, .sub) }
+    }
+
+    private func choose(_ wanted: TrackMemory, from tracks: [PlayerTrack], _ kind: PlayerTrack.Kind) {
+        guard let index = TrackChoice.match(wanted, in: tracks.map(\.memory)), !tracks[index].selected else { return }
+        player.select(kind, number: tracks[index].number)
+    }
+
+    // MARK: Watching over the video
+
+    private func check() {
+        let state = player.state
+        if !isRecovering { follow(state) }
+        showWaiting(state)
+    }
+
+    private func follow(_ state: PlayerSnapshot) {
+        if state.loaded, !tracksChosen {
+            tracksChosen = true
+            chooseRememberedTracks()
+        }
+        if phase == .opening, state.startTime != nil {
+            phase = .playing
+            savedAt = .now
+            log("Started in \(seconds(Date.now.timeIntervalSince(openedAt))), link \(seconds(linkTime)), from \(resumeAt > 0 ? "a saved place" : "the start")")
+        }
+        if phase == .opening || phase == .playing, state.failure != nil { return recover() }
+        if phase == .playing, state.ended {
+            // A video that stops well before its end has lost its connection.
+            if state.duration > 0, state.position < state.duration - 15 { recover() } else { finish() }
+        }
+        if phase == .playing, !state.paused, Date.now.timeIntervalSince(savedAt) >= Self.saveEvery { save() }
+    }
+
+    private func showWaiting(_ state: PlayerSnapshot) {
+        let waits = phase == .opening || (phase == .playing && state.buffering)
+        if !waits { waitingSince = nil } else if waitingSince == nil { waitingSince = .now }
+        let waited = waitingSince.map { Date.now.timeIntervalSince($0) } ?? 0
+        if isWaiting != (waited > 0.5) { isWaiting = waited > 0.5 }
+        if isSlow != (waited > Self.slowAfter) { isSlow = waited > Self.slowAfter }
+    }
+
+    private func finish() {
+        phase = .ended
+        app.save(video, position: duration, duration: duration, watched: true)
+        logResult()
+    }
+
+    /// A refused link is replaced once. Anything else is shown.
+    private func recover() {
+        let place = phase == .opening ? resumeAt : player.state.position
+        let paused = player.state.paused
+        let failure = player.state.failure ?? "stopped early"
+        phase = .opening
+        resumeAt = place
+        isRecovering = true
+        work?.cancel()
+        work = Task {
+            let recently = renewedAt.map { Date.now.timeIntervalSince($0) < 60 } ?? false
+            if !recently, let link = try? await app.link(to: video.id), await TorBox.isRefused(link) {
+                guard !Task.isCancelled else { return }
+                log("Link refused, asking for a new one")
+                renewedAt = .now
+                return open(at: place, renew: true, paused: paused)
+            }
+            guard !Task.isCancelled else { return }
+            fail("This video could not be played.", code: failure)
+        }
+    }
+
+    private func fail(_ text: String, code: String) {
+        player.stop()
+        isRecovering = false
+        phase = .failed(text)
+        log("Playing failed: \(code)")
+    }
+
+    func save() {
+        savedAt = .now
+        guard phase == .playing, player.state.startTime != nil, duration > 0 else { return }
+        resumeAt = player.state.position
+        app.save(video, position: player.state.position, duration: duration)
+    }
+
+    private func logResult() {
+        let state = player.state
+        guard state.startTime != nil else { return }
+        let tracks = state.tracks.map { "\($0.kind.rawValue) \($0.codec)\($0.selected ? " (on)" : "")" }.joined(separator: ", ")
+        log("Played: \(state.height) lines, decoder \(state.decoder), \(tracks)")
+        log("Stalled \(seconds(state.stalled)), of which \(seconds(state.waited)) waiting for the network. "
+            + "Speed \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready")
+    }
+
+    private func log(_ text: String) { EventLog.shared.add(text) }
+}
+
+extension PlayerTrack {
+    var memory: TrackMemory { TrackMemory(language: language, name: title) }
+
+    private static let formats = [
+        "aac": "AAC", "ac3": "AC-3", "eac3": "E-AC-3", "dts": "DTS", "truehd": "TrueHD", "flac": "FLAC", "opus": "Opus", "mp3": "MP3",
+        "subrip": "SRT", "ass": "ASS", "mov_text": "Text", "webvtt": "WebVTT", "hdmv_pgs_subtitle": "PGS", "dvd_subtitle": "DVD",
+    ]
+
+    var format: String { Self.formats[codec] ?? codec.uppercased() }
+
+    var menuName: String {
+        let language = TrackChoice.name(of: language)
+        let parts = [language, title.isEmpty ? nil : title, format].compactMap { $0 }
+        return language == nil && title.isEmpty ? "Track \(number), \(format)" : parts.joined(separator: ", ")
+    }
+}

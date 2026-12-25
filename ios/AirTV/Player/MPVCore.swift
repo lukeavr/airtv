@@ -8,6 +8,9 @@ struct PlayerTrack: Equatable, Identifiable {
     var number: Int
     var codec: String
     var language: String
+    var title: String
+    /// A separate subtitle file.
+    var isExternal: Bool
     var selected: Bool
     var id: String { "\(kind.rawValue)-\(number)" }
     /// Subtitles stored as pictures, which the TV cannot show.
@@ -15,6 +18,8 @@ struct PlayerTrack: Equatable, Identifiable {
 }
 
 struct PlayerSnapshot: Equatable {
+    /// Which load or stop this belongs to, so that a late reading of the previous video can be ignored.
+    var turn = 0
     var position = 0.0
     var duration = 0.0
     var paused = false
@@ -28,7 +33,24 @@ struct PlayerSnapshot: Equatable {
     var startTime: Double?
     /// Seconds the video should have been moving but was not, since it started.
     var stalled = 0.0
+    /// The part of that spent waiting for more of the video to arrive.
+    var waited = 0.0
+    /// How fast the video arrives, in megabits a second, and how much is ready to play, in seconds.
+    var speed = 0.0
+    var ahead = 0.0
+    /// The video has played to its end, or as far as it could be read.
+    var ended = false
     var failure: String?
+}
+
+/// What to play, and how to start it.
+struct PlayerRequest {
+    var link: String
+    var position: Double
+    var audioLanguages: String
+    /// Empty when subtitles start switched off.
+    var subtitleLanguages: String
+    var paused = false
 }
 
 /// Owns mpv. Every call to mpv runs on one queue, so the main thread never waits for it.
@@ -51,32 +73,54 @@ final class MPVCore {
 
     // MARK: Commands
 
-    func load(_ address: String, at position: Double, loop: Bool) {
+    func load(_ request: PlayerRequest, turn: Int) {
         queue.async {
             guard self.mpv != nil else { return }
-            let engine = self.snapshot.engine
-            self.snapshot = PlayerSnapshot()
-            self.snapshot.engine = engine
-            self.lastSample = nil
+            self.reset(turn)
             self.loadedAt = Self.now
-            self.set("start", position > 0 ? String(position) : "none")
-            self.set("loop-file", loop ? "inf" : "no")
-            self.set("pause", "no")
-            self.run(["loadfile", address, "replace"])
+            self.set("start", request.position > 0 ? String(request.position) : "none")
+            self.set("alang", request.audioLanguages)
+            self.set("slang", request.subtitleLanguages)
+            self.set("aid", "auto")
+            self.set("sid", request.subtitleLanguages.isEmpty ? "no" : "auto")
+            self.set("pause", request.paused ? "yes" : "no")
+            self.run(["loadfile", request.link, "replace"])
         }
+    }
+
+    /// Lets go of the video and its connection.
+    func stop(turn: Int) {
+        queue.async {
+            self.run(["stop"])
+            self.readEvents()
+            self.reset(turn)
+        }
+    }
+
+    private func reset(_ turn: Int) {
+        let engine = snapshot.engine
+        snapshot = PlayerSnapshot()
+        snapshot.engine = engine
+        snapshot.turn = turn
+        lastSample = nil
+    }
+
+    func seek(to position: Double) {
+        queue.async {
+            self.lastSample = nil
+            self.run(["seek", String(position), "absolute+exact"])
+        }
+    }
+
+    /// Adds a separate subtitle file and switches it on.
+    func addSubtitle(_ link: String, title: String) {
+        queue.async { self.run(["sub-add", link, "select", title]) }
     }
 
     func setPaused(_ paused: Bool) {
         queue.async {
             self.lastSample = nil
             self.set("pause", paused ? "yes" : "no")
-        }
-    }
-
-    func skip(_ seconds: Double) {
-        queue.async {
-            self.lastSample = nil
-            self.run(["seek", String(seconds), "relative+exact"])
         }
     }
 
@@ -122,6 +166,12 @@ final class MPVCore {
             ("target-colorspace-hint", "yes"),
             ("cache", "yes"),
             ("demuxer-max-bytes", "150MiB"),
+            // Carries on by itself after a short break in the connection.
+            ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"),
+            // Subtitles that are not in the wanted language stay off.
+            ("subs-fallback", "no"),
+            // Separate subtitle files are read as UTF-8, or as Windows-1252 if that fails.
+            ("sub-codepage", "cp1252"),
             ("video-rotate", "no"),
             ("sid", "no"),
         ]
@@ -150,18 +200,21 @@ final class MPVCore {
         snapshot.duration = number("duration") ?? 0
         snapshot.paused = string("pause") == "yes"
         snapshot.buffering = string("paused-for-cache") == "yes"
+        snapshot.ended = snapshot.startTime != nil && string("eof-reached") == "yes"
         ticks += 1
         if snapshot.loaded, ticks % 4 == 0 {
             snapshot.height = Int(number("video-params/h") ?? 0)
             snapshot.decoder = string("hwdec-current") ?? ""
             snapshot.tracks = readTracks()
+            snapshot.speed = (number("cache-speed") ?? 0) * 8 / 1_000_000
+            snapshot.ahead = number("demuxer-cache-duration") ?? 0
         }
         measureStall()
         onChange(snapshot)
     }
 
     private func measureStall() {
-        guard snapshot.startTime != nil, !snapshot.paused else {
+        guard snapshot.startTime != nil, !snapshot.paused, !snapshot.ended else {
             lastSample = nil
             return
         }
@@ -173,6 +226,7 @@ final class MPVCore {
             // Small differences are only the timing of these readings.
             if moved >= 0, moved < expected + 1, expected - moved > 0.15 {
                 snapshot.stalled += expected - moved
+                if snapshot.buffering { snapshot.waited += expected - moved }
             }
         }
         lastSample = (time, snapshot.position)
@@ -183,6 +237,7 @@ final class MPVCore {
             switch event.event_id {
             case MPV_EVENT_FILE_LOADED:
                 snapshot.loaded = true
+                snapshot.tracks = readTracks()
             case MPV_EVENT_PLAYBACK_RESTART:
                 if snapshot.startTime == nil { snapshot.startTime = Self.now - loadedAt }
                 lastSample = nil
@@ -207,6 +262,8 @@ final class MPVCore {
                 number: Int(number("\(base)/id") ?? 0),
                 codec: string("\(base)/codec") ?? "",
                 language: string("\(base)/lang") ?? "",
+                title: string("\(base)/title") ?? "",
+                isExternal: string("\(base)/external") == "yes",
                 selected: string("\(base)/selected") == "yes"
             )
         }

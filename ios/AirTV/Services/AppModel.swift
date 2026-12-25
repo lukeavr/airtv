@@ -1,0 +1,225 @@
+import Network
+import SwiftUI
+
+/// Everything the screens share: the key, the library, watch positions and settings.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    private(set) var key = Keychain.text("torbox") ?? ""
+    let settings = Settings()
+
+    // MARK: Library
+
+    private(set) var library = Library()
+    /// Set once a list has been loaded or read from this device.
+    private(set) var hasLibrary = false
+    private(set) var isRefreshing = false
+    private(set) var isOffline = false
+    /// One line for each list that failed to load.
+    private(set) var problems: [String] = []
+    /// TorBox refused the saved key.
+    var needsNewKey = false
+
+    private var downloads: [FileID.Kind: [Download]] = [:]
+    private var refreshed: Date?
+    private var refreshedFresh: Date?
+
+    private static let refreshAfter: TimeInterval = 10 * 60
+    private static let freshAfter: TimeInterval = 30
+
+    // MARK: Watching
+
+    private(set) var positions = SavedFile<Positions>("positions").load() ?? Positions()
+    private(set) var folderTracks = SavedFile<[String: FolderTracks]>("tracks").load() ?? [:]
+    private var links: [FileID: (link: String, time: Date)] = [:]
+    private static let linkLife: TimeInterval = (2 * 60 + 45) * 60
+
+    // MARK: Network
+
+    private let monitor = NWPathMonitor()
+    private(set) var usesMobileData = false
+
+    private init() {
+        for kind in FileID.Kind.allCases {
+            if let saved = Self.file(for: kind).load() {
+                downloads[kind] = saved
+                hasLibrary = true
+            }
+        }
+        rebuild()
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                self?.usesMobileData = path.status == .satisfied && path.usesInterfaceType(.cellular)
+            }
+        }
+        monitor.start(queue: .global(qos: .utility))
+    }
+
+    private static func file(for kind: FileID.Kind) -> SavedFile<[Download]> { SavedFile("list-\(kind.rawValue)") }
+
+    // MARK: The key
+
+    /// Checks a key with TorBox, then keeps it.
+    func useKey(_ text: String) async throws {
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await TorBox(key: key).check()
+        Keychain.set(key, for: "torbox")
+        self.key = key
+        needsNewKey = false
+        links = [:]
+        await refresh(ifOlderThan: 0)
+    }
+
+    func removeKey() {
+        Keychain.set(nil as String?, for: "torbox")
+        key = ""
+        links = [:]
+    }
+
+    func clearSavedData() {
+        removeKey()
+        for kind in FileID.Kind.allCases { Self.file(for: kind).delete() }
+        downloads = [:]
+        hasLibrary = false
+        problems = []
+        refreshed = nil
+        rebuild()
+        positions = Positions()
+        SavedFile<Positions>("positions").delete()
+        folderTracks = [:]
+        SavedFile<[String: FolderTracks]>("tracks").delete()
+        PairedTV.save(nil)
+        settings.reset()
+    }
+
+    // MARK: Loading the library
+
+    func refreshIfOld() async { await refresh(ifOlderThan: Self.refreshAfter) }
+
+    /// Pulling down asks TorBox for a fresh copy, at most once every 30 seconds.
+    func pullToRefresh() async {
+        let fresh = refreshedFresh.map { Date.now.timeIntervalSince($0) > Self.freshAfter } ?? true
+        if fresh { refreshedFresh = .now }
+        await refresh(ifOlderThan: 0, fresh: fresh)
+    }
+
+    private func refresh(ifOlderThan age: TimeInterval, fresh: Bool = false) async {
+        guard !key.isEmpty, !isRefreshing else { return }
+        if let refreshed, Date.now.timeIntervalSince(refreshed) < age { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        let begin = Date.now
+        let torbox = TorBox(key: key)
+        var failures: [(kind: FileID.Kind, error: TorBoxError)] = []
+        await withTaskGroup(of: (FileID.Kind, Result<[Download], Error>).self) { group in
+            for kind in FileID.Kind.allCases {
+                group.addTask {
+                    do { return (kind, .success(try await torbox.downloads(kind, fresh: fresh))) }
+                    catch { return (kind, .failure(error)) }
+                }
+            }
+            for await (kind, result) in group {
+                switch result {
+                case .success(let list):
+                    downloads[kind] = list
+                    hasLibrary = true
+                    rebuild()
+                    let file = Self.file(for: kind)
+                    Task.detached { file.save(list) }
+                    let files = list.reduce(0) { $0 + $1.files.count }
+                    log("List \(kind.rawValue): \(list.count) downloads, \(files) files, \(seconds(Date.now.timeIntervalSince(begin)))")
+                case .failure(let error):
+                    guard let error = error as? TorBoxError else { continue }
+                    failures.append((kind, error))
+                    log("List \(kind.rawValue): failed, \(error.code)")
+                }
+            }
+        }
+        isOffline = failures.contains { $0.error == .offline }
+        needsNewKey = failures.contains { $0.error == .key }
+        problems = failures.filter { $0.error != .offline && $0.error != .key }
+            .sorted { $0.kind.rawValue < $1.kind.rawValue }
+            .map { "\($0.kind.title) could not be loaded. \($0.error.localizedDescription)" }
+        if failures.isEmpty {
+            refreshed = .now
+            positions.prune(existing: Set(library.videos.keys.map(\.description)), now: Self.now)
+        }
+    }
+
+    func rebuild() {
+        let all = FileID.Kind.allCases.flatMap { downloads[$0] ?? [] }
+        library = Library(all, showHidden: settings.showHidden)
+    }
+
+    // MARK: Links
+
+    /// A link to a file. Links are kept in memory only, for less than the 3 hours that TorBox allows.
+    func link(to id: FileID, renew: Bool = false) async throws -> String {
+        if !renew, let saved = links[id], Date.now.timeIntervalSince(saved.time) < Self.linkLife { return saved.link }
+        let link = try await TorBox(key: key).link(to: id)
+        links[id] = (link, .now)
+        return link
+    }
+
+    // MARK: Positions
+
+    var continueWatching: [Video] {
+        positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }
+    }
+
+    func save(_ video: Video, position: Double, duration: Double, watched: Bool? = nil) {
+        let isWatched = watched ?? (duration > 0 && position / duration >= Positions.watchedShare)
+        positions.put(PositionRecord(
+            file: video.id.description, title: video.title, folder: video.folderName, position: position, duration: duration,
+            watched: isWatched, changed: Self.now, device: UIDevice.current.name
+        ))
+        SavedFile<Positions>("positions").save(positions)
+    }
+
+    func mark(_ video: Video, watched: Bool) {
+        save(video, position: 0, duration: positions[video.id]?.duration ?? 0, watched: watched)
+    }
+
+    /// Remembers a track chosen by hand for the other videos in the folder.
+    func remember(in folder: String, _ change: (inout FolderTracks) -> Void) {
+        change(&folderTracks[folder, default: FolderTracks()])
+        SavedFile<[String: FolderTracks]>("tracks").save(folderTracks)
+    }
+
+    private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
+    private func log(_ text: String) { EventLog.shared.add(text) }
+}
+
+/// Choices kept between launches.
+@MainActor
+@Observable
+final class Settings {
+    enum MobileData: String, CaseIterable, Identifiable {
+        case ask, allow, never
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+    }
+
+    var audioLanguage: String { didSet { store.set(audioLanguage, forKey: "audioLanguage") } }
+    /// Empty when subtitles are off.
+    var subtitleLanguage: String { didSet { store.set(subtitleLanguage, forKey: "subtitleLanguage") } }
+    var mobileData: MobileData { didSet { store.set(mobileData.rawValue, forKey: "mobileData") } }
+    var showHidden: Bool { didSet { store.set(showHidden, forKey: "showHidden") } }
+    var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: "sort") } }
+
+    private let store = UserDefaults.standard
+
+    init() {
+        audioLanguage = store.string(forKey: "audioLanguage") ?? "en"
+        subtitleLanguage = store.string(forKey: "subtitleLanguage") ?? ""
+        mobileData = MobileData(rawValue: store.string(forKey: "mobileData") ?? "") ?? .ask
+        showHidden = store.bool(forKey: "showHidden")
+        sort = SortOrder(rawValue: store.string(forKey: "sort") ?? "") ?? .name
+    }
+
+    func reset() {
+        (audioLanguage, subtitleLanguage, mobileData, showHidden, sort) = ("en", "", .ask, false, .name)
+    }
+}

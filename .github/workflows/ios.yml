@@ -67,45 +67,90 @@ jobs:
           path: ios/build/AirTV.ipa
           retention-days: 30
 
-      - name: Play the sample in the simulator
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: ios/build-device.log
+
+  test:
+    needs: secrets
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPad, iPhone]
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the rules
+        if: matrix.device == 'iPad'
+        run: swift test
+
+      - name: Create the project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - uses: actions/cache@v4
+        with:
+          path: ios/build/packages
+          key: packages-${{ hashFiles('ios/project.yml') }}
+
+      - name: Build for the simulator
         run: |
           set -o pipefail
-          xcodebuild build -project AirTV.xcodeproj -scheme AirTV -configuration Debug \
+          xcodebuild build-for-testing -project AirTV.xcodeproj -scheme AirTV -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/simulator \
-            -clonedSourcePackagesDirPath build/packages ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            | tee build-simulator.log | grep -E 'error:|BUILD'
+            -clonedSourcePackagesDirPath build/packages ARCHS=arm64 \
+            | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
+
+      - name: Use the app
+        run: |
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           groups = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for g in groups.values() for d in g if "iPad" in d["name"]))')
+          print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "${{ matrix.device }}")
           xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" build/simulator/Build/Products/Debug-iphonesimulator/AirTV.app
-          xcrun simctl launch "$device" app.airtv.ios -playSample
-          sleep 25
-          xcrun simctl io "$device" screenshot build/simulator.png
-          xcrun simctl spawn "$device" launchctl list | grep app.airtv.ios
-          data=$(xcrun simctl get_app_container "$device" app.airtv.ios data)
-          cat "$data/Documents/report.txt"
-          # The video must have started and moved on by at least 5 seconds.
-          awk -F': ' '/^Position/ { found = 1; if ($2 < 5) exit 1 } END { if (!found) exit 1 }' "$data/Documents/report.txt"
-          sips -s format bmp build/simulator.png --out build/simulator.bmp > /dev/null
-          python3 ../scripts/check-picture.py build/simulator.bmp
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          if [ "${{ matrix.device }}" = iPhone ]; then xcrun simctl ui "$device" appearance dark; fi
+          node Fixtures/torbox.mjs &
+          mkdir -p "$PWD/build/pictures"
+          set -o pipefail
+          TEST_RUNNER_PICTURES="$PWD/build/pictures" xcodebuild test-without-building -project AirTV.xcodeproj -scheme AirTV \
+            -destination "id=$device" -derivedDataPath build/simulator -clonedSourcePackagesDirPath build/packages \
+            | tee test.log | grep -vE '^\s+t = |^$' | tail -60
+          sips -s format bmp build/pictures/player.png --out build/player.bmp > /dev/null
+          python3 ../scripts/check-picture.py build/player.bmp
+
+      # Small copies in the log, so that they can be looked at without downloading anything. The videos are made up.
+      - name: Show the pictures
+        if: always()
+        run: |
+          cd build/pictures
+          for picture in *.png; do
+            sips -s format jpeg -s formatOptions 45 -Z 900 "$picture" --out "${picture%.png}.jpg" > /dev/null
+            echo "PICTURE $picture $(base64 -i "${picture%.png}.jpg" | tr -d '\n')"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: logs
+          name: test-${{ matrix.device }}
           path: |
-            ios/build-*.log
-            ios/build/simulator.png
+            ios/*.log
+            ios/build/pictures/*.png
             ~/Library/Logs/DiagnosticReports/AirTV*
           retention-days: 30
 
   # A tag such as v0.1.0 publishes the app as a GitHub release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,14 +158,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: AirTV-ipa
-      - uses: actions/download-artifact@v4
-        with:
-          name: logs
-          path: logs
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          cp "$(find logs -name simulator.png)" simulator.png
-          gh release create "$TAG" AirTV.ipa simulator.png --repo "$GITHUB_REPOSITORY" \
+          gh release create "$TAG" AirTV.ipa --repo "$GITHUB_REPOSITORY" \
             --title "AirTV $TAG" --prerelease --notes "Unsigned test build, for installing with Sideloadly."

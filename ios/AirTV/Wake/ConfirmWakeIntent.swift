@@ -8,7 +8,7 @@ struct ConfirmWakeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        WakeTester.shared.confirm()
+        EventLog.shared.add("Wake: automation ran")
         return .result()
     }
 }

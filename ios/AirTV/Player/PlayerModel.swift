@@ -1,34 +1,45 @@
 import AVFoundation
 import SwiftUI
 
+/// The player behind one interface, so that the screens do not depend on mpv.
 @MainActor
-final class PlayerModel: ObservableObject {
+@Observable
+final class PlayerModel {
     static let shared = PlayerModel()
 
-    @Published private(set) var state = PlayerSnapshot()
-    /// The web link being played, or nil for the sample.
-    private(set) var link: String?
-    private var positionRead = Date.now
-    private var core: MPVCore?
-    private var pendingLoad: (() -> Void)?
+    private(set) var state = PlayerSnapshot()
+    /// The one view that shows the video. mpv keeps drawing into it for as long as the app runs.
+    @ObservationIgnored let surface = SurfaceView()
+    @ObservationIgnored private var positionRead = Date.now
+    @ObservationIgnored private var core: MPVCore!
+    @ObservationIgnored private var turn = 0
 
-    func attach(_ layer: MetalLayer) {
-        guard core == nil else { return }
+    private init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        core = MPVCore(layer: layer) { snapshot in
-            Task { @MainActor in
-                PlayerModel.shared.update(snapshot)
-            }
+        core = MPVCore(layer: surface.metalLayer) { snapshot in
+            Task { @MainActor in PlayerModel.shared.update(snapshot) }
         }
-        pendingLoad?()
-        pendingLoad = nil
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            // A phone call or another app has taken the sound.
+            guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
+            Task { @MainActor in PlayerModel.shared.pause() }
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            // Headphones were unplugged.
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            guard reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            Task { @MainActor in PlayerModel.shared.pause() }
+        }
     }
 
     private func update(_ snapshot: PlayerSnapshot) {
-        guard state != snapshot else { return }
+        guard snapshot.turn == turn, state != snapshot else { return }
         if state.position != snapshot.position { positionRead = .now }
         state = snapshot
     }
+
+    var isPlaying: Bool { state.startTime != nil && !state.paused && !state.ended }
 
     /// The position at this moment. The player is only read a few times a second, so the time since then is added.
     var livePosition: Double {
@@ -36,63 +47,65 @@ final class PlayerModel: ObservableObject {
         return state.position + min(Date.now.timeIntervalSince(positionRead), 0.5)
     }
 
-    func playSample() {
-        guard let url = Bundle.main.url(forResource: "sample", withExtension: "mkv") else { return }
-        play(url.path, at: 0, loop: true)
-    }
-
-    func play(_ address: String, at position: Double, loop: Bool = false) {
-        link = address.hasPrefix("http") ? address : nil
+    func load(_ request: PlayerRequest) {
         try? AVAudioSession.sharedInstance().setActive(true)
-        guard let core else {
-            pendingLoad = { [weak self] in self?.core?.load(address, at: position, loop: loop) }
-            return
-        }
-        core.load(address, at: position, loop: loop)
+        turn += 1
+        state = PlayerSnapshot()
+        core.load(request, turn: turn)
     }
 
-    func togglePause() { core?.setPaused(!state.paused) }
-    func pause() { core?.setPaused(true) }
-    func skip(_ seconds: Double) { core?.skip(seconds) }
-    func select(_ kind: PlayerTrack.Kind, number: Int?) { core?.select(kind, number: number) }
-
-    func enterBackground(keepSound: Bool) {
-        if !keepSound { core?.setPaused(true) }
-        core?.setPictureEnabled(false)
+    func stop() {
+        turn += 1
+        core.stop(turn: turn)
+        state = PlayerSnapshot()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    func enterForeground() { core?.setPictureEnabled(true) }
-
-    var isPlaying: Bool { state.startTime != nil && !state.paused }
+    func play() { core.setPaused(false) }
+    func pause() { core.setPaused(true) }
+    func seek(to position: Double) { core.seek(to: position) }
+    func select(_ kind: PlayerTrack.Kind, number: Int?) { core.select(kind, number: number) }
+    func addSubtitle(_ link: String, title: String) { core.addSubtitle(link, title: title) }
+    func setPictureEnabled(_ enabled: Bool) { core.setPictureEnabled(enabled) }
 }
 
-/// Shows the video.
-struct PlayerSurface: UIViewRepresentable {
-    func makeUIView(context: Context) -> SurfaceView { SurfaceView() }
-    func updateUIView(_ view: SurfaceView, context: Context) {}
+final class SurfaceView: UIView {
+    let metalLayer = MetalLayer()
 
-    final class SurfaceView: UIView {
-        private let metalLayer = MetalLayer()
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            backgroundColor = .black
-            metalLayer.framebufferOnly = true
-            metalLayer.backgroundColor = UIColor.black.cgColor
-            layer.addSublayer(metalLayer)
-        }
-
-        required init?(coder: NSCoder) { fatalError("Not used") }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            guard bounds.width > 1, bounds.height > 1, let window else { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            metalLayer.contentsScale = window.screen.nativeScale
-            metalLayer.frame = bounds
-            CATransaction.commit()
-            PlayerModel.shared.attach(metalLayer)
-        }
+    init() {
+        // mpv needs a real size before the view is on screen.
+        super.init(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
+        backgroundColor = .black
+        isUserInteractionEnabled = false
+        metalLayer.framebufferOnly = true
+        metalLayer.backgroundColor = UIColor.black.cgColor
+        metalLayer.frame = bounds
+        layer.addSublayer(metalLayer)
     }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 1, bounds.height > 1, let window else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        metalLayer.contentsScale = window.screen.nativeScale
+        metalLayer.frame = bounds
+        CATransaction.commit()
+    }
+}
+
+/// Places the video on a screen.
+struct PlayerSurface: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let holder = UIView()
+        let surface = PlayerModel.shared.surface
+        surface.frame = holder.bounds
+        surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        holder.addSubview(surface)
+        return holder
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }

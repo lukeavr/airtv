@@ -21,7 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.2"
+        MARKETING_VERSION: "0.3"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -48,14 +48,33 @@ targets:
         LSApplicationQueriesSchemes: [shortcuts]
         NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.
         NSBonjourServices: [_airtv._tcp]
+        # Lets the tests use a stand-in for TorBox on the same Mac.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         CFBundleURLTypes:
           - CFBundleURLName: app.airtv.ios
             CFBundleURLSchemes: [airtv]
+  AirTVUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: AirTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios.uitests
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   AirTV:
     build:
       targets:
         AirTV: all
+        AirTVUITests: [test]
+    test:
+      targets: [AirTVUITests]
     run:
       config: Debug
       # MoltenVK can stop on HDR video with Metal validation switched on.

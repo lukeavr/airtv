@@ -4,11 +4,11 @@ Start a TorBox video on an iPad or iPhone, then carry on from the same spot on a
 
 | Folder | Contents |
 | --- | --- |
-| `ios` | iPad and iPhone app. The Xcode project is made from `ios/project.yml` with XcodeGen. |
+| `ios` | iPad and iPhone app. The Xcode project is made from `ios/project.yml` with XcodeGen. Its rules, in `ios/AirTV/Core`, are tested with `swift test`. |
 | `tv` | LG TV app and its background service, with tests and the Windows installer |
 | `shared` | Messages between the two apps |
 | `scripts` | Checks used by the builds |
 
-The current build is a small test app. It checks playback with MPVKit, waking the TV with a shortcut, and pairing and handoff with the TV app.
+The iPad and iPhone app has its library and player. Handing off to the TV worked in an earlier test build and is being added to these screens next.
 
 Each push builds `AirTV.ipa`, unsigned, for installing with Sideloadly, and `AirTV-TV`, the TV app with an installer for Windows. Never commit API keys, video links or home network addresses; `scripts/check-secrets.sh` fails the build if it finds one.

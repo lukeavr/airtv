@@ -4,7 +4,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["tv/**", "shared/**", "scripts/**", "ios/AirTV/Resources/**", ".github/workflows/tv.yml"]
+    paths: ["tv/**", "shared/**", "scripts/**", "ios/Fixtures/**", ".github/workflows/tv.yml"]
   workflow_dispatch:
 
 permissions:

@@ -14,6 +14,9 @@ enum Keychain {
         return SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess ? result as? Data : nil
     }
 
+    static func text(_ name: String) -> String? { data(name).flatMap { String(data: $0, encoding: .utf8) } }
+    static func set(_ text: String?, for name: String) { set(text.map { Data($0.utf8) }, for: name) }
+
     static func set(_ data: Data?, for name: String) {
         SecItemDelete(query(name) as CFDictionary)
         guard let data else { return }
@@ -21,24 +24,5 @@ enum Keychain {
         item[kSecValueData] = data
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
-    }
-}
-
-/// What this device remembers about the TV.
-struct PairedTV: Codable {
-    var id: String
-    var name: String
-    var secret: String
-    /// SHA-256 of the TV's certificate. Any other certificate is refused.
-    var fingerprint: String
-
-    private static let name = "tv"
-
-    static func load() -> PairedTV? {
-        Keychain.data(name).flatMap { try? JSONDecoder().decode(PairedTV.self, from: $0) }
-    }
-
-    static func save(_ tv: PairedTV?) {
-        Keychain.set(tv.flatMap { try? JSONEncoder().encode($0) }, for: name)
     }
 }

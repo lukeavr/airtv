@@ -11,6 +11,8 @@ const READY_LIMIT = 6000;
 /** The TV counts as being in the right place within this many seconds. */
 const NEAR = 5;
 const STUCK_LIMIT = 15000;
+/** The TV takes this long to move after being told to play. Measured at 0.4 to 0.7 seconds, including noticing it. */
+const START_DELAY = 400;
 
 type Way = 'labelled' | 'plain';
 
@@ -201,7 +203,7 @@ export class Player {
   private startVideo(): void {
     const { video, turn } = this;
     if (!video || !this.wantsPlay) return;
-    const wait = this.started ? 0 : (this.job?.playAt ?? 0) - Date.now();
+    const wait = this.started ? 0 : (this.job?.playAt ?? 0) - START_DELAY - Date.now();
     if (this.playCalled && !this.started) return;
     this.playCalled = true;
     if (!this.started) this.loadTime = (Date.now() - this.openedAt) / 1000;

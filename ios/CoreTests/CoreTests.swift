@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import AirTVCore
+
+@Suite struct TitleTests {
+    @Test(arguments: [
+        ("Garden.Route.2019.1080p.BluRay.x265.mkv", "Garden Route (2019)"),
+        ("Family_Holidays_S02E05_The_Beach_720p.mkv", "Family Holidays, S2 E5, The Beach"),
+        ("Drakensberg holiday, part 2.mp4", "Drakensberg holiday, part 2"),
+        ("Garden Route (2019) [1080p].mkv", "Garden Route (2019)"),
+        ("[Group] Sea Life - 05 [1080p].mkv", "Sea Life - 05"),
+        ("Sea.Life.2x05.WEB-DL.DDP5.1.H.264-GRP.mkv", "Sea Life, S2 E5"),
+        ("Sea.Life.S01E01-E02.Pilot.mkv", "Sea Life, S1 E1-2, Pilot"),
+        ("Sea Life 2021 S01E03.mkv", "Sea Life 2021, S1 E3"),
+        ("The Spider's Web.mkv", "The Spider's Web"),
+        ("1917.2019.2160p.UHD.mkv", "1917 (2019)"),
+        ("2012.mkv", "2012"),
+        ("Version 2.5 of the talk.mp4", "Version 2.5 of the talk"),
+        ("1080p.mkv", "1080p.mkv"),
+        ("Clip.1920x1080.mp4", "Clip 1920x1080"),
+    ])
+    func files(name: String, title: String) { #expect(Title.tidy(file: name) == title) }
+
+    @Test func folders() {
+        #expect(Title.tidy(folder: "Sea.Life.S02.1080p.WEB-DL") == "Sea Life S02")
+        #expect(Title.tidy(folder: "Christmas tapes") == "Christmas tapes")
+    }
+}
+
+private func file(_ id: Int, _ path: String, _ size: Int64 = 1_000_000_000) -> Download.File { .init(id: id, path: path, size: size) }
+
+private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Download.File]) -> Download {
+    Download(kind: .torrent, id: id, name: name, added: Date(timeIntervalSince1970: days * 86400), ready: true, files: files)
+}
+
+@Suite struct LibraryTests {
+    let downloads = [
+        download(1, "Drakensberg holiday", days: 3, [
+            file(1, "Drakensberg holiday/Part 10.mkv"),
+            file(2, "Drakensberg holiday/Part 2.mkv"),
+            file(3, "Drakensberg holiday/Part 2.en.srt", 9000),
+            file(4, "Drakensberg holiday/Extras/Café.mp4"),
+            file(5, "Drakensberg holiday/sample.mkv", 20_000_000),
+            file(6, "Drakensberg holiday/notes.txt", 100),
+        ]),
+        download(2, "Concert", days: 9, [file(1, "Concert/concert.mkv", 5_000_000_000), file(2, "Concert/English.srt", 9000)]),
+        download(3, "Only text", [file(1, "Only text/a.txt")]),
+    ]
+
+    @Test func foldersAndSingles() throws {
+        let library = Library(downloads)
+        let items = SortOrder.name.sorted(library.items)
+        #expect(items.map(\.name) == ["Drakensberg holiday", "concert"])
+        let folder = try #require(library.folder("torrent:1"))
+        #expect(folder.videoCount == 3)
+        #expect(SortOrder.name.sorted(folder.items).map(\.name) == ["Extras", "Part 2", "Part 10"])
+        #expect(library.folder("torrent:1/Extras")?.items.map(\.name) == ["Café"])
+        #expect(SortOrder.size.sorted(library.items).map(\.name) == ["concert", "Drakensberg holiday"])
+        #expect(SortOrder.added.sorted(library.items).map(\.name) == ["concert", "Drakensberg holiday"])
+        #expect(library.recentlyAdded.first?.title == "concert")
+    }
+
+    @Test func hiddenFiles() {
+        var all = downloads
+        all[0].files.append(.init(id: 9, path: "Drakensberg holiday/bad.mkv", size: 1, infected: true))
+        let library = Library(all, showHidden: true)
+        let names = library.folder("torrent:1")!.items.map(\.name)
+        #expect(names.contains("notes.txt") && names.contains("sample") && !names.contains("bad"))
+        #expect(library.items.count == 3)
+    }
+
+    @Test func subtitlesAndNext() throws {
+        let library = Library(downloads)
+        let part2 = try #require(library.videos[FileID("torrent:1:2")!])
+        #expect(library.subtitles(for: part2).map(\.name) == ["Part 2.en.srt"])
+        #expect(library.following(part2).map(\.title) == ["Part 10"])
+        let concert = try #require(library.videos[FileID("torrent:2:1")!])
+        #expect(library.subtitles(for: concert).map(\.name) == ["English.srt"])
+        #expect(library.following(concert).isEmpty)
+    }
+
+    @Test func search() {
+        let library = Library(downloads)
+        #expect(library.search("cafe").map(\.name) == ["Café"])
+        #expect(library.search("DRAKENS 10").map(\.name) == ["Part 10"])
+        #expect(library.search("  ").isEmpty)
+    }
+}
+
+@Suite struct ReplyTests {
+    @Test func oddItems() throws {
+        let body = Data(#"""
+        {"success":true,"data":[
+          {"id":7,"name":"Trip","created_at":"2025-03-01T10:20:30.123456+00:00","download_present":true,
+           "files":[{"id":0,"name":"Trip/a.mkv","size":123},{"name":"no id"},{"id":2,"short_name":"b.mkv"}]},
+          {"name":"no id"}, null,
+          {"id":8}
+        ]}
+        """#.utf8)
+        let page = TorBoxReply.downloads(try TorBoxReply.data(body), kind: .usenet)
+        #expect(page.count == 4 && page.downloads.count == 2)
+        #expect(page.downloads[0].files.map(\.path) == ["Trip/a.mkv", "b.mkv"])
+        #expect(page.downloads[0].added == Date(timeIntervalSince1970: 1_740_824_430))
+        #expect(!page.downloads[1].ready)
+        let saved = try JSONDecoder().decode([Download].self, from: JSONEncoder().encode(page.downloads))
+        #expect(saved == page.downloads)
+    }
+
+    @Test func failures() {
+        #expect(throws: TorBoxReply.Failure(code: "BAD_TOKEN", detail: "No.")) {
+            try TorBoxReply.data(Data(#"{"success":false,"error":"BAD_TOKEN","detail":"No.","data":null}"#.utf8))
+        }
+        #expect(throws: TorBoxReply.Failure.self) { try TorBoxReply.data(Data("<html>".utf8)) }
+    }
+}
+
+@Suite struct PositionTests {
+    private func record(_ file: String, _ position: Double, changed: Double, watched: Bool = false) -> PositionRecord {
+        .init(file: file, title: file, folder: "", position: position, duration: 1000, watched: watched, changed: changed, device: "iPad")
+    }
+
+    @Test func newestWins() {
+        var positions = Positions()
+        let first = positions.put(record("torrent:1:1", 100, changed: 5))
+        #expect(first)
+        let older = positions.put(record("torrent:1:1", 50, changed: 4))
+        #expect(!older)
+        #expect(positions.start(of: FileID("torrent:1:1")!) == 100)
+        positions.put(record("torrent:1:1", 950, changed: 6, watched: true))
+        #expect(positions.start(of: FileID("torrent:1:1")!) == 0)
+    }
+
+    @Test func continueWatching() {
+        var positions = Positions()
+        positions.put(record("a", 59, changed: 1))
+        positions.put(record("b", 60, changed: 2))
+        positions.put(record("c", 500, changed: 3))
+        positions.put(record("d", 950, changed: 4, watched: true))
+        #expect(positions.continueWatching.map(\.file) == ["c", "b"])
+        #expect(positions.changed(since: 2).map(\.file) == ["d", "c"])
+        let day = 86_400_000.0
+        positions.prune(existing: ["a"], now: 91 * day)
+        #expect(Set(positions.records.keys) == ["a"])
+    }
+}
+
+@Suite struct TrackTests {
+    @Test func matching() {
+        let tracks = [TrackMemory(language: "afr", name: ""), .init(language: "eng", name: "Commentary"), .init(language: "eng", name: "Stereo")]
+        #expect(TrackChoice.match(.init(language: "en", name: "Stereo"), in: tracks) == 2)
+        #expect(TrackChoice.match(.init(language: "en-GB", name: "Other"), in: tracks) == 1)
+        #expect(TrackChoice.match(.init(language: "fr", name: ""), in: tracks) == nil)
+        #expect(TrackChoice.name(of: "eng") == "English")
+        #expect(TrackChoice.name(of: "und") == nil)
+    }
+}

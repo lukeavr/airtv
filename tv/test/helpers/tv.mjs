@@ -9,7 +9,7 @@ import { chromium } from 'playwright-core';
 import WebSocket from 'ws';
 
 const root = join(fileURLToPath(import.meta.url), '../../..');
-const sample = join(root, '../ios/AirTV/Resources/sample.mkv');
+const sample = join(root, '../ios/Fixtures/sample.mkv');
 const STUB_PORT = 9100;
 const BOX_PORT = 9200;
 
