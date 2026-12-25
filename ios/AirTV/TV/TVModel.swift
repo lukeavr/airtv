@@ -165,6 +165,12 @@ final class TVModel {
         remember { $0.synced = now }
     }
 
+    /// Records from Trakt can be older than what was sent last, so everything is sent once more. The TV keeps the newest of each.
+    func sendAllPositions() {
+        remember { $0.synced = nil }
+        sendPositions()
+    }
+
     /// Sends the library when the TV has another one. The TV keeps it, and then works by itself.
     func libraryChanged() {
         sendingLibrary?.cancel()
@@ -631,7 +637,9 @@ final class TVModel {
         switch type {
         case "state":
             guard let new = TVConnection.body(Message.State.self, data) else { return }
+            let wasPlaying = isPlaying
             read(new)
+            if wasPlaying, !isPlaying { TraktStore.shared.sync(after: 5) }
             if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
         case "started":
             // The video that is being replaced can still report too.
@@ -641,7 +649,7 @@ final class TVModel {
             if body == nil || body?.file == startingFile { finish(.failure(.refused(body?.reason ?? "unknown"))) }
         case "positions":
             guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
-            app.merge(records)
+            if app.merge(records), !isPlaying { TraktStore.shared.sync(after: 10) }
         case "error":
             needsCode = false
         default: break

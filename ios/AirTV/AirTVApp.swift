@@ -21,6 +21,7 @@ struct AirTVApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await model.refreshIfOld() }
+                TraktStore.shared.returned()
                 TVModel.shared.returned()
                 TVControls.shared.returned()
             }

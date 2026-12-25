@@ -1,0 +1,325 @@
+import Foundation
+import Testing
+@testable import AirTVCore
+
+/// Stands in for Trakt: it keeps plays and places as Trakt's documentation describes.
+private actor StandIn {
+    struct Play {
+        var id: Int
+        var item: String
+        var time: Double
+    }
+
+    private(set) var plays: [Play] = []
+    private(set) var paused: [String: (id: Int, progress: Double, time: Double)] = [:]
+    private(set) var asked: [String] = []
+    private var next = 1
+    private var changes = 0
+    var clock = 0.0
+    var refusal: TraktReply?
+
+    func set(clock: Double) { self.clock = clock }
+    func refuse(_ reply: TraktReply?) { refusal = reply }
+    func add(_ item: String, _ time: Double) {
+        plays.append(.init(id: next, item: item, time: time))
+        (next, changes) = (next + 1, changes + 1)
+    }
+    func removePlays() { (plays, changes) = ([], changes + 1) }
+    func pause(_ item: String, _ progress: Double, _ time: Double) {
+        paused[item] = (next, progress, time)
+        (next, changes) = (next + 1, changes + 1)
+    }
+    func forgetAsked() { asked = [] }
+
+    private func reply(_ value: Any, _ status: Int = 200) -> TraktReply {
+        TraktReply(status: status, data: try! JSONSerialization.data(withJSONObject: value))
+    }
+
+    private func describe(_ item: String) -> [String: Any] {
+        let parts = item.split(separator: "/")
+        let number = Int(parts[0].split(separator: ":")[1])!
+        if parts.count == 1 { return ["type": "movie", "movie": ["title": "A", "runtime": 100, "ids": ["trakt": 1, "tmdb": number]]] }
+        return ["type": "episode", "show": ["ids": ["tmdb": number]], "episode": ["season": Int(parts[1])!, "number": Int(parts[2])!, "runtime": 50, "ids": [:] as [String: Int]]]
+    }
+
+    func answer(_ request: TraktRequest, _ token: String?) -> TraktReply {
+        asked.append("\(request.method) \(request.path)")
+        if let refusal {
+            self.refusal = nil
+            return refusal
+        }
+        let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        guard token == "good" || request.isSignIn else { return TraktReply(status: 401) }
+        switch request.path {
+        case "sync/last_activities":
+            let time = ["watched_at": "\(changes)", "paused_at": "\(changes)"]
+            return reply(["movies": time, "episodes": time])
+        case "sync/history/movies", "sync/history/episodes":
+            let isMovies = request.path.hasSuffix("movies")
+            let page = Int(request.query["page"]!)!
+            let all = plays.filter { $0.item.hasPrefix("movie") == isMovies }.sorted { $0.time > $1.time }
+            // Pages are shorter than asked for, which Trakt allows itself.
+            let some = all.dropFirst((page - 1) * 2).prefix(2)
+            return reply(some.map { describe($0.item).merging(["id": $0.id, "watched_at": TraktClient.text($0.time)]) { a, _ in a } })
+        case "sync/playback":
+            return reply(paused.map { describe($0.key).merging(["id": $0.value.id, "progress": $0.value.progress, "paused_at": TraktClient.text($0.value.time)]) { a, _ in a } })
+        case "sync/history":
+            for movie in body["movies"] as? [[String: Any]] ?? [] {
+                add("movie:\((movie["ids"] as! [String: Int])["tmdb"]!)", TraktClient.time(movie["watched_at"] as? String)!)
+            }
+            for show in body["shows"] as? [[String: Any]] ?? [] {
+                for season in show["seasons"] as! [[String: Any]] {
+                    for episode in season["episodes"] as! [[String: Any]] {
+                        add("show:\((show["ids"] as! [String: Int])["tmdb"]!)/\(season["number"]!)/\(episode["number"]!)", TraktClient.time(episode["watched_at"] as? String)!)
+                    }
+                }
+            }
+            return reply([:] as [String: Int], 201)
+        case "scrobble/stop", "scrobble/pause":
+            let ids = { (name: String) in ((body[name] as? [String: Any])?["ids"] as? [String: Int])?["tmdb"] }
+            let place = body["episode"] as? [String: Int]
+            let item = ids("movie").map { "movie:\($0)" } ?? "show:\(ids("show")!)/\(place!["season"]!)/\(place!["number"]!)"
+            let progress = body["progress"] as! Double
+            if request.path == "scrobble/stop", progress >= 80 { add(item, clock) } else { pause(item, progress, clock) }
+            return reply([:] as [String: Int], 201)
+        case let path where path.hasPrefix("sync/playback/"):
+            paused = paused.filter { "\($0.value.id)" != path.split(separator: "/").last! }
+            changes += 1
+            return TraktReply(status: 204)
+        default: return TraktReply(status: 404)
+        }
+    }
+}
+
+/// An iPad or iPhone with the same library.
+private struct Device {
+    var positions = Positions()
+    var state = TraktState()
+    let client: TraktClient
+    let merge: TraktMerge
+
+    init(_ trakt: StandIn, _ catalogue: Catalogue) {
+        client = TraktClient(clientID: "id", send: { await trakt.answer($0, $1) }, wait: { _ in })
+        merge = TraktMerge(catalogue)
+    }
+
+    mutating func put(_ file: String, _ position: Double, _ watched: Bool, _ time: Double, duration: Double = 6000) {
+        positions.put(.init(file: file, title: "", folder: "", position: position, duration: duration, watched: watched, changed: time, device: ""))
+    }
+
+    mutating func sync(everything: Bool = false) async throws {
+        try await client.update(&state, "good", everything: everything || state.allRead == nil)
+        for record in merge.fromTrakt(state, positions) { positions.put(record) }
+        try await client.tell(merge.toTrakt(state, positions), &state, "good")
+    }
+
+    func watched(_ file: String) -> Bool? { positions.records[file]?.watched }
+}
+
+@Suite struct TraktTests {
+    private static let hour = 3_600_000.0
+    private static let start = 1_700_000_000_000.0
+    private static func at(_ hours: Double) -> Double { start + hours * hour }
+
+    private static let catalogue: Catalogue = {
+        func file(_ id: Int, _ name: String, _ size: Int64 = 1_000_000_000) -> Download.File { .init(id: id, path: name, size: size) }
+        func summary(_ id: TitleID, _ name: String) -> TitleSummary {
+            .init(id: id, name: name, originalName: name, overview: "", genres: [], popularity: 1)
+        }
+        let library = Library([
+            Download(kind: .torrent, id: 1, name: "Sea.Life.S01", added: .now, ready: true, files: [
+                file(1, "Sea.Life.S01/Sea.Life.S01E01.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E02.mkv"), file(3, "Sea.Life.S01/Sea.Life.S01E03E04.mkv"),
+            ]),
+            Download(kind: .torrent, id: 2, name: "Garden.Route.2019.mkv", added: .now, ready: true, files: [file(1, "Garden.Route.2019.mkv")]),
+            Download(kind: .torrent, id: 3, name: "Garden.Route.2019.2160p.mkv", added: .now, ready: true, files: [file(1, "Garden.Route.2019.2160p.mkv", 9_000_000_000)]),
+            Download(kind: .torrent, id: 4, name: "Party.mkv", added: .now, ready: true, files: [file(1, "Party.mkv")]),
+        ])
+        var matches = Matches()
+        for (key, id, name) in [("show:sea life:", TitleID(.show, 7), "Sea Life"), ("movie:garden route:2019", TitleID(.movie, 5), "Garden Route")] {
+            matches.titles[id] = summary(id, name)
+            matches.entries[key] = .init(title: id, time: .now)
+        }
+        return Catalogue(library, matches)
+    }()
+
+    private let trakt = StandIn()
+    private func device() -> Device { Device(trakt, Self.catalogue) }
+    private func plays() async -> [String] { await trakt.plays.map(\.item).sorted() }
+
+    @Test func bothWays() async throws {
+        await trakt.add("show:7/1/1", Self.at(1))
+        await trakt.add("movie:99", Self.at(1))
+        var ipad = device()
+        ipad.put("torrent:1:2", 6000, true, Self.at(2))
+        ipad.put("torrent:4:1", 6000, true, Self.at(2))
+        try await ipad.sync()
+        #expect(ipad.watched("torrent:1:1") == true && ipad.positions.records["torrent:1:1"]?.changed == Self.at(1))
+        // The party is not in The Movie Database, so Trakt never hears of it.
+        #expect(await plays() == ["movie:99", "show:7/1/1", "show:7/1/2"])
+        #expect(await trakt.plays.last?.time == Self.at(2))
+        // Doing it again changes nothing, and asks only once when nothing is new.
+        try await ipad.sync()
+        await trakt.forgetAsked()
+        let before = ipad.positions
+        try await ipad.sync()
+        #expect(await trakt.asked == ["GET sync/last_activities"])
+        #expect(await plays().count == 3 && ipad.positions == before)
+    }
+
+    @Test func watchingAgain() async throws {
+        var ipad = device()
+        ipad.put("torrent:2:1", 5500, true, Self.at(0))
+        // The end is saved more than once.
+        try await ipad.sync()
+        ipad.put("torrent:2:1", 6000, true, Self.at(0.1))
+        try await ipad.sync()
+        #expect(await plays() == ["movie:5"])
+        // Started again: it stays in Continue Watching, although Trakt has it as watched.
+        ipad.put("torrent:2:1", 1200, false, Self.at(48))
+        await trakt.set(clock: Self.at(48.01))
+        for _ in 0..<2 { try await ipad.sync() }
+        #expect(ipad.positions.continueWatching.map(\.file) == ["torrent:2:1"])
+        #expect(await trakt.paused["movie:5"]?.progress == 20)
+        // Another device sees both.
+        var phone = device()
+        try await phone.sync()
+        #expect(phone.positions.continueWatching.map(\.position) == [1200])
+        // Finished again: a second play, and the place is gone.
+        phone.put("torrent:3:1", 6000, true, Self.at(50))
+        try await phone.sync()
+        try await ipad.sync()
+        #expect(await plays() == ["movie:5", "movie:5"])
+        #expect(await trakt.paused.isEmpty)
+        #expect(ipad.positions.continueWatching.isEmpty && ipad.watched("torrent:2:1") == true)
+    }
+
+    @Test func twoDevicesWithTheSameRecord() async throws {
+        // The TV gave both devices what was watched on it.
+        var (ipad, phone) = (device(), device())
+        ipad.put("torrent:1:1", 3000, true, Self.at(1), duration: 3000)
+        phone.put("torrent:1:1", 3000, true, Self.at(1), duration: 3000)
+        try await ipad.sync()
+        try await phone.sync()
+        #expect(await plays() == ["show:7/1/1"])
+    }
+
+    @Test func marks() async throws {
+        await trakt.add("show:7/1/1", Self.at(1))
+        var ipad = device()
+        // A mark on something that Trakt already has adds nothing.
+        ipad.put("torrent:1:1", 0, true, Self.at(5), duration: 0)
+        ipad.put("torrent:1:2", 0, true, Self.at(5), duration: 0)
+        try await ipad.sync()
+        #expect(await plays() == ["show:7/1/1", "show:7/1/2"])
+        // Not watched is only known here. Trakt keeps its history.
+        ipad.put("torrent:1:1", 0, false, Self.at(6), duration: 0)
+        try await ipad.sync(everything: true)
+        #expect(ipad.watched("torrent:1:1") == false)
+        #expect(await plays().count == 2)
+        // What is removed on Trakt's site is not added again.
+        await trakt.removePlays()
+        try await ipad.sync(everything: true)
+        #expect(await plays().isEmpty && ipad.watched("torrent:1:2") == true)
+    }
+
+    @Test func placesFromElsewhere() async throws {
+        await trakt.pause("show:7/1/1", 40, Self.at(3))
+        await trakt.pause("movie:5", 50, Self.at(3))
+        var ipad = device()
+        ipad.put("torrent:1:1", 1000, false, Self.at(2), duration: 2000)
+        ipad.put("torrent:2:1", 100, false, Self.at(4))
+        await trakt.set(clock: Self.at(4.01))
+        try await ipad.sync()
+        // The place is a share of this file's own length.
+        #expect(ipad.positions.records["torrent:1:1"]?.position == 800)
+        // Here the iPad was later.
+        #expect(ipad.positions.records["torrent:2:1"]?.position == 100)
+        #expect(await trakt.paused["movie:5"].map { Int($0.progress) } == 1)
+        // Removed from Continue Watching.
+        ipad.put("torrent:1:1", 0, false, Self.at(5), duration: 2000)
+        try await ipad.sync()
+        #expect(await trakt.paused["show:7/1/1"] == nil)
+        // A length that is not known here comes from Trakt.
+        var phone = device()
+        await trakt.pause("show:7/1/2", 40, Self.at(3))
+        try await phone.sync()
+        #expect(phone.positions.records["torrent:1:2"]?.position == 1200)
+    }
+
+    @Test func almostAtTheEndIsNotAPlay() async throws {
+        var ipad = device()
+        ipad.put("torrent:2:1", 5100, false, Self.at(1))
+        await trakt.set(clock: Self.at(1))
+        try await ipad.sync()
+        #expect(await plays().isEmpty)
+        #expect(await trakt.paused["movie:5"]?.progress == 85)
+    }
+
+    @Test func twoEpisodesInOneFile() async throws {
+        await trakt.add("show:7/1/3", Self.at(1))
+        var ipad = device()
+        try await ipad.sync()
+        #expect(ipad.watched("torrent:1:3") == nil)
+        ipad.put("torrent:1:3", 6000, true, Self.at(9))
+        try await ipad.sync()
+        #expect(await plays() == ["show:7/1/3", "show:7/1/3", "show:7/1/4"])
+    }
+
+    @Test func whatIsPlayingWaits() {
+        var ipad = device()
+        ipad.put("torrent:2:1", 1200, false, Self.at(1))
+        #expect(ipad.merge.toTrakt(ipad.state, ipad.positions, playing: ["torrent:2:1"]).told.isEmpty)
+        #expect(ipad.merge.toTrakt(ipad.state, ipad.positions).progress.count == 1)
+    }
+
+    @Test func refusals() async throws {
+        var ipad = device()
+        await trakt.refuse(.init(status: 429, retryAfter: 3))
+        try await ipad.sync()
+        await trakt.refuse(.init(status: 401))
+        await #expect(throws: TraktFailure.signedOut) { try await ipad.sync() }
+        await trakt.refuse(.init(status: 429, retryAfter: 600))
+        await #expect(throws: TraktFailure.busy) { try await ipad.sync() }
+        await trakt.refuse(.init(status: 403))
+        await #expect(throws: TraktFailure.clientID) { _ = try await ipad.client.code() }
+        // A play that could not be sent is sent the next time.
+        ipad.put("torrent:2:1", 6000, true, Self.at(1))
+        let news = ipad.merge.toTrakt(ipad.state, ipad.positions)
+        await trakt.refuse(.init(status: 502))
+        await #expect(throws: TraktFailure.busy) { try await ipad.client.tell(news, &ipad.state, "good") }
+        try await ipad.sync()
+        #expect(await plays() == ["movie:5"])
+    }
+
+    @Test func signingIn() async throws {
+        let answers = Answers([
+            (200, #"{"device_code":"d","user_code":"AB12CD34","verification_url":"https://auth.trakt.tv/activate","expires_in":600,"interval":5}"#),
+            (400, ""), (429, ""),
+            (200, #"{"access_token":"a","token_type":"bearer","expires_in":604800,"refresh_token":"r","scope":"public","created_at":1}"#),
+            (400, #"{"error":"invalid_grant"}"#), (410, ""),
+        ])
+        let client = TraktClient(clientID: "id", send: { _, _ in await answers.next() }, wait: { _ in })
+        let code = try await client.code()
+        #expect(code.user == "AB12CD34" && code.address.host() == "auth.trakt.tv")
+        let tokens = try #require(try await client.tokens(for: code))
+        #expect(tokens.access == "a" && tokens.expires > .now + 600_000)
+        await #expect(throws: TraktFailure.signedOut) { try await client.renewed(tokens) }
+        #expect(try await client.tokens(for: code) == nil)
+    }
+
+    private actor Answers {
+        private var all: [(Int, String)]
+        init(_ all: [(Int, String)]) { self.all = all }
+        func next() -> TraktReply {
+            let (status, text) = all.removeFirst()
+            return .init(status: status, data: Data(text.utf8))
+        }
+    }
+
+    @Test func times() {
+        #expect(TraktClient.time("2023-11-14T22:13:20.000Z") == 1_700_000_000_000)
+        #expect(TraktClient.time("2023-11-14T22:13:20Z") == 1_700_000_000_000)
+        #expect(TraktClient.text(1_700_000_000_500) == "2023-11-14T22:13:20.500Z")
+        #expect(TraktClient.time("soon") == nil)
+    }
+}

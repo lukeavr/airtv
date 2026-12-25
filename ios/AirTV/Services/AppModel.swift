@@ -96,6 +96,7 @@ final class AppModel {
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
         TitleStore.shared.clear()
+        TraktStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
     }
@@ -108,6 +109,7 @@ final class AppModel {
     func pullToRefresh() async {
         let fresh = refreshedFresh.map { Date.now.timeIntervalSince($0) > Self.freshAfter } ?? true
         if fresh { refreshedFresh = .now }
+        TraktStore.shared.sync(after: 0)
         await refresh(ifOlderThan: 0, fresh: fresh)
     }
 
@@ -224,6 +226,7 @@ final class AppModel {
         }
         SavedFile<Positions>("positions").save(positions)
         TVModel.shared.sendPositions()
+        TraktStore.shared.sync(after: 3)
     }
 
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
@@ -233,10 +236,12 @@ final class AppModel {
         mark(all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }, watched: false)
     }
 
-    /// Takes in what the TV or another device has watched.
-    func merge(_ records: [PositionRecord]) {
+    /// Takes in what the TV, another device or Trakt knows. Returns whether any of it was new.
+    @discardableResult
+    func merge(_ records: [PositionRecord]) -> Bool {
         let changed = records.filter { positions.put($0) }
         if !changed.isEmpty { SavedFile<Positions>("positions").save(positions) }
+        return !changed.isEmpty
     }
 
     /// Remembers a track chosen by hand for the other videos in the folder.

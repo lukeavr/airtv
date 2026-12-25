@@ -81,7 +81,10 @@ final class TitleStore {
             guard !Task.isCancelled else { return }
             catalogue = made
             isReady = true
-            if waiting == 0 { TVModel.shared.libraryChanged() }
+            if waiting == 0 {
+                TVModel.shared.libraryChanged()
+                TraktStore.shared.sync(after: 5)
+            }
         }
         arranging = task
         await task.value

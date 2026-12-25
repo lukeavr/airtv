@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var changesKey = false
     @State private var addsMovieKey = false
+    @State private var signsIn = false
     @State private var asksRemove = false
     @State private var asksClear = false
     /// The language being downloaded.
@@ -46,6 +47,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links.")
                 }
+                TraktSettings(signsIn: $signsIn)
                 Section("Playing") {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
                     Picker("Subtitle language", selection: $settings.subtitleLanguage) {
@@ -67,7 +69,7 @@ struct SettingsView: View {
                     ShareLink("Share a problem report", item: EventLog.shared.report)
                     Button("Clear saved data", role: .destructive) { asksClear = true }
                 } footer: {
-                    Text("A problem report has no titles, file names, links, keys or network addresses.")
+                    Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
                 }
                 Section("About") {
                     LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
@@ -94,6 +96,11 @@ struct SettingsView: View {
                     .navigationTitle("The Movie Database key")
                     .background(Color(.systemGroupedBackground))
             }
+            .navigationDestination(isPresented: $signsIn) {
+                ScrollView { TraktForm { signsIn = false }.padding(24) }
+                    .navigationTitle("Trakt")
+                    .background(Color(.systemGroupedBackground))
+            }
             .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
                 Button("Remove key", role: .destructive) {
                     dismiss()
@@ -108,7 +115,7 @@ struct SettingsView: View {
                     app.clearSavedData()
                 }
             } message: {
-                Text("This removes your key, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
+                Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
             }
         }
     }

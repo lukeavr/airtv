@@ -64,6 +64,7 @@ final class PlayerSession: Identifiable {
 
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
+        TraktStore.shared.playing = video.id
         open(at: resumeAt, paused: startsPaused)
         nowPlaying.start(.init(
             play: { [weak self] in if self?.player.state.paused == true { self?.togglePause() } },
@@ -93,6 +94,8 @@ final class PlayerSession: Identifiable {
         player.pictureInPicture.stop()
         player.stop(isLast: true)
         UIApplication.shared.isIdleTimerDisabled = false
+        if TraktStore.shared.playing == video.id { TraktStore.shared.playing = nil }
+        TraktStore.shared.sync(after: 1)
     }
 
     func tryAgain() { open(at: position) }
@@ -103,6 +106,8 @@ final class PlayerSession: Identifiable {
         save()
         logResult()
         video = next
+        TraktStore.shared.playing = next.id
+        TraktStore.shared.sync(after: 1)
         subtitleFile = nil
         viewing = Self.viewing(next)
         open(at: app.positions.start(of: next.id))
