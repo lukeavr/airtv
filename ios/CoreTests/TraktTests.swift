@@ -13,6 +13,7 @@ private actor StandIn {
     private(set) var plays: [Play] = []
     private(set) var paused: [String: (id: Int, progress: Double, time: Double)] = [:]
     private(set) var asked: [String] = []
+    private(set) var showing: String?
     private var next = 1
     private var changes = 0
     var clock = 0.0
@@ -75,11 +76,17 @@ private actor StandIn {
                 }
             }
             return reply([:] as [String: Int], 201)
-        case "scrobble/stop", "scrobble/pause":
+        case "scrobble/start", "scrobble/stop", "scrobble/pause":
             let ids = { (name: String) in ((body[name] as? [String: Any])?["ids"] as? [String: Int])?["tmdb"] }
             let place = body["episode"] as? [String: Int]
             let item = ids("movie").map { "movie:\($0)" } ?? "show:\(ids("show")!)/\(place!["season"]!)/\(place!["number"]!)"
             let progress = body["progress"] as! Double
+            if request.path == "scrobble/start" {
+                (paused[item], showing) = (nil, item)
+                changes += 1
+                return reply([:] as [String: Int], 201)
+            }
+            showing = nil
             if request.path == "scrobble/stop", progress >= 80 { add(item, clock) } else { pause(item, progress, clock) }
             return reply([:] as [String: Int], 201)
         case let path where path.hasPrefix("sync/playback/"):
@@ -111,6 +118,11 @@ private struct Device {
         try await client.update(&state, "good", everything: everything || state.allRead == nil)
         for record in merge.fromTrakt(state, positions) { positions.put(record) }
         try await client.tell(merge.toTrakt(state, positions), &state, "good")
+    }
+
+    mutating func show(_ step: TraktLive.Step, at time: Double) async throws {
+        try await client.show(step, "good")
+        state.told(step, at: Date(timeIntervalSince1970: time / 1000))
     }
 
     func watched(_ file: String) -> Bool? { positions.records[file]?.watched }
@@ -263,6 +275,81 @@ private struct Device {
         ipad.put("torrent:1:3", 6000, true, Self.at(9))
         try await ipad.sync()
         #expect(await plays() == ["show:7/1/3", "show:7/1/3", "show:7/1/4"])
+    }
+
+    private static let movie = TraktItem(title: .init(.movie, 5))
+    private static func look(_ position: Double, _ item: TraktItem = movie) -> TraktLive.Look { .init(item: item, position: position, duration: 6000) }
+
+    @Test func whatPlaysNow() {
+        var live = TraktLive()
+        let time = Date(timeIntervalSince1970: 0)
+        func see(_ look: TraktLive.Look?, _ seconds: Double) -> TraktLive.Step? {
+            let step = live.look(look, at: time + seconds)
+            if let step { live.told(step, at: time + seconds) }
+            return step
+        }
+        let look = Self.look
+        #expect(see(look(100, Self.movie), 0) == nil)
+        #expect(see(look(102, Self.movie), 2) == .start(look(102, Self.movie)))
+        // While it plays on, and during a short pause, nothing is sent.
+        #expect(see(look(1002, Self.movie), 902) == nil)
+        #expect(see(nil, 904) == nil)
+        #expect(see(look(1004, Self.movie), 906) == nil)
+        // A skip.
+        #expect(see(look(3000, Self.movie), 908) == nil)
+        #expect(see(look(3002, Self.movie), 910) == .start(look(3002, Self.movie)))
+        // A pause gives the last place that was seen.
+        #expect(see(look(3012, Self.movie), 920) == nil)
+        #expect(see(nil, 922) == nil)
+        #expect(see(nil, 924) == .pause(look(3012, Self.movie)))
+        #expect(see(nil, 926) == nil && live.ending == nil)
+        // One video after another.
+        _ = (see(look(10, Self.movie), 930), see(look(12, Self.movie), 932))
+        let next = TraktItem(title: .init(.show, 7), place: .init(season: 1, episode: 1))
+        #expect(see(look(1, next), 934) == nil)
+        #expect(see(look(3, next), 936) == .pause(look(12, Self.movie)))
+        #expect(see(look(5, next), 938) == .start(look(5, next)))
+    }
+
+    @Test func showingWhatPlays() async throws {
+        var ipad = device()
+        await trakt.pause("movie:5", 10, Self.at(0))
+        try await ipad.sync()
+        try await ipad.show(.start(Self.look(600)), at: Self.at(1))
+        #expect(await trakt.showing == "movie:5")
+        // Left halfway: the place is on Trakt already.
+        ipad.put("torrent:2:1", 3000, false, Self.at(2))
+        await trakt.set(clock: Self.at(2.001))
+        try await ipad.show(.pause(Self.look(3000)), at: Self.at(2.001))
+        await trakt.forgetAsked()
+        try await ipad.sync()
+        #expect(await trakt.asked.contains { $0.hasPrefix("POST") } == false)
+        #expect(ipad.positions.continueWatching.first?.position == 3000)
+        // Finished: one play, and no place at the end.
+        try await ipad.show(.start(Self.look(3000)), at: Self.at(3))
+        ipad.put("torrent:2:1", 6000, true, Self.at(4))
+        await trakt.set(clock: Self.at(4.001))
+        try await ipad.show(.pause(Self.look(5990)), at: Self.at(4.001))
+        try await ipad.sync()
+        #expect(await plays() == ["movie:5"])
+        #expect(await trakt.paused.isEmpty)
+        // Only looked at again: it stays watched here and on another device.
+        try await ipad.show(.start(Self.look(2000)), at: Self.at(9))
+        await trakt.set(clock: Self.at(9.01))
+        try await ipad.show(.pause(Self.look(2030)), at: Self.at(9.01))
+        try await ipad.sync()
+        var phone = device()
+        try await phone.sync()
+        #expect(await trakt.paused.isEmpty)
+        #expect(await plays() == ["movie:5"])
+        #expect(ipad.watched("torrent:2:1") == true && phone.positions.continueWatching.isEmpty)
+    }
+
+    @Test func onlyWhatTraktCanKnow() {
+        let item = { (file: String) in TraktMerge.item(for: FileID(file)!, in: Self.catalogue)?.key }
+        #expect(item("torrent:2:1") == "movie:5" && item("torrent:1:2") == "show:7/1/2")
+        // Two episodes in one file, and a video without a match.
+        #expect(item("torrent:1:3") == nil && item("torrent:4:1") == nil)
     }
 
     @Test func whatIsPlayingWaits() {

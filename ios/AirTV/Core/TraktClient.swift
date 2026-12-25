@@ -308,6 +308,25 @@ struct TraktClient: Sendable {
         var episode: Place?
     }
 
+    private func scrobble(_ path: String, _ item: TraktItem, _ share: Double, _ token: String) async throws {
+        let title = Scrobble.Title(ids: .init(tmdb: item.title.number))
+        var body = Scrobble(progress: (share * 10000).rounded() / 100)
+        if let episode = item.place {
+            (body.show, body.episode) = (title, .init(season: episode.season, number: episode.episode))
+        } else {
+            body.movie = title
+        }
+        _ = try await call(TraktRequest(method: "POST", path: path, body: try JSONEncoder().encode(body)), token, allowing: [404, 409, 422])
+    }
+
+    /// Shows on Trakt what is playing now, or that it has paused. Pausing never counts as a play.
+    func show(_ step: TraktLive.Step, _ token: String) async throws {
+        switch step {
+        case .start(let look): try await scrobble("scrobble/start", look.item, look.share, token)
+        case .pause(let look): try await scrobble("scrobble/pause", look.item, look.share, token)
+        }
+    }
+
     /// Tells Trakt what is new. The state remembers each step at once, so that nothing is sent twice when a later step fails.
     func tell(_ news: TraktNews, _ state: inout TraktState, _ token: String) async throws {
         for start in stride(from: 0, to: news.plays.count, by: Self.atOnce) {
@@ -320,17 +339,10 @@ struct TraktClient: Sendable {
             try await wait(Self.betweenChanges)
         }
         for place in news.progress {
-            let title = Scrobble.Title(ids: .init(tmdb: place.item.title.number))
-            var body = Scrobble(progress: (place.share * 10000).rounded() / 100)
-            if let episode = place.item.place {
-                (body.show, body.episode) = (title, .init(season: episode.season, number: episode.episode))
-            } else {
-                body.movie = title
-            }
             // From 80% on, stopping would count as a play. AirTV counts one from 90%.
             let path = place.share < 0.79 ? "scrobble/stop" : "scrobble/pause"
             // Refused are places that are too short, titles that Trakt does not have, and ones finished a moment ago.
-            _ = try await call(TraktRequest(method: "POST", path: path, body: try JSONEncoder().encode(body)), token, allowing: [404, 409, 422])
+            try await scrobble(path, place.item, place.share, token)
             state.told[place.item.key] = place.time
             try await wait(Self.betweenChanges)
         }

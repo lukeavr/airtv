@@ -639,7 +639,7 @@ final class TVModel {
             guard let new = TVConnection.body(Message.State.self, data) else { return }
             let wasPlaying = isPlaying
             read(new)
-            if wasPlaying, !isPlaying { TraktStore.shared.sync(after: 5) }
+            if isPlaying { TraktStore.shared.watch() } else if wasPlaying { TraktStore.shared.sync(after: 5) }
             if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
         case "started":
             // The video that is being replaced can still report too.

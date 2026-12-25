@@ -20,16 +20,34 @@ struct TraktState: Codable, Equatable, Sendable {
         var time: Double
     }
 
+    struct Left: Codable, Equatable, Sendable {
+        var share: Double
+        var time: Double
+    }
+
     /// The newest play of each movie and episode.
     var plays: [String: Double] = [:]
     var paused: [String: Paused] = [:]
     /// The record of each item that Trakt has been told about, by its time. A play removed on Trakt's site is not added again.
     var told: [String: Double] = [:]
+    /// Places that showing what plays has left on Trakt from this device. AirTV's own record says whether they count.
+    var left: [String: Left]?
     /// Trakt's own times of the last change, to see whether anything is new.
     var playsChanged: String?
     var pausedChanged: String?
     /// When every play was last read. In between, only new ones are.
     var allRead: Date?
+
+    mutating func told(_ step: TraktLive.Step, at time: Date) {
+        guard case .pause(let look) = step else { return }
+        left = (left ?? [:]).merging([look.item.key: .init(share: look.share, time: time.timeIntervalSince1970 * 1000)]) { $1 }
+    }
+
+    /// The place on Trakt comes from watching here a moment before. Trakt's clock can differ a little.
+    fileprivate func isOwn(_ key: String) -> Bool {
+        guard let paused = paused[key], let left = left?[key] else { return false }
+        return abs(paused.share - left.share) < 0.01 && abs(paused.time - left.time) < 120_000
+    }
 }
 
 /// What Trakt has to be told.
@@ -75,15 +93,26 @@ struct TraktMerge: Sendable {
     init(_ catalogue: Catalogue) {
         self.catalogue = catalogue
         for card in catalogue.cards {
-            // Seasons of other years on a card of their own are not the show that was found.
-            guard let title = card.summary?.id, card.id == title.description, !card.isCollection else { continue }
             for entry in card.entries {
-                var all = [TraktItem(title: title)]
-                if let season = entry.season { all = entry.episodes.map { TraktItem(title: title, place: .init(season: season, episode: $0)) } }
+                let all = Self.items(of: entry, on: card)
                 items[entry.video.id] = all
                 for item in all { files[item, default: []].append(entry.video) }
             }
         }
+    }
+
+    private static func items(of entry: TitleCard.Entry, on card: TitleCard) -> [TraktItem] {
+        // Seasons of other years on a card of their own are not the show that was found.
+        guard let title = card.summary?.id, card.id == title.description, !card.isCollection else { return [] }
+        guard let season = entry.season else { return [TraktItem(title: title)] }
+        return entry.episodes.map { TraktItem(title: title, place: .init(season: season, episode: $0)) }
+    }
+
+    /// The movie or episode in this file, when it is the only one and Trakt can know it.
+    static func item(for file: FileID, in catalogue: Catalogue) -> TraktItem? {
+        guard let card = catalogue.card(for: file), let entry = catalogue.entry(for: file) else { return nil }
+        let all = items(of: entry, on: card)
+        return all.count == 1 ? all[0] : nil
     }
 
     private func newest(_ item: TraktItem, _ positions: Positions) -> PositionRecord? {
@@ -110,7 +139,7 @@ struct TraktMerge: Sendable {
                 file: video.id.description, title: old?.title ?? catalogue.name(of: video), folder: video.folderName,
                 position: 0, duration: old?.duration ?? 0, watched: true, changed: 0, device: "Trakt"
             )
-            if let paused = state.paused[item.key], all.count == 1, paused.time > since, paused.share < Positions.watchedShare {
+            if let paused = state.paused[item.key], !state.isOwn(item.key), all.count == 1, paused.time > since, paused.share < Positions.watchedShare {
                 if let old, !old.watched, abs(old.share - paused.share) < Self.sameShare { continue }
                 if record.duration <= 0 { record.duration = paused.length }
                 record.position = paused.share * record.duration
@@ -131,11 +160,14 @@ struct TraktMerge: Sendable {
     func toTrakt(_ state: TraktState, _ positions: Positions, playing: Set<String> = []) -> TraktNews {
         var news = TraktNews()
         for item in files.keys {
-            guard let record = newest(item, positions), record.changed > state.told[item.key] ?? 0, !playing.contains(record.file) else { continue }
+            guard let record = newest(item, positions), !playing.contains(record.file) else { continue }
+            // It ended, or a watched video was only looked at again.
+            let isOver = record.watched && state.isOwn(item.key)
+            guard record.changed > state.told[item.key] ?? 0 || isOver else { continue }
             news.told[item.key] = record.changed
             let paused = state.paused[item.key]
             if record.watched {
-                if Self.isNewPlay(record, after: state.plays[item.key]) { news.plays.append(.init(item: item, time: record.changed)) }
+                if record.changed > state.told[item.key] ?? 0, Self.isNewPlay(record, after: state.plays[item.key]) { news.plays.append(.init(item: item, time: record.changed)) }
             } else if record.position >= Self.shortest, record.share < Positions.watchedShare, holdsOne(record.file) {
                 let isKnown = paused.map { $0.time >= record.changed || abs($0.share - record.share) < Self.sameShare } ?? false
                 // Something watched to the end elsewhere since then is not in progress.
@@ -144,7 +176,7 @@ struct TraktMerge: Sendable {
                 }
                 continue
             }
-            if let paused, record.changed > paused.time { news.removed.append(item) }
+            if let paused, record.changed > paused.time || isOver { news.removed.append(item) }
         }
         news.plays.sort { ($0.time, $0.item.key) < ($1.time, $1.item.key) }
         news.progress = Array(news.progress.sorted { $0.time > $1.time }.prefix(Self.progressLimit))
@@ -159,4 +191,70 @@ struct TraktMerge: Sendable {
         guard record.position > 0 else { return false }
         return record.changed > last + max(record.duration / 2, 300) * 1000
     }
+}
+
+/// Decides when Trakt has to hear what is playing now. Trakt follows the time by itself, so it needs to know only when a video starts,
+/// pauses or skips.
+struct TraktLive: Sendable {
+    /// What plays at one moment.
+    struct Look: Equatable, Sendable {
+        var item: TraktItem
+        /// Seconds.
+        var position: Double
+        var duration: Double
+
+        var share: Double { duration > 0 ? min(1, max(0, position / duration)) : 0 }
+    }
+
+    enum Step: Equatable, Sendable {
+        case start(Look)
+        case pause(Look)
+    }
+
+    /// What Trakt shows, and when it was told.
+    private(set) var shown: (look: Look, time: Date)?
+    /// The last place seen of what Trakt shows.
+    private var last: Look?
+    private var isNew = false
+
+    /// A larger difference from what Trakt expects is a skip, or a long wait for the network.
+    private static let drift = 30.0
+
+    /// Call this every few seconds, with nil when nothing plays. A change counts when it is still there the next time, so that a short
+    /// pause, a row of skips or the move to the TV is not told.
+    mutating func look(_ now: Look?, at time: Date) -> Step? {
+        if let now, now.item == shown?.look.item { last = now }
+        guard differs(now, time) else {
+            isNew = false
+            return nil
+        }
+        guard isNew else {
+            isNew = true
+            return nil
+        }
+        if let old = shown?.look, now?.item != old.item { return .pause(last ?? old) }
+        return now.map { .start($0) }
+    }
+
+    /// What to say when nothing plays any more.
+    var ending: Step? { shown.map { .pause(last ?? $0.look) } }
+
+    /// Trakt has been told, or cannot be told this.
+    mutating func told(_ step: Step, at time: Date) {
+        // After a pause, another video can follow at once.
+        isNew = step.isPause
+        switch step {
+        case .start(let look): (shown, last) = ((look, time), look)
+        case .pause: (shown, last) = (nil, nil)
+        }
+    }
+
+    private func differs(_ now: Look?, _ time: Date) -> Bool {
+        guard let shown, let now, now.item == shown.look.item else { return shown != nil || now != nil }
+        return abs(now.position - shown.look.position - time.timeIntervalSince(shown.time)) > Self.drift
+    }
+}
+
+extension TraktLive.Step {
+    var isPause: Bool { if case .pause = self { true } else { false } }
 }

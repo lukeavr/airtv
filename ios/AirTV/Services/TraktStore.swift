@@ -15,8 +15,11 @@ final class TraktStore {
     private(set) var problem: String?
     private var tokens = Keychain.data("trakt").flatMap { try? JSONDecoder().decode(TraktTokens.self, from: $0) }
 
-    /// The video open on this device. Trakt hears about it when it is closed.
-    @ObservationIgnored var playing: FileID?
+    /// The video open on this device. Its place is sent when it is closed.
+    @ObservationIgnored private weak var session: PlayerSession?
+    @ObservationIgnored private var live = TraktLive()
+    @ObservationIgnored private var couldShow = true
+    @ObservationIgnored private var watching: Task<Void, Never>?
 
     @ObservationIgnored private var state = SavedFile<TraktState>("trakt").load() ?? TraktState()
     @ObservationIgnored private var planned: (task: Task<Void, Never>, time: Date)?
@@ -28,6 +31,9 @@ final class TraktStore {
     private static let readAllAfter: TimeInterval = 7 * 24 * 60 * 60
     private static let returnAfter: TimeInterval = 5 * 60
     private static let renewBefore: TimeInterval = 60 * 60
+    private static let lookEvery: TimeInterval = 2
+    /// After Trakt could not be told what plays.
+    private static let lookAgainAfter: TimeInterval = 30
 
     var isSignedIn: Bool { tokens != nil }
 
@@ -58,6 +64,7 @@ final class TraktStore {
             (name, problem) = (user, nil)
             UserDefaults.standard.set(user, forKey: "traktName")
             log("Trakt: signed in")
+            watch()
             sync(after: 0)
         }
         signing = task
@@ -88,6 +95,7 @@ final class TraktStore {
         syncing?.cancel()
         planned = nil
         keep(nil)
+        live = TraktLive()
         (name, synced, state) = ("", nil, TraktState())
         UserDefaults.standard.removeObject(forKey: "traktName")
         SavedFile<TraktState>("trakt").delete()
@@ -170,6 +178,12 @@ final class TraktStore {
         var new = state
         let everything = new.allRead.map { Date.now.timeIntervalSince($0) > Self.readAllAfter } ?? true
         var token = try await access(client)
+        // The place where a video was left has to be there before places are read.
+        if session == nil, !TVModel.shared.isPlaying, let step = live.ending {
+            try? await client.show(step, token)
+            live.told(step, at: .now)
+            new.told(step, at: .now)
+        }
         do {
             try await client.update(&new, token, everything: everything)
         } catch TraktFailure.signedOut {
@@ -186,7 +200,7 @@ final class TraktStore {
         let records = merge.fromTrakt(new, AppModel.shared.positions)
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
-        let busy = [playing?.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
+        let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
         let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy))
         defer { if isSignedIn { remember(new) } }
         try await client.tell(news, &new, token)
@@ -209,6 +223,63 @@ final class TraktStore {
         guard tokens == old else { throw CancellationError() }
         keep(new)
         return new.access
+    }
+
+    // MARK: Playing now
+
+    func opened(_ session: PlayerSession) {
+        self.session = session
+        watch()
+    }
+
+    func closed(_ session: PlayerSession) {
+        if self.session === session { self.session = nil }
+        sync(after: 1)
+    }
+
+    /// Follows what plays here or on the TV, for as long as something does.
+    func watch() {
+        guard isSignedIn, watching == nil else { return }
+        watching = Task {
+            while isSignedIn, session != nil || TVModel.shared.isPlaying || live.shown != nil {
+                let wait = await tellWhatPlays() ? Self.lookEvery : Self.lookAgainAfter
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            watching = nil
+        }
+    }
+
+    private func tellWhatPlays() async -> Bool {
+        // One thing at a time, because Trakt allows one change each second. A TV that is loading will play again in a moment.
+        let tv = TVModel.shared
+        guard syncing == nil, tv.state?.status != "loading", tv.state?.status != "buffering" else { return true }
+        guard let step = live.look(playingNow, at: .now) else { return true }
+        do {
+            try await client.show(step, try await access(client))
+            live.told(step, at: .now)
+            var new = state
+            new.told(step, at: .now)
+            remember(new)
+            couldShow = true
+            return true
+        } catch {
+            guard couldShow else { return false }
+            couldShow = false
+            log("Trakt: could not show what plays, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+            return false
+        }
+    }
+
+    private var playingNow: TraktLive.Look? {
+        let tv = TVModel.shared
+        var now: (file: FileID, position: Double, duration: Double)?
+        if let session, session.isPlaying {
+            now = (session.video.id, session.position, session.duration)
+        } else if let state = tv.state, state.status == "playing", let file = state.file.flatMap({ FileID($0) }) {
+            now = (file, tv.livePosition, state.duration)
+        }
+        guard let now, now.duration > 0, let item = TraktMerge.item(for: now.file, in: TitleStore.shared.catalogue) else { return nil }
+        return .init(item: item, position: now.position, duration: now.duration)
     }
 
     // MARK: Sending

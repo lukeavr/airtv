@@ -59,12 +59,13 @@ final class PlayerSession: Identifiable {
     /// Where the video is, or will be once it has opened.
     var position: Double { phase == .opening ? resumeAt : player.state.position }
     var duration: Double { player.state.duration }
+    var isPlaying: Bool { phase == .playing && player.isPlaying }
 
     // MARK: Opening and closing
 
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
-        TraktStore.shared.playing = video.id
+        TraktStore.shared.opened(self)
         open(at: resumeAt, paused: startsPaused)
         nowPlaying.start(.init(
             play: { [weak self] in if self?.player.state.paused == true { self?.togglePause() } },
@@ -94,8 +95,7 @@ final class PlayerSession: Identifiable {
         player.pictureInPicture.stop()
         player.stop(isLast: true)
         UIApplication.shared.isIdleTimerDisabled = false
-        if TraktStore.shared.playing == video.id { TraktStore.shared.playing = nil }
-        TraktStore.shared.sync(after: 1)
+        TraktStore.shared.closed(self)
     }
 
     func tryAgain() { open(at: position) }
@@ -106,7 +106,6 @@ final class PlayerSession: Identifiable {
         save()
         logResult()
         video = next
-        TraktStore.shared.playing = next.id
         TraktStore.shared.sync(after: 1)
         subtitleFile = nil
         viewing = Self.viewing(next)
