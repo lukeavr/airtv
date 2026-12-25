@@ -157,6 +157,9 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
         var video: Video
         var season: Int?
         var episodes: [Int]
+
+        /// The first episode in the file.
+        var place: Place? { season.flatMap { season in episodes.first.map { Place(season: season, episode: $0) } } }
     }
 
     /// The title's ID, or the key of the guess when there is no match.
@@ -238,6 +241,65 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     func following(_ place: Place) -> Place? {
         let all = places
         return all.firstIndex(of: place).flatMap { $0 + 1 < all.count ? all[$0 + 1] : nil }
+    }
+
+    // MARK: Marking as watched
+
+    /// What a mark is meant for. The TV has the same rules in titles.ts.
+    enum Range: Equatable, Sendable {
+        case all
+        case season(Int)
+        case place(Place)
+        /// Everything before this episode, and the episode itself.
+        case upTo(Place)
+    }
+
+    /// The newest file of each episode in the range, in order. For anything but a show, every video, or one file of a movie.
+    private func files(in range: Range, _ positions: Positions) -> [Video] {
+        guard kind == .show, !isCollection else { return isCollection ? entries.map(\.video) : [version(positions)].compactMap(\.self) }
+        let wanted = switch range {
+        case .all: places
+        case .season(let season): places.filter { $0.season == season }
+        case .place(let place): [place]
+        case .upTo(let end):
+            // Specials are listed last, but do not come after the other seasons.
+            places.filter { ($0.season == 0) == (end.season == 0) && ($0.season, $0.episode) <= (end.season, end.episode) }
+        }
+        var seen: Set<FileID> = []
+        return wanted.compactMap { version(season: $0.season, episode: $0.episode, positions) }.filter { seen.insert($0.id).inserted }
+    }
+
+    func isWatched(_ range: Range, _ positions: Positions) -> Bool {
+        let files = files(in: range, positions)
+        return !files.isEmpty && files.allSatisfy { positions[$0.id]?.watched == true }
+    }
+
+    /// Some of it has been watched, or started.
+    func hasStarted(_ range: Range, _ positions: Positions) -> Bool {
+        files(in: range, positions).contains { video in positions[video.id].map { $0.watched || $0.position > 0 } ?? false }
+    }
+
+    /// The last episode of the range, when there are others before it.
+    func end(of range: Range) -> Place? {
+        guard kind == .show, !isCollection else { return nil }
+        let end: Place? = switch range {
+        case .season(let season): episodes(in: season).last.map { Place(season: season, episode: $0) }
+        case .place(let place): place
+        case .all, .upTo: nil
+        }
+        guard let end, let first = places.first(where: { ($0.season == 0) == (end.season == 0) }) else { return nil }
+        if case .season(let season) = range { return first.season == season ? nil : end }
+        return first == end ? nil : end
+    }
+
+    /// The files to change. The last one becomes the newest record, which is where a show carries on: after the last episode that
+    /// was marked as watched, or at the first one marked as unwatched.
+    func files(toMark range: Range, watched: Bool, _ positions: Positions) -> [Video] {
+        let files = files(in: range, positions)
+        guard watched else {
+            return files.filter { video in positions[video.id].map { $0.watched || $0.position > 0 } ?? false }.reversed()
+        }
+        return files.filter { positions[$0.id]?.watched != true || $0 == files.last }
     }
 }
 

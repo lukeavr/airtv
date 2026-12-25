@@ -71,6 +71,13 @@ jobs:
           path: ios/build/AirTV.ipa
           retention-days: 30
 
+      # Turns the places in a crash report into names.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols
+          path: ios/build/device/Build/Products/Release-iphoneos/AirTV.app.dSYM
+          retention-days: 30
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

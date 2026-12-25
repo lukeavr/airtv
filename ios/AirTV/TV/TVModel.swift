@@ -138,13 +138,23 @@ final class TVModel {
         isReconnecting = false
         read(welcome.state)
         remember { $0.name = welcome.tvName }
-        connection.send("positions", Message.Positions(records: Array(app.positions.changed(since: paired?.synced ?? 0).prefix(500))))
-        remember { $0.synced = TVConnection.now }
+        sendPositions()
         if !welcome.hasKey { sendKey() }
         libraryOnTV = welcome.library
         libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
         log("connected, app \(welcome.appVersion)")
+    }
+
+    /// Sends what has changed here since the last time. The TV takes 500 records in one message.
+    func sendPositions() {
+        guard isRecognised else { return }
+        let now = TVConnection.now
+        let changed = app.positions.changed(since: paired?.synced ?? 0)
+        for start in stride(from: 0, to: changed.count, by: 500) {
+            connection.send("positions", Message.Positions(records: Array(changed[start..<min(start + 500, changed.count)])))
+        }
+        remember { $0.synced = now }
     }
 
     /// Sends the library when the TV has another one. The TV keeps it, and then works by itself.

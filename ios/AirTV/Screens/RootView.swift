@@ -32,8 +32,22 @@ enum Route: Hashable {
     case folder(String)
     /// Videos with similar names, by the ID of their card.
     case collection(String)
+    /// The files of a movie or show, or of one episode.
+    case files(String, TitleCard.Place?)
     case section(LibrarySection)
     case explore(ExploreList)
+
+    /// For the problem report, without any names.
+    var kind: String {
+        switch self {
+        case .title(let id): id.hasPrefix("show") ? "show" : "movie"
+        case .folder: "folder"
+        case .collection: "videos"
+        case .files: "files"
+        case .section: "section"
+        case .explore: "explore"
+        }
+    }
 }
 
 /// What covers the library. Going between the player and the remote changes the content without closing the cover.
@@ -133,6 +147,9 @@ struct RootView: View {
             case .remote: RemoteView(playHere: playHere)
             }
         }
+        .onChange(of: navigation.path.map(\.kind)) { old, new in
+            EventLog.shared.add("Pages: \(new.count < old.count ? "back to" : "opened") \(new.last ?? "the start")")
+        }
         .onChange(of: tv.showsRemote) { _, shows in
             if shows {
                 navigation.watching = .remote
@@ -197,6 +214,7 @@ struct RootView: View {
                     case .title(let id): TitleView(id: id).id(id)
                     case .folder(let id): FolderView(id: id)
                     case .collection(let id): CollectionView(id: id)
+                    case .files(let id, let place): FilesView(id: id, place: place)
                     case .section(let section): page(section)
                     case .explore(let list): ExploreListView(list: list)
                     }

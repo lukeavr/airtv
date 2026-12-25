@@ -2,7 +2,7 @@ import type { About, Card, ExploreQuery } from '../../../shared/internal';
 import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
 import { decades, Explore, ROWS, type Shelf } from './explore';
 import { call, SERVICE } from './luna';
-import { type Place, Titles } from './titles';
+import { type Place, type Range, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
 
 type Page =
@@ -40,8 +40,8 @@ export class LibraryScreens {
   private version = '';
   private pages: Page[] = [{ name: 'home' }];
   private about = new Map<string, About>();
-  /** The title and place whose files are being chosen from. */
-  private choosing?: { title: Title; place?: Place };
+  /** A list over the page: what can be done with a title, or its files. */
+  private choosing?: { heading: string; items: () => HTMLElement[] };
 
   constructor(private stage: HTMLElement, private play: (request: PlayRequest) => void, private changed: () => void) {}
 
@@ -331,10 +331,10 @@ export class LibraryScreens {
         title.overview && el('p', 'overview', title.overview),
         about && about.cast.length > 0 && el('p', 'cast', `With ${about.cast.join(', ')}`),
       ),
-      seasons.length > 1 &&
+      (seasons.length > 1 || (isInTorBox && seasons.length > 0)) &&
         this.line(
           seasons.map((number) =>
-            this.focusable(`season:${number}`, button(number === season ? 'season chosen' : 'season', () => this.showSeason(page, number), number ? `Season ${number}` : 'Specials')),
+            this.seasonButton(title, number, number === season, () => this.showSeason(page, number)),
           ),
         ),
       season !== undefined &&
@@ -343,6 +343,11 @@ export class LibraryScreens {
     );
     if (title.backdrop) screen.prepend(el('div', 'backdrop', picture(title.backdrop, 'w1280')));
     return screen;
+  }
+
+  private seasonButton(title: Title, number: number, isChosen: boolean, press: () => void): HTMLElement {
+    const node = this.focusable(`season:${number}`, button(isChosen ? 'season chosen' : 'season', press, number ? `Season ${number}` : 'Specials'));
+    return title.files.length ? this.withMenu(node, () => this.showMenu(title, { season: number })) : node;
   }
 
   private showSeason(page: Extract<Page, { name: 'title' }>, season: number): void {
@@ -358,6 +363,7 @@ export class LibraryScreens {
         this.line(
           files.slice(at, at + 3).map((file) => {
             const node = this.focusable(file.file, button('card', () => this.start(title, file), el('span', 'name', file.title), this.progress(this.titles.watched[file.file]) ?? el('span', 'left', file.detail)));
+            this.withMenu(node, () => this.showFileMenu(title, file));
             return at === 0 && file === files[0] ? first(node) : node;
           }),
         ),
@@ -366,21 +372,8 @@ export class LibraryScreens {
     return rows;
   }
 
-  private drawChoice({ title, place }: { title: Title; place?: Place }): HTMLElement {
-    const usual = this.titles.version(title, place);
-    return el(
-      'div',
-      'choice',
-      el(
-        'div',
-        'files',
-        el('h2', '', `Files for ${title.name}${place ? `, S${place.season} E${place.episode}` : ''}`),
-        ...this.titles.versions(title, place).map((file) => {
-          const node = button('file', () => this.start(title, file, undefined, place), el('span', 'detail', (file === usual ? '✓ ' : '') + file.detail), el('span', 'quiet', file.name));
-          return el('div', 'line', node);
-        }),
-      ),
-    );
+  private drawChoice({ heading, items }: { heading: string; items: () => HTMLElement[] }): HTMLElement {
+    return el('div', 'choice', el('div', 'files', el('h2', '', heading), ...items().map((item) => el('div', 'line', item))));
   }
 
   // Parts
@@ -407,7 +400,7 @@ export class LibraryScreens {
 
   private poster(title: Title, row: string): HTMLElement {
     const record = title.kind === 'movie' ? this.titles.record(title) : undefined;
-    return this.focusable(
+    const node = this.focusable(
       `${row}:${title.id}`,
       button(
         'poster',
@@ -417,6 +410,9 @@ export class LibraryScreens {
         this.page.name !== 'home' && this.page.name !== 'all' && el('span', 'left', [title.year, this.titles.get(title.id) && 'in TorBox'].filter(Boolean).join(', ')),
       ),
     );
+    // A title from Explore can be in TorBox too.
+    const known = this.titles.get(title.id);
+    return known?.files.length ? this.withMenu(node, () => this.showMenu(known, 'all')) : node;
   }
 
   private continueCard(card: Card): HTMLElement {
@@ -432,7 +428,11 @@ export class LibraryScreens {
       el('span', 'name', known?.title.name ?? card.title),
       el('span', 'left', place + timeLeft(card.duration - card.position)),
     );
-    return first(this.focusable(`continue:${card.file}`, node));
+    first(this.focusable(`continue:${card.file}`, node));
+    if (!known) return node;
+    const range = file!.season === undefined ? 'all' : { place: { season: file!.season, episode: file!.episodes![0] } };
+    // A video in a folder is on its own here.
+    return this.withMenu(node, () => (known.title.kind === 'folder' ? this.showFileMenu(known.title, known.file) : this.showMenu(known.title, range, known.file)));
   }
 
   private episode(title: Title, place: Place, about: About | undefined, isCurrent: boolean): HTMLElement {
@@ -453,12 +453,17 @@ export class LibraryScreens {
     return node;
   }
 
-  /** Plays the usual file. Holding OK lists every file. */
+  /** Plays the usual file. Holding OK lists every file, or what else can be done with an episode. */
   private playButton(id: string, className: string, title: Title, place: Place | undefined, ...children: Child[]): HTMLElement {
     if (!title.files.length) return this.focusable(id, button(className, () => {}, ...children));
     const node = this.focusable(id, button(className, () => this.start(title, this.titles.version(title, place), undefined, place), ...children));
+    return this.withMenu(node, () => (place && id !== 'play' ? this.showMenu(title, { place }) : this.choose(title, place)));
+  }
+
+  /** Holding OK on the button opens something else. */
+  private withMenu(node: HTMLElement, open: () => void): HTMLElement {
     node.dataset.hold = '';
-    node.addEventListener('hold', () => this.choose(title, place));
+    node.addEventListener('hold', open);
     return node;
   }
 
@@ -471,9 +476,73 @@ export class LibraryScreens {
   // Actions
 
   private choose(title: Title, place?: Place): void {
-    this.remember();
-    this.choosing = { title, place };
+    const usual = title.kind === 'show' && !place ? undefined : this.titles.version(title, place);
+    this.show(`Files for ${title.name}${place ? `, S${place.season} E${place.episode}` : ''}`, () =>
+      this.titles.versions(title, place).map((file) =>
+        button('file', () => this.start(title, file, undefined, place), el('span', 'detail', (file === usual ? '✓ ' : '') + file.detail), el('span', 'quiet', file.name)),
+      ),
+    );
+  }
+
+  private show(heading: string, items: () => HTMLElement[]): void {
+    if (!this.choosing) this.remember();
+    this.choosing = { heading, items };
     this.draw();
+  }
+
+  /** What can be done with a title, a season or an episode. `file` is the one in Continue Watching. */
+  private showMenu(title: Title, range: 'all' | { place: Place } | { season: number }, file?: TitleFile): void {
+    const { titles } = this;
+    const place = range !== 'all' && 'place' in range ? range.place : undefined;
+    const season = range !== 'all' && 'season' in range ? range.season : undefined;
+    const kind = title.kind === 'folder' ? 'all' : range === 'all' && title.kind === 'show' ? 'show' : season === undefined ? '' : season ? `season ${season}` : 'specials';
+    const mark = (state: string) => ['Mark', kind, 'as', state].filter(Boolean).join(' ');
+    const heading = title.name + (place ? `, S${place.season} E${place.episode}` : season === undefined ? '' : season ? `, season ${season}` : ', specials');
+    this.show(heading, () => {
+      const isWatched = titles.isWatched(title, range);
+      const end = range === 'all' ? undefined : titles.end(title, range);
+      const usual = file ?? (place || title.kind === 'movie' ? titles.version(title, place) : undefined);
+      return [
+        usual && this.item('Play from the beginning', () => this.start(title, usual, 0, place)),
+        season === undefined && this.item('Browse TorBox files', () => this.choose(title, place)),
+        !isWatched && this.item(mark('watched'), () => this.mark(title, range, true)),
+        (isWatched || titles.hasStarted(title, range)) && this.item(mark('unwatched'), () => this.mark(title, range, false)),
+        end && !titles.isWatched(title, { upTo: end }) && this.item('Mark all up to here as watched', () => this.mark(title, { upTo: end }, true)),
+        file && this.item('Remove from Continue Watching', () => this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false)),
+      ].filter(Boolean) as HTMLElement[];
+    });
+  }
+
+  /** What can be done with one video of a folder. */
+  private showFileMenu(title: Title, file: TitleFile): void {
+    const record = this.titles.watched[file.file];
+    this.show(file.title, () =>
+      [
+        this.item('Play from the beginning', () => this.start(title, file, 0)),
+        !record?.watched && this.item('Mark as watched', () => this.markFiles(title, [file], true)),
+        (record?.watched || this.isStarted(file)) && this.item('Mark as unwatched', () => this.markFiles(title, [file], false)),
+      ].filter(Boolean) as HTMLElement[],
+    );
+  }
+
+  private isStarted({ file }: TitleFile): boolean {
+    const record = this.titles.watched[file];
+    return !!record && !record.watched && record.position > 0;
+  }
+
+  private item(name: string, action: () => void): HTMLElement {
+    return button('file', action, el('span', 'detail', name));
+  }
+
+  private mark(title: Title, range: Range, watched: boolean): void {
+    this.markFiles(title, this.titles.toMark(title, range, watched), watched);
+  }
+
+  /** The service answers with a new snapshot, which draws the page again. */
+  private markFiles(title: Title, files: TitleFile[], watched: boolean): void {
+    this.choosing = undefined;
+    this.draw();
+    void call(`${SERVICE}/mark`, { files: files.map(({ file, title: name }) => ({ file, title: name, folder: title.name })), watched });
   }
 
   private start(title: Title, file: TitleFile, position?: number, place?: Place): void {

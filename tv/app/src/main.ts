@@ -475,6 +475,8 @@ function otherKey(key: string, isRepeat: boolean): void {
   const inLibrary = screen === 'ready' && !code && !library.isEmpty;
   if (key === 'ok') pressOk(isRepeat);
   else if (inLibrary && ['left', 'right', 'up', 'down'].includes(key)) library.move(key as Direction, isRepeat);
+  // Holding Back goes back once. It used to go through every page and close AirTV.
+  else if (key === 'back' && isRepeat) return;
   else if (inLibrary && key === 'back' && library.back()) return;
   else if (['left', 'right', 'up', 'down'].includes(key)) moveFocus(stage, key as Direction);
   else if (key === 'back') {

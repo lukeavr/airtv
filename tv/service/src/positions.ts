@@ -2,7 +2,8 @@ import type { Card, Watched } from '../../../shared/internal';
 import type { PositionRecord } from '../../../shared/protocol';
 import type { Extras, Store, StoredPosition } from './store';
 
-const LIMIT = 500;
+/** Marking whole shows adds many at once. */
+const LIMIT = 3000;
 const CARDS = 20;
 const prefix = 'position:';
 

@@ -6,6 +6,9 @@ export interface Place {
   episode: number;
 }
 
+/** What a mark as watched is meant for: an episode, everything up to it, a season or everything. */
+export type Range = { place: Place } | { upTo: Place } | { season: number } | 'all';
+
 /** The library on the TV: the titles, and how far each file has been watched. The iPad app has the same rules in Catalogue.swift. */
 export class Titles {
   list: Title[] = [];
@@ -61,8 +64,7 @@ export class Titles {
 
   /** Where a show carries on: the episode watched last, or the one after it when that one has been watched. */
   current(title: Title): Place | undefined {
-    const places: Place[] = [];
-    for (const season of this.seasons(title)) for (const episode of this.episodes(title, season)) places.push({ season, episode });
+    const places = this.places(title);
     const latest = title.files
       .filter(({ file, episodes }) => this.watched[file] && episodes?.length)
       .sort((a, b) => this.watched[b.file].changed - this.watched[a.file].changed)[0];
@@ -70,6 +72,60 @@ export class Titles {
     const last = latest.episodes![latest.episodes!.length - 1];
     const at = places.findIndex(({ season, episode }) => season === latest.season && episode === last);
     return places[this.watched[latest.file].watched && at + 1 < places.length ? at + 1 : at];
+  }
+
+  /** Every episode in order. */
+  private places(title: Title): Place[] {
+    const places: Place[] = [];
+    for (const season of this.seasons(title)) for (const episode of this.episodes(title, season)) places.push({ season, episode });
+    return places;
+  }
+
+  /** The newest file of each episode in the range, in order. For anything but a show, every video, or one file of a movie. */
+  private range(title: Title, range: Range): TitleFile[] {
+    if (title.kind === 'folder') return title.files;
+    if (title.kind === 'movie') return [this.version(title)];
+    const wanted = this.places(title).filter((place) => {
+      if (range === 'all') return true;
+      if ('season' in range) return place.season === range.season;
+      if ('place' in range) return place.season === range.place.season && place.episode === range.place.episode;
+      // Specials are listed last, but do not come after the other seasons.
+      const { season, episode } = range.upTo;
+      return !place.season === !season && (place.season < season || (place.season === season && place.episode <= episode));
+    });
+    return Array.from(new Set(wanted.map((place) => this.version(title, place))));
+  }
+
+  isWatched(title: Title, range: Range): boolean {
+    const files = this.range(title, range);
+    return files.length > 0 && files.every(({ file }) => this.watched[file]?.watched);
+  }
+
+  private isStarted = ({ file }: TitleFile): boolean => !!this.watched[file] && (this.watched[file].watched || this.watched[file].position > 0);
+
+  /** Some of it has been watched, or started. */
+  hasStarted(title: Title, range: Range): boolean {
+    return this.range(title, range).some(this.isStarted);
+  }
+
+  /** The last episode of a season, or the episode itself, when there are others before it. */
+  end(title: Title, range: { place: Place } | { season: number }): Place | undefined {
+    const places = this.places(title);
+    const inSeason = 'season' in range ? places.filter(({ season }) => season === range.season) : [];
+    const end = 'season' in range ? inSeason[inSeason.length - 1] : range.place;
+    const start = 'season' in range ? inSeason[0] : range.place;
+    const first = places.find(({ season }) => !season === !end?.season);
+    return first && start && (first.season !== start.season || first.episode !== start.episode) ? end : undefined;
+  }
+
+  /**
+   * The files to change. The last one becomes the newest record, which is where a show carries on: after the last episode that was
+   * marked as watched, or at the first one marked as unwatched.
+   */
+  toMark(title: Title, range: Range, watched: boolean): TitleFile[] {
+    const files = this.range(title, range);
+    if (!watched) return files.filter(this.isStarted).reverse();
+    return files.filter((file, index) => !this.watched[file.file]?.watched || index === files.length - 1);
   }
 
   /** The videos after this one in its folder, in name order. */

@@ -510,6 +510,37 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
     }
 }
 
+@Suite struct MarkingTests {
+    @Test func seasonsAndUpToHere() throws {
+        let names = ["S01E01", "S01E02", "S02E01", "S02E02", "S00E01"]
+        let library = Library([download(1, "Sea.Life", names.enumerated().map { file($0.offset + 1, "Sea.Life/Sea.Life.\($0.element).mkv") })])
+        let card = try #require(Catalogue(library, Matches()).card("show:sea life:"))
+        var positions = Positions()
+        var time = 0.0
+        func numbers(_ range: TitleCard.Range, _ watched: Bool) -> [Int] { card.files(toMark: range, watched: watched, positions).map(\.id.file) }
+        func mark(_ range: TitleCard.Range, _ watched: Bool) {
+            for video in card.files(toMark: range, watched: watched, positions) {
+                time += 1
+                positions.put(.init(file: video.id.description, title: "", folder: "", position: 0, duration: 0, watched: watched, changed: time, device: ""))
+            }
+        }
+        #expect(numbers(.upTo(.init(season: 2, episode: 1)), true) == [1, 2, 3])
+        #expect(numbers(.upTo(.init(season: 0, episode: 1)), true) == [5])
+        #expect(numbers(.season(1), false) == [])
+        mark(.upTo(.init(season: 2, episode: 1)), true)
+        #expect(card.isWatched(.season(1), positions) && !card.isWatched(.season(2), positions) && card.hasStarted(.season(2), positions))
+        #expect(card.current(positions) == .init(season: 2, episode: 2))
+        // Marking what is watched already still moves the place to carry on.
+        #expect(numbers(.season(1), true) == [2])
+        mark(.season(1), false)
+        #expect(card.current(positions) == .init(season: 1, episode: 1))
+        #expect(card.end(of: .season(1)) == nil && card.end(of: .season(2)) == .init(season: 2, episode: 2))
+        #expect(card.end(of: .place(.init(season: 1, episode: 1))) == nil && card.end(of: .all) == nil)
+        mark(.all, true)
+        #expect(card.isWatched(.all, positions))
+    }
+}
+
 @Suite struct CaptionTests {
     @Test func titleEpisodeAndSeries() throws {
         let library = Library([

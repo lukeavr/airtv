@@ -210,15 +210,27 @@ final class AppModel {
         SavedFile<Positions>("positions").save(positions)
     }
 
-    func mark(_ video: Video, watched: Bool) {
-        save(video, position: 0, duration: positions[video.id]?.duration ?? 0, watched: watched)
+    func mark(_ video: Video, watched: Bool) { mark([video], watched: watched) }
+
+    /// Marks videos in this order, so that the last one is the newest. The TV hears about it at once when it is connected.
+    func mark(_ videos: [Video], watched: Bool) {
+        let start = Self.now - Double(videos.count)
+        for (index, video) in videos.enumerated() {
+            let old = positions[video.id]
+            positions.put(PositionRecord(
+                file: video.id.description, title: video.title, folder: video.folderName, position: 0, duration: old?.duration ?? 0,
+                watched: watched, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: UIDevice.current.name
+            ))
+        }
+        SavedFile<Positions>("positions").save(positions)
+        TVModel.shared.sendPositions()
     }
 
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
     func removeFromContinueWatching(_ video: Video) {
         let card = TitleStore.shared.catalogue.card(for: video.id)
         let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
-        for video in all where positions[video.id].map({ !$0.watched && $0.position > 0 }) ?? false { mark(video, watched: false) }
+        mark(all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }, watched: false)
     }
 
     /// Takes in what the TV or another device has watched.

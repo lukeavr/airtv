@@ -273,9 +273,45 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'show:show:7');
 });
 
+test('holding OK marks episodes, seasons and shows as watched', async () => {
+  const hold = async (id) => {
+    await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);
+    await tv.page.keyboard.down('Enter');
+    await tv.page.keyboard.down('Enter');
+    await until('the menu', () => tv.page.evaluate(() => document.querySelector('.choice')));
+    await tv.page.keyboard.up('Enter');
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent));
+  };
+  const press = (name) => tv.page.evaluate((name) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === name).click(), name);
+
+  assert.ok((await hold('show:show:7')).includes('Mark show as watched'));
+  await tv.tvKey(461);
+  await tv.key('Enter');
+  await until('the page of the show', async () => (await tv.text()).includes('High tide'));
+  assert.deepEqual(await hold('episode:2:1'), [
+    'Play from the beginning', 'Browse TorBox files', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched',
+  ]);
+  ipad.received.length = 0;
+  await press('Mark all up to here as watched');
+  const { records } = await ipad.next('positions');
+  assert.deepEqual(records.map(({ file, watched }) => [file, watched]), [['torrent:7:1', true], ['torrent:7:4', true]]);
+  await until('the mark', async () => /Episode 1, watched/.test(await tv.text()));
+
+  const season = await hold('season:2');
+  assert.deepEqual(season, ['Mark season 2 as unwatched']);
+  await press(season[0]);
+  await until('the mark to go', async () => !/Episode 1, watched/.test(await tv.text()));
+  await hold('season:1');
+  await press('Mark season 1 as unwatched');
+  // The first episode that was marked is where the show carries on.
+  await until('the first episode', async () => /Play S1 E1/.test(await tv.text()));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
 test('a normal press plays, also on remotes that do not report letting go', async () => {
   await tv.key('Enter');
-  await until('the page of the show', async () => /Resume S2 E1/.test(await tv.text()));
+  await until('the page of the show', async () => /Play S1 E1/.test(await tv.text()));
   ipad.received.length = 0;
   await tv.page.keyboard.down('Enter');
   await ipad.next('state', playing);

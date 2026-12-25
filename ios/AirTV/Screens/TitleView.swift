@@ -33,7 +33,7 @@ struct TitleView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !card.entries.isEmpty, card.kind == .movie || !titles.key.isEmpty { menu(card) }
+                if !card.entries.isEmpty { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -158,12 +158,8 @@ struct TitleView: View {
 
     private func menu(_ card: TitleCard) -> some View {
         Menu("More", systemImage: "ellipsis") {
-            if card.kind == .movie, let video = card.version(app.positions) {
-                let isWatched = card.record(app.positions)?.watched == true
-                Button(isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: isWatched ? "circle" : "checkmark.circle") {
-                    app.mark(video, watched: !isWatched)
-                }
-            }
+            FilesButton(card: card)
+            WatchedButtons(card: card, range: .all)
             if !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
         }
     }
@@ -178,13 +174,14 @@ struct TitleView: View {
                 Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
                     ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
                 }
+                if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
             } label: {
                 HStack(spacing: 6) {
                     Text(name(ofSeason: shown)).font(.title2.bold())
-                    if all.count > 1 { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                    if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
                 }
             }
-            .disabled(all.count < 2)
+            .disabled(all.count < 2 && card.entries.isEmpty)
             .foregroundStyle(.white)
             .padding(.horizontal, Self.margin)
             ScrollViewReader { scroll in
@@ -197,11 +194,12 @@ struct TitleView: View {
                     .padding(.horizontal, Self.margin)
                 }
                 .scrollIndicators(.hidden)
-                .onChange(of: shown, initial: true) {
+                .task(id: shown) {
                     let current = card.current(app.positions)
                     let target = current?.season == shown ? current?.episode : card.episodes(in: shown).first
-                    // The row has to be laid out before it can move.
-                    Task { if let target { scroll.scrollTo(target, anchor: .leading) } }
+                    // The row has to be laid out before it can move. This ends when the page closes.
+                    try? await Task.sleep(for: .milliseconds(20))
+                    if let target, !Task.isCancelled { scroll.scrollTo(target, anchor: .leading) }
                 }
             }
         }
@@ -345,12 +343,11 @@ private struct EpisodeCard: View {
         .accessibilityRemoveTraits(video == nil ? .isButton : [])
         .foregroundStyle(.white)
         .contextMenu {
-            VersionButtons(card: card, season: season, episode: number)
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
-                Button(record?.watched == true ? "Mark as unwatched" : "Mark as watched", systemImage: record?.watched == true ? "circle" : "checkmark.circle") {
-                    app.mark(video, watched: record?.watched != true)
-                }
+                FilesButton(card: card, place: .init(season: season, episode: number))
+                WatchedButtons(card: card, range: .place(.init(season: season, episode: number)))
+                if card.versions(season: season, episode: number).count > 1 { VersionButtons(card: card, season: season, episode: number) }
             }
         }
         .accessibilityElement(children: .combine)

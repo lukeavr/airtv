@@ -27,7 +27,8 @@ struct LibraryView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 28) {
+                    // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and the grid is lazy itself.
+                    VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 12) { notices }
                         if titles.catalogue.cards.isEmpty { empty } else { cards }
                     }
@@ -253,7 +254,12 @@ struct CollectionView: View {
         if let card = TitleStore.shared.catalogue.card(id) {
             List(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }
                 .navigationTitle(card.name)
-                .toolbar { Menu("More", systemImage: "ellipsis") { MatchButton(card: card) } }
+                .toolbar {
+                    Menu("More", systemImage: "ellipsis") {
+                        WatchedButtons(card: card, range: .all)
+                        MatchButton(card: card)
+                    }
+                }
                 .refreshable { await app.pullToRefresh() }
         } else {
             ContentUnavailableView("These videos have moved to another title", systemImage: "folder")
@@ -357,7 +363,13 @@ private struct VideoMenu: ViewModifier {
             .contextMenu {
                 let record = app.positions[video.id]
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
-                if record?.watched == true {
+                let catalogue = TitleStore.shared.catalogue
+                let card = catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
+                let place = catalogue.entry(for: video.id).flatMap(\.place)
+                if let card {
+                    FilesButton(card: card, place: place)
+                    WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
+                } else if record?.watched == true {
                     Button("Mark as unwatched", systemImage: "circle") { app.mark(video, watched: false) }
                 } else {
                     Button("Mark as watched", systemImage: "checkmark.circle") { app.mark(video, watched: true) }

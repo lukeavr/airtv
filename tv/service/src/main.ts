@@ -144,6 +144,9 @@ method('open', async ({ hub, config, positions }, { file, title, folder, positio
 /** The library, a few titles at a time, because it can be too large for one reply. */
 method('library', ({ library }, { from }) => library.page(Number(from) || 0));
 
+/** Marks files as watched or not, in this order, so that the last one is the newest. */
+method('mark', ({ hub }, { files, watched }) => hub.mark(files, !!watched));
+
 method('watched', ({ positions }) => ({ watched: positions.all() }));
 
 /** What The Movie Database knows about a title, and about one of its seasons. */

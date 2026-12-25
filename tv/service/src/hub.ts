@@ -205,6 +205,19 @@ export class Hub {
     for (const other of this.links) if (other.deviceId && other !== link) this.sendPositions(other, accepted);
   }
 
+  mark(files: { file: string; title: string; folder: string }[], watched: boolean): void {
+    const start = Date.now() - files.length;
+    const records = files.map(({ file, title, folder }, index) => {
+      const old = this.positions.get(file);
+      const changed = Math.max(start + index + 1, (old?.changed ?? 0) + 1);
+      return { file, title, folder, position: 0, duration: old?.duration ?? 0, watched, changed, device: this.config.tvName };
+    });
+    const accepted = records.filter((record) => this.positions.put(record));
+    if (!accepted.length) return;
+    this.sendSnapshot();
+    for (const link of this.links) if (link.deviceId) this.sendPositions(link, accepted);
+  }
+
   private savePosition(): void {
     const { state, current } = this;
     if (!current || !state.file || state.file !== current.file || state.position <= 0) return;

@@ -66,13 +66,22 @@ private struct NameTile: View {
 /// Touch and hold on a poster.
 private struct CardMenu: ViewModifier {
     @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
     var card: TitleCard
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            if !card.isCollection {
-                let place = card.current(app.positions)
-                VersionButtons(card: card, season: place?.season, episode: place?.episode)
+            if !card.entries.isEmpty {
+                if !card.isCollection {
+                    let place = card.current(app.positions)
+                    if let video = card.version(season: place?.season, episode: place?.episode, app.positions) {
+                        Button("Play" + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), systemImage: "play") {
+                            navigation.play(card, video, season: place?.season, episode: place?.episode)
+                        }
+                    }
+                    FilesButton(card: card)
+                }
+                WatchedButtons(card: card, range: .all)
             }
             MatchButton(card: card)
         }
