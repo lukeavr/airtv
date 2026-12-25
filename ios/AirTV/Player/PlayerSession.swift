@@ -154,7 +154,7 @@ final class PlayerSession: Identifiable {
     func chooseSubtitles(_ track: PlayerTrack?) {
         player.select(.sub, number: track?.number)
         subtitleFile = nil
-        app.remember(in: video.folder) { $0.subtitles = track.map { .track($0.memory) } ?? .off }
+        app.remember(in: video.folder) { $0.subtitles = track.map { FolderTracks.Subtitles.track($0.memory) } ?? .off }
     }
 
     func chooseSubtitles(_ file: Library.Subtitle) {
