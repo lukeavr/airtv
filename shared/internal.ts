@@ -1,4 +1,4 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState } from './protocol';
+import type { Control, FileRef, FailReason, Handoff, PlaybackState, Title } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
@@ -27,8 +27,27 @@ export interface About {
   minutes?: number;
   certificate?: string;
   cast: string[];
+  /** Every season of a show, with the specials last. */
+  seasons: number[];
   /** The episodes of the season asked for. */
   episodes: { number: number; name: string; overview: string; still?: string; minutes?: number }[];
+}
+
+/** A list of titles at The Movie Database. The iPad app has the same ones in Explore.swift. */
+export interface ExploreQuery {
+  list: 'trending' | 'cinemas' | 'rated' | 'browse' | 'search';
+  kind: 'movie' | 'show';
+  genre?: number;
+  /** The first year of ten, such as 1970. */
+  decade?: number;
+  text?: string;
+}
+
+export interface ExplorePage {
+  /** None of them have files. */
+  titles: Title[];
+  hasMore: boolean;
+  genres: { id: number; name: string }[];
 }
 
 /** What the TV app tells the background service. */

@@ -487,6 +487,13 @@ function otherKey(key: string, isRepeat: boolean): void {
 document.addEventListener('keydown', (event) => {
   const key = KEYS[event.keyCode];
   if (!key) return;
+  // While typing, the letters and the arrows to the sides belong to the field. OK and down lead to what was found.
+  const isTyping = document.activeElement instanceof HTMLInputElement;
+  if (isTyping && (key === 'left' || key === 'right')) return;
+  if (isTyping && key === 'ok' && screen === 'ready' && !code) {
+    event.preventDefault();
+    return library.move('down', false);
+  }
   event.preventDefault();
   if (screen === 'player' && !code) playerKey(key);
   else otherKey(key, event.repeat);

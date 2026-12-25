@@ -1,19 +1,26 @@
 import { URL } from 'url';
-import type { About } from '../../../shared/internal';
+import type { About, ExplorePage, ExploreQuery } from '../../../shared/internal';
+import type { Title } from '../../../shared/protocol';
 import { fetch } from './fetch';
 
 const CAST = 6;
 const REMEMBER = 200;
+/** Lists such as the most popular titles change every day. */
+const LIST_LIFE = 3 * 60 * 60 * 1000;
+/** The Movie Database refuses anything further. */
+const PAGE_LIMIT = 500;
 
-/** Asks The Movie Database about one title at a time, when its page is opened. */
+const PATHS = { movie: 'movie', show: 'tv' };
+
+/** Asks The Movie Database about a title when its page is opened, and for the lists in Explore. */
 export class MovieDatabase {
-  private known = new Map<string, any>();
+  private known = new Map<string, { reply: any; time: number }>();
 
   constructor(private base = 'https://api.themoviedb.org') {}
 
   async about(id: unknown, season: unknown, key: string): Promise<About> {
     const [, kind, number] = /^(movie|show):(\d+)$/.exec(String(id)) ?? [];
-    if (!key || !kind) return { cast: [], episodes: [] };
+    if (!key || !kind) return { cast: [], seasons: [], episodes: [] };
     const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}`;
     const [details, episodes] = await Promise.all([
       this.get(path, key, { append_to_response: kind === 'movie' ? 'credits,release_dates' : 'credits,content_ratings' }),
@@ -25,6 +32,9 @@ export class MovieDatabase {
       minutes: details?.runtime || details?.episode_run_time?.[0] || undefined,
       certificate: american?.rating || american?.release_dates?.map((release: any) => release.certification).find(Boolean) || undefined,
       cast: (details?.credits?.cast ?? []).slice(0, CAST).map((person: any) => String(person.name)),
+      seasons: (details?.seasons ?? [])
+        .map((season: any) => season.season_number)
+        .sort((a: number, b: number) => (a || Infinity) - (b || Infinity)),
       episodes: (episodes?.episodes ?? []).map((episode: any) => ({
         number: episode.episode_number,
         name: episode.name || '',
@@ -35,10 +45,42 @@ export class MovieDatabase {
     };
   }
 
+  async explore(query: ExploreQuery, page: number, key: string): Promise<ExplorePage> {
+    const { path, items } = request(query);
+    const kinds = ['movie', 'show'] as const;
+    const [reply, ...lists] = await Promise.all([
+      this.get(path, key, { ...items, page: String(page) }, LIST_LIFE),
+      ...kinds.map((kind) => this.get(`genre/${PATHS[kind]}/list`, key)),
+    ]);
+    if (!reply) throw Object.assign(new Error('moviedb'), { code: 'MOVIEDB' });
+    const genres = { movie: lists[0]?.genres ?? [], show: lists[1]?.genres ?? [] };
+    const titles = (reply.results ?? []).map((item: any): Title | undefined => {
+      // Only a search mixes movies, shows and people.
+      const kind = query.list !== 'search' ? query.kind : item.media_type === 'movie' ? 'movie' : item.media_type === 'tv' ? 'show' : undefined;
+      const name = item.title || item.name;
+      if (!kind || !item.id || !name) return undefined;
+      return {
+        id: `${kind}:${item.id}`,
+        kind,
+        name,
+        year: Number(String(item.release_date || item.first_air_date || '').slice(0, 4)) || undefined,
+        genres: (item.genre_ids ?? []).map((id: number) => genres[kind].find((genre: any) => genre.id === id)?.name).filter(Boolean),
+        overview: item.overview || undefined,
+        rating: item.vote_count ? item.vote_average : undefined,
+        poster: item.poster_path || undefined,
+        backdrop: item.backdrop_path || undefined,
+        added: 0,
+        files: [],
+      };
+    });
+    return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
+  }
+
   /** Nothing here is needed for playing, so a failure only leaves details out. */
-  private async get(path: string, key: string, items: Record<string, string> = {}): Promise<any> {
-    const saved = this.known.get(path);
-    if (saved) return saved;
+  private async get(path: string, key: string, items: Record<string, string> = {}, life = Infinity): Promise<any> {
+    const id = `${path}?${JSON.stringify(items)}`;
+    const saved = this.known.get(id);
+    if (saved && Date.now() - saved.time < life) return saved.reply;
     const url = new URL(`/3/${path}`, this.base);
     Object.keys(items).forEach((name) => url.searchParams.set(name, items[name]));
     // The long kind of key is sent as a header, the short one in the address.
@@ -49,10 +91,27 @@ export class MovieDatabase {
       if (status !== 200) return undefined;
       const reply = JSON.parse(body.toString('utf8'));
       if (this.known.size >= REMEMBER) this.known.clear();
-      this.known.set(path, reply);
+      this.known.set(id, { reply, time: Date.now() });
       return reply;
     } catch {
       return undefined;
     }
   }
+}
+
+/** The address and options of a list. */
+function request({ list, kind, genre, decade, text }: ExploreQuery): { path: string; items: Record<string, string> } {
+  const type = PATHS[kind];
+  if (list === 'trending') return { path: `trending/${type}/week`, items: {} };
+  if (list === 'cinemas') return { path: 'movie/now_playing', items: {} };
+  if (list === 'rated') return { path: `${type}/top_rated`, items: {} };
+  if (list === 'search') return { path: 'search/multi', items: { query: String(text ?? ''), include_adult: 'false' } };
+  const items: Record<string, string> = { sort_by: 'popularity.desc', include_adult: 'false' };
+  if (genre) items.with_genres = String(genre);
+  if (decade) {
+    const date = kind === 'movie' ? 'primary_release_date' : 'first_air_date';
+    items[`${date}.gte`] = `${decade}-01-01`;
+    items[`${date}.lte`] = `${decade + 9}-12-31`;
+  }
+  return { path: `discover/${type}`, items };
 }

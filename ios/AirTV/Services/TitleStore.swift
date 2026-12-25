@@ -16,7 +16,9 @@ final class TitleStore {
 
     @ObservationIgnored private var library = Library()
     @ObservationIgnored private var matches = SavedFile<Matches>("matches").load() ?? Matches()
-    @ObservationIgnored private var genres: [Guess.Kind: [Int: String]] = [:]
+    private(set) var genres: [Guess.Kind: [Int: String]] = [:]
+    /// Titles seen in Explore since the app opened, so that their pages can open.
+    @ObservationIgnored private var seen: [TitleID: TitleSummary] = [:]
     @ObservationIgnored private var arranging: Task<Void, Never>?
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var details: [TitleID: TitleDetails] = [:]
@@ -50,7 +52,7 @@ final class TitleStore {
         removeKey()
         arranging?.cancel()
         (matches, library, catalogue, isReady) = (Matches(), Library(), Catalogue(), false)
-        (details, episodes) = ([:], [:])
+        (details, episodes, seen) = ([:], [:], [:])
         SavedFile<Matches>("matches").delete()
         try? FileManager.default.removeItem(at: Self.folder)
         Pictures.clear()
@@ -90,8 +92,7 @@ final class TitleStore {
             waiting = wanted.count
             guard !wanted.isEmpty else { return TVModel.shared.libraryChanged() }
             do {
-                for kind in [Guess.Kind.movie, .show] where genres[kind] == nil { genres[kind] = try await database.genres(kind) }
-                let genres = genres
+                let genres = try await allGenres(database)
                 var (next, found) = (0, 0)
                 try await withThrowingTaskGroup(of: Found.self) { group in
                     func addOne() {
@@ -152,8 +153,12 @@ final class TitleStore {
     /// Titles to choose from by hand.
     func search(_ text: String, _ kind: Guess.Kind) async throws -> [TitleSummary] {
         let database = MovieDatabase(key: key)
-        if genres[kind] == nil { genres[kind] = try await database.genres(kind) }
-        return try await database.search(text, kind, genres: genres[kind] ?? [:])
+        return try await database.search(text, kind, genres: try await allGenres(database)[kind] ?? [:])
+    }
+
+    private func allGenres(_ database: MovieDatabase) async throws -> [Guess.Kind: [Int: String]] {
+        for kind in [Guess.Kind.movie, .show] where genres[kind] == nil { genres[kind] = try await database.genres(kind) }
+        return genres
     }
 
     /// Uses this title for the card's files from now on. Nil means that it is not in The Movie Database.
@@ -162,6 +167,22 @@ final class TitleStore {
         for key in card.keys { matches.entries[key] = .init(title: title?.id, time: .now, isChosen: true) }
         save()
         await arrange()
+    }
+
+    // MARK: Explore
+
+    func explore(_ list: ExploreList, page: Int) async throws -> ExplorePage {
+        let database = MovieDatabase(key: key)
+        let found = try await database.explore(list, page: page, genres: try await allGenres(database))
+        for title in found.titles { seen[title.id] = title }
+        return found
+    }
+
+    /// The card in the library, or one without files for a title that was found in Explore.
+    func card(_ id: String) -> TitleCard? {
+        catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] }.map { title in
+            TitleCard(id: id, kind: title.id.kind, name: title.name, year: title.year, summary: title)
+        }
     }
 
     // MARK: Details

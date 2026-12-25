@@ -47,17 +47,22 @@ struct MovieDatabase: Sendable {
 
     func check() async throws { _ = try await call("configuration") }
 
-    func genres(_ kind: Guess.Kind) async throws -> [Int: String] { MovieDatabaseReply.genres(try await call("genre/\(name(kind))/list")) }
+    func genres(_ kind: Guess.Kind) async throws -> [Int: String] { MovieDatabaseReply.genres(try await call("genre/\(kind.path)/list")) }
 
     func search(_ text: String, _ kind: Guess.Kind, year: Int? = nil, genres: [Int: String]) async throws -> [TitleSummary] {
         var items = ["query": text, "include_adult": "false"]
         if let year { items["year"] = String(year) }
-        return MovieDatabaseReply.results(try await call("search/\(name(kind))", items), kind: kind, genres: genres)
+        return MovieDatabaseReply.results(try await call("search/\(kind.path)", items), kind: kind, genres: genres)
+    }
+
+    func explore(_ list: ExploreList, page: Int, genres: [Guess.Kind: [Int: String]]) async throws -> ExplorePage {
+        let (path, items) = list.request(page: page)
+        return MovieDatabaseReply.page(try await call(path, items), kind: list.kind, genres: genres)
     }
 
     func details(_ id: TitleID) async throws -> TitleDetails {
         let extra = id.kind == .movie ? "credits,release_dates,videos" : "credits,content_ratings,videos"
-        let data = try await call("\(name(id.kind))/\(id.number)", ["append_to_response": extra])
+        let data = try await call("\(id.kind.path)/\(id.number)", ["append_to_response": extra])
         guard let details = MovieDatabaseReply.details(data, kind: id.kind) else { throw Failure.noAnswer }
         return details
     }
@@ -65,8 +70,6 @@ struct MovieDatabase: Sendable {
     func episodes(_ id: TitleID, season: Int) async throws -> [EpisodeDetails] {
         MovieDatabaseReply.episodes(try await call("tv/\(id.number)/season/\(season)"))
     }
-
-    private func name(_ kind: Guess.Kind) -> String { kind == .movie ? "movie" : "tv" }
 
     private func call(_ path: String, _ items: [String: String] = [:]) async throws -> Data {
         var items = items

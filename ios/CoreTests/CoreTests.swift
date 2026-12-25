@@ -366,3 +366,29 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(episode.season == 1 && episode.episodes == [1] && episode.srt?.count == 1 && episode.detail.hasPrefix("1080p"))
     }
 }
+
+@Suite struct ExploreTests {
+    @Test func requests() {
+        let old = ExploreList.browse(.init(kind: .show, genre: 18, decade: 1970)).request(page: 2)
+        #expect(old.path == "discover/tv")
+        #expect(old.items["with_genres"] == "18" && old.items["page"] == "2")
+        #expect(old.items["first_air_date.gte"] == "1970-01-01" && old.items["first_air_date.lte"] == "1979-12-31")
+        #expect(ExploreList.trending(.movie).request(page: 1).path == "trending/movie/week")
+        #expect(ExploreList.search("sea").request(page: 1).items["query"] == "sea")
+        #expect(ExploreList.decades(until: 2026).first == 2020 && ExploreList.decades(until: 2026).last == 1920)
+    }
+
+    @Test func mixedResults() {
+        let reply = Data(#"""
+        {"page":1,"total_pages":3,"results":[
+          {"id":5,"media_type":"movie","title":"Garden Route","release_date":"1974-05-01","genre_ids":[18]},
+          {"id":6,"media_type":"person","name":"Sample Actor"},
+          {"id":7,"media_type":"tv","name":"Sea Life","first_air_date":"2020-01-01","genre_ids":[16]}]}
+        """#.utf8)
+        let page = MovieDatabaseReply.page(reply, kind: nil, genres: [.movie: [18: "Drama"], .show: [16: "Animation"]])
+        #expect(page.titles.map(\.id.description) == ["movie:5", "show:7"])
+        #expect(page.titles.map(\.genres) == [["Drama"], ["Animation"]])
+        #expect(page.hasMore)
+        #expect(!MovieDatabaseReply.page(Data(#"{"page":3,"total_pages":3,"results":[]}"#.utf8), kind: .movie, genres: [:]).hasMore)
+    }
+}

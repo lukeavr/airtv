@@ -191,6 +191,8 @@ struct Catalogue: Equatable, Sendable {
     private(set) var cards: [TitleCard] = []
     /// Everything to look up, once for each title.
     private(set) var guesses: [String: Guess] = [:]
+    /// The titles that were found in The Movie Database.
+    private(set) var known: Set<TitleID> = []
     private var places: [FileID: (card: Int, entry: TitleCard.Entry)] = [:]
 
     init() {}
@@ -237,6 +239,7 @@ struct Catalogue: Equatable, Sendable {
             card.entries.sort { $0.video.id.description < $1.video.id.description }
             return card
         }.sorted { Library.inOrder($0.name, $1.name) }
+        known = Set(cards.compactMap { $0.summary?.id })
         for (index, card) in cards.enumerated() {
             for entry in card.entries { places[entry.video.id] = (index, entry) }
         }

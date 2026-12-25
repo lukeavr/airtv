@@ -149,6 +149,9 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 /** What The Movie Database knows about a title, and about one of its seasons. */
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 
+/** Titles to look around in, whether or not they are in TorBox. */
+method('explore', ({ library }, { query, page }) => movies.explore(query, Number(page) || 1, library.movieKey));
+
 /** Gives a new link if the old one is refused. */
 method('renew', async ({ config }, { file, link }) => {
   if (!(await torbox.isRefused(link))) return { refused: false };

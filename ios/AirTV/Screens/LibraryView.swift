@@ -125,7 +125,7 @@ struct LibraryView: View {
             continueRow
             if width == .compact {
                 VStack(spacing: 0) {
-                    ForEach([LibrarySection.recent, .folders], id: \.self) { section in
+                    ForEach([LibrarySection.explore, .recent, .folders], id: \.self) { section in
                         NavigationLink(value: Route.section(section)) {
                             HStack {
                                 Label(section.title, systemImage: section.symbol)
@@ -153,7 +153,7 @@ struct LibraryView: View {
             }
         case .recent:
             CardGrid(cards: Array(titles.catalogue.cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
-        case .folders:
+        case .folders, .explore:
             EmptyView()
         }
     }

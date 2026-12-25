@@ -49,6 +49,8 @@ struct EpisodeDetails: Codable, Equatable, Sendable {
 /// Reads The Movie Database's replies. Fields that are missing or odd are left out, so that a page always opens.
 enum MovieDatabaseReply {
     static let castLimit = 20
+    /// The Movie Database refuses anything further.
+    static let pageLimit = 500
 
     static func genres(_ data: Data) -> [Int: String] {
         let list = items(object(data)["genres"])
@@ -59,6 +61,16 @@ enum MovieDatabaseReply {
         items(object(data)["results"]).compactMap { item in
             summary(item, kind, (item["genre_ids"] as? [Any] ?? []).compactMap { whole($0).flatMap { genres[$0] } })
         }
+    }
+
+    /// One page of a list. Without a kind, every item says what it is, and people are left out.
+    static func page(_ data: Data, kind: Guess.Kind?, genres: [Guess.Kind: [Int: String]]) -> ExplorePage {
+        let reply = object(data)
+        let titles = items(reply["results"]).compactMap { item -> TitleSummary? in
+            guard let kind = kind ?? ["movie": .movie, "tv": .show][text(item["media_type"]) ?? ""] else { return nil }
+            return summary(item, kind, (item["genre_ids"] as? [Any] ?? []).compactMap { whole($0).flatMap { genres[kind]?[$0] } })
+        }
+        return ExplorePage(titles: titles, hasMore: (whole(reply["page"]) ?? 1) < min(whole(reply["total_pages"]) ?? 1, pageLimit))
     }
 
     static func details(_ data: Data, kind: Guess.Kind) -> TitleDetails? {

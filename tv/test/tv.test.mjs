@@ -21,8 +21,8 @@ after(async () => {
   await tv.stop();
   box.server.closeAllConnections();
   box.server.close();
-  movies.closeAllConnections();
-  movies.close();
+  movies.server.closeAllConnections();
+  movies.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -268,6 +268,57 @@ test('a normal press plays, also on remotes that do not report letting go', asyn
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
   await tv.key('Escape');
+});
+
+test('Explore shows lists, more titles on the way down, and genres', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  await open('explore');
+  await until('a list', async () => (await tv.text()).includes('Popular 100'));
+  await until('a list that failed', async () => (await tv.text()).includes('The Movie Database is not responding.'));
+  await open('browse:movie');
+  await until('the genres and titles', async () => /Comedy/.test(await tv.text()) && /Old 100/.test(await tv.text()));
+  await open('decade:1970');
+  await open('genre:18');
+  await until('the chosen genre', () => movies.asked.some((path) => /discover.*with_genres=18.*gte=1970-01-01/.test(path)));
+  assert.equal(await tv.page.evaluate(() => [...document.querySelectorAll('.chosen')].map((node) => node.textContent).join()), 'Drama,1970s');
+  for (let press = 0; press < 12; press += 1) {
+    await tv.key('ArrowDown');
+    await sleep(60);
+  }
+  await until('the last page', async () => (await tv.text()).includes('Old 319'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="browse-movie:movie:201"]').focus());
+  await tv.key('Enter');
+  await until('the page of a movie', async () => (await tv.text()).includes('Not in TorBox'));
+  await tv.key('Enter');
+  await until('the list again', async () => (await focused()) === 'browse-movie:movie:201');
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('searching marks what is in TorBox, and shows the seasons of what is not', async () => {
+  await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+  assert.equal(await tv.page.evaluate(() => document.activeElement.tagName), 'INPUT');
+  await tv.page.keyboard.type('sea');
+  await until('the results', async () => (await tv.text()).includes('Sea Shore'));
+  assert.match(await tv.text(), /2020, in TorBox/);
+  assert.doesNotMatch(await tv.text(), /Sample Actor/);
+  // A message from the service does not take the focus from the field.
+  ipad.send('positions', { records: [{ file: 'torrent:8:4', title: 'x', folder: '', position: 130, duration: 300, watched: false, changed: Date.now(), device: '' }] });
+  await sleep(200);
+  assert.equal(await tv.page.evaluate(() => document.activeElement.tagName), 'INPUT');
+  await tv.key('Enter');
+  await tv.key('ArrowRight');
+  await tv.key('Enter');
+  await until('the episodes', async () => /Not in TorBox/.test(await tv.text()) && /Low tide/.test(await tv.text()));
+  await tv.key('Escape');
+  await until('the search again', async () => (await tv.text()).includes('Sea Shore'));
+  await tv.key('ArrowLeft');
+  await tv.key('Enter');
+  await until('the page of the show in TorBox', async () => /Resume S2 E1/.test(await tv.text()));
+  for (let press = 0; press < 2; press += 1) await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
 test('the service carries on when the app closes, and everything survives a restart', async () => {

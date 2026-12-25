@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2A2C34"/><stop offset="1" stop-color="#0F1013"/></linearGradient>
+<linearGradient id="t" gradientUnits="userSpaceOnUse" x1="400" y1="250" x2="560" y2="780"><stop stop-color="#FFC65A"/><stop offset="1" stop-color="#FFA914"/></linearGradient>
+<filter id="s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="22" stdDeviation="30" flood-color="#000" flood-opacity="0.28"/></filter></defs>
+<rect width="1024" height="1024" fill="url(#b)"/><g transform="translate(-34 0)"><g filter="url(#s)"><path d="M392 300 L744 512 L392 724 Z" fill="url(#t)" stroke="url(#t)" stroke-width="104" stroke-linejoin="round" /></g></g></svg>

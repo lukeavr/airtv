@@ -16,11 +16,11 @@ struct TitleView: View {
     private static let margin = 28.0
 
     var body: some View {
-        if let card = titles.catalogue.card(id) {
+        if let card = titles.card(id) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 36) {
                     top(card)
-                    if card.kind == .show, !card.seasons.isEmpty { seasons(card) }
+                    if card.kind == .show, !seasonNumbers(card).isEmpty { seasons(card) }
                     if let details { people(details) }
                     about(card)
                 }
@@ -33,7 +33,7 @@ struct TitleView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if card.kind == .movie || !titles.key.isEmpty { menu(card) }
+                if !card.entries.isEmpty, card.kind == .movie || !titles.key.isEmpty { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -45,6 +45,7 @@ struct TitleView: View {
             .task(id: id) {
                 season = season ?? card.current(app.positions)?.season ?? card.seasons.first
                 if let title = card.summary?.id { details = await titles.details(title) }
+                season = season ?? seasonNumbers(card).first
             }
             .onChange(of: card.current(app.positions)) { _, place in
                 // The next episode after watching one can be in another season.
@@ -57,6 +58,17 @@ struct TitleView: View {
         } else {
             ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
         }
+    }
+
+    /// The seasons in TorBox, or every season for a show that is not there.
+    private func seasonNumbers(_ card: TitleCard) -> [Int] {
+        guard card.entries.isEmpty else { return card.seasons }
+        // Specials come last.
+        return (details?.seasons.map(\.number) ?? []).sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
+    }
+
+    private func episodeNumbers(_ card: TitleCard, _ season: Int) -> [Int] {
+        card.entries.isEmpty ? episodes[season]?.map(\.number) ?? [] : card.episodes(in: season)
     }
 
     // MARK: The top
@@ -93,7 +105,8 @@ struct TitleView: View {
         HStack(spacing: 12) {
             if let year = card.year { Text(String(year)) }
             if card.kind == .show {
-                Text(card.seasons.count == 1 ? "1 season" : "\(card.seasons.count) seasons")
+                let count = seasonNumbers(card).count
+                if count > 0 { Text(count == 1 ? "1 season" : "\(count) seasons") }
             } else if let minutes = details?.minutes, minutes > 0 {
                 Text(length(minutes))
             }
@@ -116,20 +129,22 @@ struct TitleView: View {
         let hasStarted = record.map { !$0.watched && $0.position >= 1 } ?? false
         let video = card.version(season: place?.season, episode: place?.episode, app.positions)
         return HStack(spacing: 12) {
-            Button {
-                if let video { navigation.play(card, video, season: place?.season, episode: place?.episode) }
-            } label: {
-                VStack(spacing: 2) {
-                    Label((hasStarted ? "Resume" : "Play") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), systemImage: "play.fill").font(.headline)
-                    if hasStarted, let record { Text(timeLeft(record.timeLeft)).font(.caption) }
+            if let video {
+                Button { navigation.play(card, video, season: place?.season, episode: place?.episode) } label: {
+                    VStack(spacing: 2) {
+                        Label((hasStarted ? "Resume" : "Play") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), systemImage: "play.fill").font(.headline)
+                        if hasStarted, let record { Text(timeLeft(record.timeLeft)).font(.caption) }
+                    }
+                    .frame(minWidth: 160, minHeight: 36)
                 }
-                .frame(minWidth: 160, minHeight: 36)
+                .buttonStyle(.glassProminent)
+                .foregroundStyle(Color.onAmber)
+                .tint(.amber)
+                .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
+                .accessibilityHint("Touch and hold to choose a file")
+            } else {
+                Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
             }
-            .buttonStyle(.glassProminent)
-            .foregroundStyle(Color.onAmber)
-            .tint(.amber)
-            .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
-            .accessibilityHint("Touch and hold to choose a file")
             if hasStarted, let video {
                 Button("From the beginning", systemImage: "backward.end.fill") { navigation.play(video, from: 0) }
                     .labelStyle(.iconOnly).buttonStyle(.glass)
@@ -156,25 +171,26 @@ struct TitleView: View {
     // MARK: Episodes
 
     private func seasons(_ card: TitleCard) -> some View {
-        let shown = season ?? card.seasons[0]
+        let all = seasonNumbers(card)
+        let shown = season ?? all[0]
         return VStack(alignment: .leading, spacing: 16) {
             Menu {
                 Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
-                    ForEach(card.seasons, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+                    ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
                 }
             } label: {
                 HStack(spacing: 6) {
                     Text(name(ofSeason: shown)).font(.title2.bold())
-                    if card.seasons.count > 1 { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                    if all.count > 1 { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
                 }
             }
-            .disabled(card.seasons.count < 2)
+            .disabled(all.count < 2)
             .foregroundStyle(.white)
             .padding(.horizontal, Self.margin)
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 18) {
-                        ForEach(card.episodes(in: shown), id: \.self) { number in
+                        ForEach(episodeNumbers(card, shown), id: \.self) { number in
                             EpisodeCard(card: card, season: shown, number: number, details: episodes[shown]?.first { $0.number == number }).id(number)
                         }
                     }
@@ -270,7 +286,7 @@ struct TitleView: View {
             add("Country", details.countries.map { Locale.current.localizedString(forRegionCode: $0) ?? $0 }.joined(separator: ", "))
         }
         let count = card.entries.count
-        add("In TorBox", "\(count == 1 ? "1 file" : "\(count) files"), \(card.size.formatted(.byteCount(style: .file)))")
+        if count > 0 { add("In TorBox", "\(count == 1 ? "1 file" : "\(count) files"), \(card.size.formatted(.byteCount(style: .file)))") }
         return rows
     }
 
@@ -325,6 +341,8 @@ private struct EpisodeCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(video != nil)
+        .accessibilityRemoveTraits(video == nil ? .isButton : [])
         .foregroundStyle(.white)
         .contextMenu {
             VersionButtons(card: card, season: season, episode: number)

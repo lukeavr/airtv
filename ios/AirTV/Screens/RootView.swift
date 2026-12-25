@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The place shown beside the sidebar, or at the start on iPhone.
 enum LibrarySection: Hashable, CaseIterable {
-    case library, continueWatching, recent, folders
+    case library, explore, continueWatching, recent, folders
 
     var title: String {
         switch self {
         case .library: "Library"
+        case .explore: "Explore"
         case .continueWatching: "Continue Watching"
         case .recent: "Recently added"
         case .folders: "Folders"
@@ -16,6 +17,7 @@ enum LibrarySection: Hashable, CaseIterable {
     var symbol: String {
         switch self {
         case .library: "play.square"
+        case .explore: "safari"
         case .continueWatching: "clock"
         case .recent: "text.line.first.and.arrowtriangle.forward"
         case .folders: "folder"
@@ -29,6 +31,7 @@ enum Route: Hashable {
     case title(String)
     case folder(String)
     case section(LibrarySection)
+    case explore(ExploreList)
 }
 
 /// What covers the library. Going between the player and the remote changes the content without closing the cover.
@@ -165,14 +168,20 @@ struct RootView: View {
 
     private func stack(_ section: LibrarySection) -> some View {
         NavigationStack(path: $navigation.path) {
-            LibraryView(section: section)
+            page(section)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .title(let id): TitleView(id: id).id(id)
                     case .folder(let id): FolderView(id: id)
-                    case .section(let section): LibraryView(section: section)
+                    case .section(let section): page(section)
+                    case .explore(let list): ExploreListView(list: list)
                     }
                 }
         }
+    }
+
+    @ViewBuilder
+    private func page(_ section: LibrarySection) -> some View {
+        if section == .explore { ExploreView() } else { LibraryView(section: section) }
     }
 }

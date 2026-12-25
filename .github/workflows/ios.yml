@@ -57,6 +57,8 @@ jobs:
         run: |
           app=build/device/Build/Products/Release-iphoneos/AirTV.app
           test -d "$app/Metadata.appintents"
+          # The icon for light, dark and tinted Home Screens.
+          test -f "$app/Assets.car"
           mkdir -p build/ipa/Payload
           cp -R "$app" build/ipa/Payload/
           (cd build/ipa && zip -qry ../AirTV.ipa Payload)

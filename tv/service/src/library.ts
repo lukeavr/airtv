@@ -48,8 +48,8 @@ export class Library {
     return true;
   }
 
-  page(from: number): { version: string; total: number; titles: Title[] } {
-    return { version: this.version, total: this.titles.length, titles: this.titles.slice(from, from + PAGE) };
+  page(from: number): { version: string; total: number; hasMovieKey: boolean; titles: Title[] } {
+    return { version: this.version, total: this.titles.length, hasMovieKey: !!this.movieKey, titles: this.titles.slice(from, from + PAGE) };
   }
 
   clear(): void {
