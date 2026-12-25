@@ -1,0 +1,48 @@
+name: TV
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["tv/**", "shared/**", "scripts/**", "ios/AirTV/Resources/**", ".github/workflows/tv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tv
+    steps:
+      - uses: actions/checkout@v4
+      - run: ../scripts/check-secrets.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tv/package-lock.json
+      - run: npm ci
+      - run: npm run check
+
+      # The service is tested in the same Node.js version as the TV.
+      - name: Test against a simulated TV
+        run: |
+          npm install --silent --prefix "$RUNNER_TEMP/node12" node@12.22.12
+          TV_NODE="$RUNNER_TEMP/node12/node_modules/node/bin/node" CHROME="$(which google-chrome)" npm test
+
+      - name: Package
+        run: npm run package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirTV-TV
+          path: tv/dist/AirTV-TV
+          retention-days: 30

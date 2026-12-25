@@ -1,0 +1,277 @@
+// A simulated TV: the built app in Chrome, the built service in Node.js, and a stand-in for TorBox.
+import { spawn } from 'node:child_process';
+import { createReadStream, mkdtempSync, statSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import WebSocket from 'ws';
+
+const root = join(fileURLToPath(import.meta.url), '../../..');
+const sample = join(root, '../ios/AirTV/Resources/sample.mkv');
+const STUB_PORT = 9100;
+const BOX_PORT = 9200;
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function until(what, check, limit = 10000) {
+  const end = Date.now() + limit;
+  while (Date.now() < end) {
+    const value = await check();
+    if (value) return value;
+    await sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+/** TorBox and its file server. Links holding a word in `refused` answer 403. */
+export function startTorBox() {
+  const box = { refused: new Set(), asked: [], count: 0, delay: 0 };
+  box.server = http
+    .createServer((request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      if (url.pathname.includes('/requestdl')) {
+        box.asked.push(url.search);
+        box.count += 1;
+        const known = url.searchParams.get('token') === 'sample-box-pass' && url.searchParams.get('torrent_id') !== '404';
+        const kind = url.searchParams.get('file_id') === '99' ? 'srt' : 'video';
+        response.end(
+          JSON.stringify(
+            known
+              ? { success: true, data: `http://localhost:${BOX_PORT}/${kind}/new${box.count}` }
+              : { success: false, error: 'ITEM_NOT_FOUND', data: null },
+          ),
+        );
+        return;
+      }
+      if ([...box.refused].some((word) => url.pathname.includes(word))) {
+        response.writeHead(403);
+        response.end();
+        return;
+      }
+      if (url.pathname.startsWith('/srt')) {
+        // "Café" in Windows-1252, which is not valid UTF-8.
+        response.end(Buffer.from('1\r\n00:00:01,000 --> 00:04:50,000\r\n<i>Caf\u00e9</i> on the beach\r\n', 'latin1'));
+        return;
+      }
+      if (url.pathname.startsWith('/bad')) {
+        response.end('not a video');
+        return;
+      }
+      const { size } = statSync(sample);
+      const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range ?? '');
+      const from = range ? Number(range[1]) : 0;
+      const to = range?.[2] ? Number(range[2]) : size - 1;
+      setTimeout(() => {
+        response.writeHead(range ? 206 : 200, {
+          'Content-Type': 'application/octet-stream',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': to - from + 1,
+          ...(range ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}),
+        });
+        createReadStream(sample, { start: from, end: to }).pipe(response);
+      }, box.delay);
+    })
+    .listen(BOX_PORT);
+  return box;
+}
+
+export const link = (name) => `http://localhost:${BOX_PORT}/video/${name}`;
+export const badLink = `http://localhost:${BOX_PORT}/bad/file`;
+
+export class SimulatedTV {
+  database = join(mkdtempSync(join(tmpdir(), 'airtv-')), 'database.json');
+  luna = [];
+  errors = [];
+
+  async startService() {
+    this.service = spawn(process.env.TV_NODE ?? process.execPath, [join(root, 'dist/service/service.js')], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      env: {
+        ...process.env,
+        NODE_PATH: join(root, 'test/stub'),
+        STUB_PORT: String(STUB_PORT),
+        STUB_DATABASE: this.database,
+        AIRTV_TORBOX: `http://localhost:${BOX_PORT}`,
+      },
+    });
+    await until('the service', () => this.call('log').then(() => true, () => false));
+  }
+
+  async stopService() {
+    if (this.service.exitCode !== null) return;
+    const closed = new Promise((resolve) => this.service.once('exit', resolve));
+    this.service.kill();
+    await closed;
+  }
+
+  async call(method, params = {}) {
+    const reply = await fetch(`http://127.0.0.1:${STUB_PORT}/${method}`, { method: 'POST', body: JSON.stringify(params) });
+    return reply.json();
+  }
+
+  async openApp() {
+    this.browser ??= await chromium.launch({
+      executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
+      args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+    });
+    this.page = await this.browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    const { page } = this;
+    page.on('pageerror', (error) => this.errors.push(error.message));
+    this.streams = [];
+    await page.exposeFunction('lunaCall', async (number, uri, params) => {
+      const name = uri.split('/').pop();
+      if (!uri.includes('app.airtv.tv.service')) {
+        this.luna.push([name, JSON.parse(params)]);
+        return '{"returnValue":true}';
+      }
+      if (!JSON.parse(params).subscribe) return JSON.stringify(await this.call(name, JSON.parse(params)));
+      const request = http.request({ port: STUB_PORT, path: `/${name}`, method: 'POST' }, (response) => {
+        let rest = '';
+        response.on('data', (part) => {
+          const lines = (rest + part).split('\n');
+          rest = lines.pop();
+          for (const line of lines) page.evaluate(([n, l]) => window.lunaReply(n, l), [number, line]).catch(() => {});
+        });
+      });
+      request.on('error', () => {});
+      request.end(params);
+      this.streams.push(request);
+      return null;
+    });
+    await page.addInitScript(() => {
+      const bridges = [];
+      window.lunaReply = (number, line) => bridges[number].onservicecallback(line);
+      window.PalmServiceBridge = function PalmServiceBridge() {
+        const number = bridges.push(this) - 1;
+        this.call = (uri, params) => window.lunaCall(number, uri, params).then((reply) => reply && this.onservicecallback(reply));
+      };
+      Object.defineProperty(HTMLMediaElement.prototype, 'mediaId', { get: () => 'media1' });
+      // Chrome ignores LG's start position, so it is applied here. Like the TV, it reports 0 first.
+      const set = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function setAttribute(name, value) {
+        const match = /mediaOption=(.*)/.exec(name === 'type' ? value : '');
+        if (match) {
+          const start = JSON.parse(decodeURI(match[1])).option.transmission.playTime.start / 1000;
+          window.lastStart = start;
+          setTimeout(() => this.parentNode?.addEventListener('loadedmetadata', (event) => (event.target.currentTime = start)));
+        }
+        set.call(this, name, value);
+      };
+    });
+    await page.goto(`file://${join(root, 'dist/app/index.html')}`);
+  }
+
+  async closeApp() {
+    this.streams.forEach((stream) => stream.destroy());
+    await this.page.close();
+  }
+
+  key(name) {
+    return this.page.keyboard.press(name);
+  }
+
+  /** Presses one of LG's own buttons, which a normal keyboard does not have. */
+  tvKey(keyCode) {
+    return this.page.evaluate((code) => {
+      for (const type of ['keydown', 'keyup']) document.dispatchEvent(new KeyboardEvent(type, { keyCode: code, bubbles: true }));
+    }, keyCode);
+  }
+
+  text() {
+    return this.page.evaluate(() => document.getElementById('stage').innerText);
+  }
+
+  video() {
+    return this.page.evaluate(() => {
+      const all = document.querySelectorAll('video');
+      return { count: all.length, time: all[0]?.currentTime, paused: all[0]?.paused };
+    });
+  }
+
+  async stop() {
+    await this.browser?.close();
+    await this.stopService();
+  }
+}
+
+/** Behaves like the iPad. */
+export class Remote {
+  received = [];
+  number = 0;
+
+  constructor(deviceId = 'ipad', deviceName = 'Sample iPad') {
+    Object.assign(this, { deviceId, deviceName });
+  }
+
+  async connect() {
+    this.socket = new WebSocket('wss://localhost:8766/v1', { rejectUnauthorized: false });
+    this.closed = false;
+    this.socket.on('message', (data) => this.received.push(JSON.parse(data)));
+    this.socket.on('close', () => (this.closed = true));
+    await new Promise((resolve, reject) => this.socket.once('open', resolve).once('error', reject));
+    this.certificate = this.socket._socket.getPeerCertificate().fingerprint256;
+  }
+
+  send(type, body = {}, v = 1) {
+    const id = String((this.number += 1));
+    this.socket.send(JSON.stringify({ v, type, id, body }));
+    return id;
+  }
+
+  async reply(type, body, v) {
+    const id = this.send(type, body, v);
+    return until(`a reply to ${type}`, () => this.received.find((message) => message.id === id));
+  }
+
+  /** Waits for a new message that matches. Older ones are dropped. */
+  next(type, matches = () => true, limit) {
+    return until(
+      `a ${type} message`,
+      () => {
+        const at = this.received.findIndex((message) => message.type === type && matches(message.body));
+        return at >= 0 && this.received.splice(0, at + 1).pop().body;
+      },
+      limit,
+    );
+  }
+
+  async pair(tv) {
+    this.send('pair.start', { deviceId: this.deviceId, deviceName: this.deviceName });
+    const code = await until('the code', () => tv.page.evaluate(() => [...document.querySelectorAll('.digit')].map((d) => d.textContent).join('')));
+    const reply = await this.reply('pair.code', { code });
+    this.secret = reply.body.secret;
+    return reply;
+  }
+
+  hello(extra = {}) {
+    return this.reply('hello', { deviceId: this.deviceId, secret: this.secret, time: Date.now(), lastSync: 0, ...extra });
+  }
+
+  close() {
+    this.socket.close();
+  }
+}
+
+export const video = (extra = {}) => ({
+  file: 'torrent:1:2',
+  link: link('first'),
+  title: 'Sample holiday',
+  folder: 'Holidays',
+  position: 100,
+  duration: 300,
+  audio: 0,
+  subtitle: 'off',
+  srt: [{ file: 'torrent:1:99', title: 'English.srt' }],
+  next: [{ file: 'torrent:1:3', title: 'Sample holiday, part 2' }],
+  tracks: {
+    audio: [
+      { language: 'en', name: 'Stereo', format: 'AAC' },
+      { language: 'af', name: '', format: 'AC-3' },
+    ],
+    text: [{ language: 'en', name: '', format: 'SRT' }],
+  },
+  deviceName: 'Sample iPad',
+  ...extra,
+});

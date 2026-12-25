@@ -1,0 +1,5 @@
+{
+  "id": "app.airtv.tv.service",
+  "description": "AirTV background service",
+  "services": [{ "name": "app.airtv.tv.service", "description": "AirTV background service" }]
+}

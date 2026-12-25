@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { badLink, link, Remote, SimulatedTV, sleep, startTorBox, until, video } from './helpers/tv.mjs';
+
+const tv = new SimulatedTV();
+const ipad = new Remote();
+const iphone = new Remote('iphone', 'Sample iPhone');
+let box;
+
+before(async () => {
+  box = startTorBox();
+  await tv.startService();
+  await tv.openApp();
+  await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
+});
+
+after(async () => {
+  await tv.stop();
+  box.server.closeAllConnections();
+  box.server.close();
+});
+
+const playing = (body) => body.status === 'playing';
+
+test('strangers and wrong versions are refused', async () => {
+  for (const [type, v, code] of [['control', 1, 'notPaired'], ['hello', 1, 'notPaired'], ['hello', 2, 'version']]) {
+    const stranger = new Remote('stranger');
+    await stranger.connect();
+    const reply = await stranger.reply(type, { deviceId: 'stranger', secret: 'x' }, v);
+    assert.equal(reply.body.code, code);
+    await until('the connection to close', () => stranger.closed);
+  }
+});
+
+test('five wrong codes cancel pairing', async () => {
+  const guesser = new Remote('guesser');
+  await guesser.connect();
+  guesser.send('pair.start', { deviceId: 'guesser', deviceName: 'Guesser' });
+  await until('the code', async () => (await tv.text()).includes('Enter this code'));
+  const codes = [];
+  for (let i = 0; i < 5; i += 1) codes.push((await guesser.reply('pair.code', { code: 'nope' })).body.code);
+  assert.deepEqual(codes, ['wrongCode', 'wrongCode', 'wrongCode', 'wrongCode', 'codeExpired']);
+  await until('the code to go away', async () => (await tv.text()).includes('Ready to play'));
+  guesser.close();
+});
+
+test('pairing works, and the database holds no plain secret', async () => {
+  await ipad.connect();
+  const reply = await ipad.pair(tv);
+  assert.equal(reply.type, 'pair.done');
+  assert.equal(reply.body.tvName, 'Living room TV');
+  ipad.send('key.set', { torboxKey: 'sample-box-pass' });
+  const { body } = await ipad.hello();
+  assert.equal(body.appOpen, true);
+  assert.equal(body.storage, 'database');
+  await until('the key to be saved', async () => (await ipad.hello()).body.hasKey);
+  assert.ok(!readFileSync(tv.database, 'utf8').includes(ipad.secret));
+});
+
+test('a handoff waits for the iPad, then starts at the same place', async () => {
+  const playAt = Date.now() + 4000;
+  ipad.send('handoff', video({ playAt }));
+  const started = await ipad.next('started');
+  const late = Date.now() - playAt;
+  assert.ok(late > 0 && late < 700, `started ${late} ms after the moment asked for`);
+  assert.ok(Math.abs(started.position - 100) < 1.5, `started at ${started.position}`);
+  assert.ok(started.loadTime > 0 && started.loadTime < 10, `load time ${started.loadTime}`);
+  assert.equal(await tv.page.evaluate(() => window.lastStart), 100);
+  const state = await ipad.next('state', (body) => playing(body) && body.position > 101);
+  assert.equal(state.title, 'Sample holiday');
+});
+
+test('the iPad can control the TV', async () => {
+  ipad.send('control', { action: 'pause' });
+  await ipad.next('state', (body) => body.status === 'paused');
+  ipad.send('control', { action: 'seek', value: 200 });
+  await ipad.next('state', (body) => Math.abs(body.position - 200) < 1);
+  ipad.send('control', { action: 'play' });
+  await ipad.next('state', (body) => playing(body) && body.position > 200.5);
+  tv.luna.length = 0;
+  ipad.send('control', { action: 'subtitle', value: 'text:0' });
+  await ipad.next('state', (body) => body.subtitle === 'text:0');
+  await until('the subtitle calls', () => tv.luna.length === 2);
+  assert.deepEqual(tv.luna, [
+    ['setSubtitleEnable', { mediaId: 'media1', enable: true }],
+    ['selectTrack', { mediaId: 'media1', type: 'text', index: 0 }],
+  ]);
+  ipad.send('control', { action: 'audio', value: 1 });
+  await ipad.next('state', (body) => body.audio === 1);
+  await until('the audio call', () => tv.luna.some(([, params]) => params.type === 'audio' && params.index === 1));
+});
+
+test('separate subtitle files are shown, in either text encoding', async () => {
+  ipad.send('control', { action: 'subtitle', value: 'srt:torrent:1:99' });
+  await until('the words', () => tv.page.evaluate(() => document.getElementById('cue').textContent === 'Café on the beach'));
+  ipad.send('control', { action: 'subtitle', value: 'off' });
+  await until('the words to go', () => tv.page.evaluate(() => document.getElementById('cue').textContent === ''));
+});
+
+test('the TV remote skips, pauses and opens menus', async () => {
+  await tv.key('Escape'); // Hides the panel.
+  const before = (await tv.video()).time;
+  await tv.page.keyboard.down('ArrowRight');
+  await tv.page.keyboard.down('ArrowRight');
+  assert.ok((await tv.video()).time - before < 5, 'does not move while the button is held');
+  await tv.page.keyboard.up('ArrowRight');
+  await until('the skip', async () => (await tv.video()).time - before > 19);
+  await tv.key('Escape');
+  await tv.key('Enter');
+  await until('a pause', async () => (await tv.video()).paused);
+  await tv.key('ArrowUp');
+  await tv.key('Escape');
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
+  await until('the audio menu', async () => (await tv.text()).includes('Afrikaans, AC-3'));
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
+  await ipad.next('state', (body) => body.audio === 0);
+  await tv.tvKey(415);
+  await until('playing', async () => !(await tv.video()).paused);
+});
+
+test('Back stops the video and keeps its place, and a card starts it again', async () => {
+  const { time } = await tv.video();
+  await tv.tvKey(461);
+  await tv.tvKey(461);
+  await until('the card', async () => (await tv.text()).includes('Continue Watching'));
+  assert.equal((await tv.video()).count, 0);
+  const saved = await ipad.next('positions', ({ records }) => records.some((record) => record.position >= time - 1));
+  assert.equal(saved.records[0].watched, false);
+  await ipad.next('state', (body) => body.status === 'idle');
+  await tv.key('Enter');
+  const state = await ipad.next('state', playing);
+  assert.ok(Math.abs(state.position - time) < 5, `${state.position} is close to ${time}`);
+  assert.ok(box.asked.at(-1).includes('torrent_id=1&file_id=2'));
+  assert.equal(state.tracks.audio.length, 2);
+});
+
+test('a refused link is replaced once', async () => {
+  box.refused.add('stale');
+  ipad.received.length = 0;
+  ipad.send('handoff', video({ link: link('stale'), position: 50 }));
+  const started = await ipad.next('started');
+  assert.ok(Math.abs(started.position - 50) < 1.5);
+});
+
+test('a file that cannot be played is reported, and the reason shown', async () => {
+  ipad.send('handoff', video({ file: 'torrent:1:7', link: badLink }));
+  assert.deepEqual(await ipad.next('failed'), { file: 'torrent:1:7', reason: 'format' });
+  await until('the message', async () => (await tv.text()).includes('could not play this video'));
+  box.refused.add('gone');
+  ipad.send('handoff', video({ file: 'torrent:404:1', link: link('gone') }));
+  assert.equal((await ipad.next('failed')).reason, 'gone');
+  await until('the message', async () => (await tv.text()).includes('no longer in TorBox'));
+});
+
+test('Play next appears at the end', async () => {
+  ipad.send('handoff', video({ position: 296 }));
+  const { records } = await ipad.next('positions', (body) => body.records[0].watched, 20000);
+  await ipad.next('state', (body) => body.status === 'ended');
+  await until('Play next', async () => (await tv.text()).includes('part 2'));
+  assert.equal(records[0].file, 'torrent:1:2');
+  await tv.key('Enter');
+  const state = await ipad.next('state', playing);
+  assert.equal(state.file, 'torrent:1:3');
+  assert.equal(state.title, 'Sample holiday, part 2');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+});
+
+test('positions are shared between devices, and the newest wins', async () => {
+  await iphone.connect();
+  await iphone.pair(tv);
+  // This phone's clock is an hour slow.
+  const slow = Date.now() - 3600000;
+  await iphone.hello({ time: slow });
+  const all = await iphone.next('positions');
+  assert.ok(all.records.some((record) => record.file === 'torrent:1:2'));
+  ipad.received.length = 0;
+  const record = { file: 'usenet:5:6', title: 'From the phone', folder: '', position: 70, duration: 900, watched: false, device: 'Sample iPhone' };
+  iphone.send('positions', { records: [{ ...record, changed: slow }] });
+  const { records } = await ipad.next('positions');
+  assert.equal(records[0].position, 70);
+  assert.ok(Math.abs(records[0].changed - Date.now()) < 3000, 'the clocks are matched');
+  iphone.send('positions', { records: [{ ...record, position: 5, changed: slow - 60000 }] });
+  await until('the card', async () => (await tv.text()).includes('From the phone'));
+  await sleep(200);
+  const again = await iphone.hello({ time: slow });
+  assert.equal(again.type, 'welcome');
+  const latest = await iphone.next('positions', (body) => body.records.some((row) => row.file === 'usenet:5:6'));
+  assert.equal(latest.records.find((row) => row.file === 'usenet:5:6').position, 70);
+  iphone.close();
+});
+
+test('the service carries on when the app closes, and everything survives a restart', async () => {
+  const { certificate } = ipad;
+  ipad.received.length = 0;
+  await tv.closeApp();
+  await until('the app to be reported closed', async () => (await ipad.hello()).body.appOpen === false);
+  assert.equal((await ipad.reply('handoff', video())).body.reason, 'appClosed');
+  await tv.stopService();
+  await tv.startService();
+  await tv.openApp();
+  await until('the cards', async () => (await tv.text()).includes('From the phone'));
+  await ipad.connect();
+  const { body } = await ipad.hello();
+  assert.equal(ipad.certificate, certificate, 'the TV has the same identity');
+  assert.equal(body.hasKey, true);
+});
+
+test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
+  ipad.send('tv.rename', { tvName: 'Bedroom TV' });
+  await until('the new name', async () => (await tv.text()).includes('Bedroom TV'));
+  await iphone.connect();
+  await iphone.hello();
+  ipad.send('device.forget');
+  await until('the connection to close', () => ipad.closed);
+  await ipad.connect();
+  assert.equal((await ipad.hello()).body.code, 'notPaired');
+  assert.equal((await iphone.hello()).body.hasKey, true, 'another device still uses the key');
+  iphone.send('device.forget');
+  await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
+});
+
+test('nothing went wrong in the app, and the log holds no private details', async () => {
+  assert.deepEqual(tv.errors, []);
+  const log = JSON.stringify((await tv.call('log')).events);
+  assert.ok(!/sample-box-pass|http|holiday|localhost/i.test(log), log);
+});

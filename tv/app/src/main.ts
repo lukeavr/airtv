@@ -1,0 +1,497 @@
+import type { AppEvent, AppReport, Card } from '../../../shared/internal';
+import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
+import { call, SERVICE, subscribe } from './luna';
+import { Player } from './player';
+import { button, clock, type Direction, el, icon, moveFocus, timeLeft } from './ui';
+
+type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error';
+
+const SKIP = 10;
+const LONG_SKIP = 30;
+const PANEL_TIME = 5000;
+const NEXT_TIME = 5 * 60 * 1000;
+
+const KEYS: Record<number, string> = {
+  13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down', 461: 'back', 27: 'back',
+  415: 'play', 19: 'pause', 413: 'stop', 412: 'rewind', 417: 'forward',
+};
+
+const PROBLEMS: Record<FailReason, string> = {
+  format: 'The TV could not play this video.',
+  link: 'TorBox did not give a working link.',
+  gone: 'This video is no longer in TorBox.',
+  noKey: 'Connect your iPad or iPhone once more, so the TV can use TorBox.',
+  torbox: 'TorBox is not responding.',
+  appClosed: 'The TV could not play this video.',
+};
+
+const stage = document.getElementById('stage')!;
+const cueLine = document.getElementById('cue')!;
+
+let screen: Screen = 'ready';
+let tvName = '';
+let cards: Card[] = [];
+let code: string | null = null;
+let retry: () => void = () => {};
+let problem: FailReason = 'format';
+let serviceFailed = false;
+
+let panelOpen = false;
+let menu: 'audio' | 'subtitles' | null = null;
+let panelTimer = 0;
+let nextTimer = 0;
+/** Where a held skip has got to. The video moves there when the button is let go. */
+let skipTarget: number | null = null;
+let skipTimer = 0;
+
+// Telling the service
+
+function report(extra: Partial<AppReport> = {}): void {
+  const body: AppReport = { visible: !document.hidden, state: player.state, ...extra };
+  void call(`${SERVICE}/report`, { report: body });
+}
+
+const player = new Player(document.getElementById('video')!, {
+  changed() {
+    report();
+    if (screen === 'player') drawPlayer();
+  },
+  started(position, loadTime) {
+    if (player.job) report({ started: { file: player.job.file, position, loadTime } });
+    showPanel();
+  },
+  failed(reason) {
+    if (player.job) report({ failed: { file: player.job.file, reason } });
+    problem = reason;
+    const { job } = player;
+    retry = () => job && openFile(job, job.next);
+    show('error');
+  },
+  ended() {
+    if (player.job?.next.length) show('next');
+    else stop();
+  },
+  cue(text) {
+    cueLine.textContent = text;
+  },
+});
+
+setInterval(() => {
+  if (player.status === 'playing' || player.status === 'buffering') report();
+  if (screen === 'player') drawTimes();
+}, 1000);
+
+// Actions
+
+function begin(handoff: Handoff): void {
+  panelOpen = false;
+  menu = null;
+  skipTarget = null;
+  show('player');
+  player.open(handoff);
+}
+
+/** Starts a video with a link that the TV asks TorBox for. */
+async function openFile({ file, title }: FileRef, next?: FileRef[]): Promise<void> {
+  player.stop();
+  show('player');
+  const reply = await call(`${SERVICE}/open`, { file, title, folder: '', next });
+  if (screen !== 'player' || player.job) return;
+  if (reply.returnValue) return begin(reply.handoff);
+  problem = reply.reason ?? 'torbox';
+  retry = () => void openFile({ file, title }, next);
+  show('error');
+}
+
+function playNext(): void {
+  const [following, ...rest] = player.job?.next ?? [];
+  if (following) void openFile(following, rest);
+}
+
+function stop(): void {
+  player.stop();
+  show('ready');
+}
+
+function control({ action, value }: Control): void {
+  if (action === 'next') return playNext();
+  if (action === 'stop') return stop();
+  if (action === 'play') player.play();
+  if (action === 'pause') player.pause();
+  if (action === 'seek' && typeof value === 'number') player.seek(value);
+  if (action === 'audio' && typeof value === 'number') player.setAudio(value);
+  if (action === 'subtitle' && typeof value === 'string') player.setSubtitle(value);
+}
+
+function skip(seconds: number): void {
+  if (player.status === 'loading' || player.status === 'idle') return;
+  skipTarget = Math.max(0, Math.min((skipTarget ?? player.position) + seconds, player.duration || Infinity));
+  if (!panelOpen) showPanel(false);
+  drawTimes();
+  // Some remotes do not report letting go, so the skip also happens after a short pause.
+  clearTimeout(skipTimer);
+  skipTimer = window.setTimeout(finishSkip, 600);
+}
+
+function finishSkip(): void {
+  clearTimeout(skipTimer);
+  if (skipTarget === null) return;
+  player.seek(skipTarget);
+  skipTarget = null;
+  hidePanelSoon();
+}
+
+// Screens
+
+function show(next: Screen): void {
+  screen = next;
+  clearTimeout(nextTimer);
+  if (next === 'next') nextTimer = window.setTimeout(stop, NEXT_TIME);
+  draw();
+}
+
+function draw(): void {
+  document.body.className = screen;
+  if (code) return drawPairing(code);
+  if (screen === 'ready') drawReady();
+  if (screen === 'player') drawPlayer();
+  if (screen === 'next') drawNext();
+  if (screen === 'error') drawError();
+}
+
+function replace(...children: (Node | string)[]): void {
+  stage.replaceChildren(...children);
+  stage.querySelector<HTMLElement>('[data-first]')?.focus();
+}
+
+function first(node: HTMLElement): HTMLElement {
+  node.dataset.first = '';
+  return node;
+}
+
+function drawReady(): void {
+  const at = Math.max(0, Array.from(stage.querySelectorAll('.card')).indexOf(document.activeElement!));
+  const row = cards.map((card, index) => {
+    const share = card.duration ? card.position / card.duration : 0;
+    const fill = el('span', 'fill');
+    fill.style.width = `${share * 100}%`;
+    const node = button(
+      'card',
+      () => void openFile(card),
+      el('span', 'name', card.title),
+      el('span', 'progress', el('span', 'left', card.duration ? timeLeft(card.duration - card.position) : clock(card.position)), el('span', 'track', fill)),
+    );
+    return index === Math.min(at, cards.length - 1) ? first(node) : node;
+  });
+  const hint = serviceFailed
+    ? 'AirTV could not start fully. Close it and open it again.'
+    : 'Start a video on your iPad or iPhone, then tap the TV icon.';
+  replace(
+    el(
+      'main',
+      'page',
+      el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', tvName)),
+      el('div', 'headline', el('h1', '', 'Ready to play'), el('p', '', hint)),
+      el('section', '', ...(cards.length ? [el('h2', '', 'Continue Watching'), el('div', 'cards', ...row)] : [])),
+    ),
+  );
+}
+
+function drawPairing(digits: string): void {
+  document.body.className = 'pairing';
+  const boxes = (part: string) => el('div', 'group', ...Array.from(part).map((digit) => el('span', 'digit', digit)));
+  const shown = el('div', 'code', boxes(digits.slice(0, 3)), boxes(digits.slice(3)));
+  shown.setAttribute('role', 'img');
+  shown.setAttribute('aria-label', `Code ${Array.from(digits).join(' ')}`);
+  replace(
+    el(
+      'main',
+      'page centred',
+      el('div', 'headline', el('h1', '', 'Enter this code on your iPad or iPhone'), el('p', '', 'You only need to do this once for each device.')),
+      shown,
+      first(button('pill', () => void call(`${SERVICE}/cancelPairing`), 'Cancel')),
+    ),
+  );
+}
+
+function drawNext(): void {
+  const following = player.job?.next[0];
+  replace(
+    el(
+      'main',
+      'page centred',
+      el('div', 'headline', el('p', '', 'Next in this folder'), el('h1', '', following?.title ?? '')),
+      el('div', 'row', first(button('pill', playNext, 'Play next')), button('pill', stop, 'Back')),
+    ),
+  );
+}
+
+function drawError(): void {
+  replace(
+    el(
+      'main',
+      'page centred',
+      el('h1', '', PROBLEMS[problem] ?? PROBLEMS.format),
+      el('div', 'row', first(button('pill', () => retry(), 'Try again')), button('pill', stop, 'Back')),
+    ),
+  );
+}
+
+// Player screen
+
+const shares = () => {
+  const position = skipTarget ?? player.position;
+  return { position, duration: player.duration, share: player.duration ? position / player.duration : 0 };
+};
+
+function drawPlayer(): void {
+  if (code) return;
+  const { job } = player;
+  const waiting = !job || player.status === 'loading' || player.status === 'buffering';
+  const focus = (document.activeElement as HTMLElement | null)?.dataset.id;
+  const parts: Node[] = [];
+  if (waiting) {
+    const loading = player.status !== 'buffering';
+    parts.push(el('div', 'waiting', el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
+  }
+  if (panelOpen && job && !(player.status === 'loading')) parts.push(drawPanel(job));
+  stage.replaceChildren(...parts);
+  drawTimes();
+  const again = focus && stage.querySelector<HTMLElement>(`[data-id="${focus}"]`);
+  if (again) again.focus();
+}
+
+function drawPanel(job: Handoff): HTMLElement {
+  const round = (id: string, label: string, name: 'audio' | 'subtitles' | 'play' | 'pause', press: () => void) => {
+    const node = button('round', press, icon(name));
+    node.dataset.id = id;
+    node.setAttribute('aria-label', label);
+    return node;
+  };
+  const paused = player.status === 'paused';
+  const scrub = button('scrub', () => player.toggle(), el('span', 'line', el('span', 'fill'), el('span', 'knob')));
+  scrub.dataset.id = 'scrub';
+  scrub.setAttribute('aria-label', 'Position');
+  return el(
+    'div',
+    'panel',
+    menu && drawMenu(job, menu),
+    el(
+      'div',
+      'top',
+      el('div', '', el('div', 'title', job.title), el('div', 'quiet', job.deviceName && `Continued from ${job.deviceName}`)),
+      el(
+        'div',
+        'row',
+        round('audio', 'Audio', 'audio', () => openMenu('audio')),
+        round('subtitles', 'Subtitles', 'subtitles', () => openMenu('subtitles')),
+        round('pause', paused ? 'Play' : 'Pause', paused ? 'play' : 'pause', () => player.toggle()),
+      ),
+    ),
+    el('div', 'times', el('span', 'now'), scrub, el('span', 'rest')),
+  );
+}
+
+function drawTimes(): void {
+  const { position, duration, share } = shares();
+  const set = (name: string, text: string) => {
+    const node = stage.querySelector(name);
+    if (node) node.textContent = text;
+  };
+  set('.now', clock(position));
+  set('.rest', duration ? `-${clock(duration - position)}` : '');
+  const fill = stage.querySelector<HTMLElement>('.scrub .fill');
+  const knob = stage.querySelector<HTMLElement>('.scrub .knob');
+  if (fill) fill.style.width = `${share * 100}%`;
+  if (knob) knob.style.left = `${share * 100}%`;
+}
+
+const LANGUAGES = typeof Intl !== 'undefined' && 'DisplayNames' in Intl ? new (Intl as any).DisplayNames(['en'], { type: 'language' }) : null;
+
+function trackName(track: Track | undefined, index: number): string {
+  let language = track?.language ?? '';
+  try {
+    if (language) language = LANGUAGES?.of(language) ?? language;
+  } catch {
+    // Not a language code, so it is shown as it is.
+  }
+  return [language, track?.name, track?.format].filter(Boolean).join(', ') || `Track ${index + 1}`;
+}
+
+function drawMenu(job: Handoff, kind: 'audio' | 'subtitles'): HTMLElement {
+  const item = (id: string, label: string, chosen: boolean, choose: () => void) => {
+    const node = button(chosen ? 'item chosen' : 'item', () => {
+      choose();
+      closeMenu();
+    }, label);
+    node.dataset.id = `item-${id}`;
+    if (chosen) node.setAttribute('aria-current', 'true');
+    return node;
+  };
+  const list: HTMLElement[] = [];
+  if (kind === 'audio') {
+    const known = job.tracks.audio.length ? job.tracks.audio : [undefined];
+    known.forEach((track, index) => list.push(item(String(index), trackName(track, index), player.audio === index, () => player.setAudio(index))));
+  } else {
+    const add = (subtitle: Subtitle, label: string) =>
+      list.push(item(subtitle, label, player.subtitle === subtitle, () => player.setSubtitle(subtitle)));
+    add('off', 'Off');
+    job.tracks.text.forEach((track, index) => add(`text:${index}`, trackName(track, index)));
+    job.srt.forEach(({ file, title }) => add(`srt:${file}`, title));
+  }
+  return el('div', 'menu', ...list);
+}
+
+function showPanel(focus = true): void {
+  panelOpen = true;
+  if (screen !== 'player') return;
+  drawPlayer();
+  if (focus && !stage.contains(document.activeElement)) stage.querySelector<HTMLElement>('[data-id="pause"]')?.focus();
+  hidePanelSoon();
+}
+
+function hidePanel(): void {
+  panelOpen = false;
+  menu = null;
+  if (screen === 'player') drawPlayer();
+}
+
+function hidePanelSoon(): void {
+  clearTimeout(panelTimer);
+  panelTimer = window.setTimeout(() => {
+    if (player.status === 'paused') hidePanelSoon();
+    else hidePanel();
+  }, PANEL_TIME);
+}
+
+function openMenu(kind: 'audio' | 'subtitles'): void {
+  menu = kind;
+  drawPlayer();
+  (stage.querySelector<HTMLElement>('.item.chosen') ?? stage.querySelector<HTMLElement>('.item'))?.focus();
+}
+
+function closeMenu(): void {
+  const kind = menu;
+  menu = null;
+  drawPlayer();
+  stage.querySelector<HTMLElement>(`[data-id="${kind}"]`)?.focus();
+}
+
+// Remote
+
+function playerKey(key: string): void {
+  if (menu) {
+    if (key === 'back') closeMenu();
+    else if (key === 'ok') (document.activeElement as HTMLElement).click();
+    else if (key === 'up' || key === 'down') moveFocus(stage.querySelector('.menu')!, key);
+    return hidePanelSoon();
+  }
+  const id = (document.activeElement as HTMLElement | null)?.dataset.id;
+  const focused = panelOpen && id !== undefined;
+  switch (key) {
+    case 'left':
+    case 'right':
+      if (!focused || id === 'scrub') skip(key === 'left' ? -SKIP : SKIP);
+      else moveFocus(stage, key);
+      break;
+    case 'up':
+      if (!focused) {
+        showPanel(false);
+        stage.querySelector<HTMLElement>('[data-id="audio"]')?.focus();
+      } else moveFocus(stage, 'up');
+      break;
+    case 'down':
+      if (focused && id !== 'scrub') stage.querySelector<HTMLElement>('[data-id="scrub"]')?.focus();
+      else hidePanel();
+      break;
+    case 'ok':
+      if (focused) (document.activeElement as HTMLElement).click();
+      else {
+        player.toggle();
+        showPanel();
+      }
+      break;
+    case 'back':
+      if (panelOpen) hidePanel();
+      else stop();
+      return;
+    case 'play':
+      player.play();
+      showPanel();
+      break;
+    case 'pause':
+      player.pause();
+      showPanel();
+      break;
+    case 'stop':
+      return stop();
+    case 'rewind':
+      skip(-LONG_SKIP);
+      break;
+    case 'forward':
+      skip(LONG_SKIP);
+      break;
+  }
+  if (panelOpen) hidePanelSoon();
+}
+
+function otherKey(key: string): void {
+  if (key === 'ok') (document.activeElement as HTMLElement | null)?.click();
+  else if (['left', 'right', 'up', 'down'].includes(key)) moveFocus(stage, key as Direction);
+  else if (key === 'back') {
+    if (code) void call(`${SERVICE}/cancelPairing`);
+    else if (screen === 'ready') window.close();
+    else stop();
+  }
+}
+
+document.addEventListener('keydown', (event) => {
+  const key = KEYS[event.keyCode];
+  if (!key) return;
+  event.preventDefault();
+  if (screen === 'player' && !code) playerKey(key);
+  else if (!event.repeat || key !== 'ok') otherKey(key);
+});
+
+document.addEventListener('keyup', (event) => {
+  if (['left', 'right', 'rewind', 'forward'].includes(KEYS[event.keyCode])) finishSkip();
+});
+
+// Starting and leaving
+
+document.addEventListener('visibilitychange', () => {
+  // Leaving AirTV stops the video. The service saves the position first.
+  if (document.hidden) stop();
+  report();
+});
+
+document.addEventListener('webOSRelaunch', () => (window.webOSSystem ?? window.PalmSystem)?.activate?.());
+
+function receive(message: AppEvent & { returnValue: boolean }): void {
+  if (!message.returnValue) {
+    serviceFailed = true;
+    if (screen === 'ready') draw();
+    return;
+  }
+  serviceFailed = false;
+  switch (message.event) {
+    case 'snapshot':
+      ({ tvName, cards } = message);
+      if (screen === 'ready' && !code) draw();
+      break;
+    case 'pairing':
+      code = message.code;
+      draw();
+      break;
+    case 'handoff':
+      begin(message.handoff);
+      break;
+    case 'control':
+      control(message.control);
+      break;
+  }
+}
+
+draw();
+subscribe(`${SERVICE}/events`, receive);
+report();

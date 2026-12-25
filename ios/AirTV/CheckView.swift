@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The first build: one screen for early tests T1 (playback) and T3 (wake shortcut).
+/// One screen for the early tests, before the real library and player are built.
 struct CheckView: View {
     @EnvironmentObject private var player: PlayerModel
     @EnvironmentObject private var wake: WakeTester
+    @EnvironmentObject private var tvTester: TVTester
     @AppStorage("tvAddress") private var tvAddress = ""
     @AppStorage("shortcutName") private var shortcutName = ""
     @State private var link: String?
@@ -21,6 +22,7 @@ struct CheckView: View {
                 playback
                 automation
                 tv
+                TVSection(address: address)
                 report
             }
         }
@@ -38,7 +40,7 @@ struct CheckView: View {
         let file = URL.documentsDirectory.appending(path: "report.txt")
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
-            let text = Report.text(player: player.state, wake: wake) + "\nPosition: \(player.state.position)\n"
+            let text = Report.text(player: player.state, wake: wake, tv: tvTester) + "\nPosition: \(player.state.position)\n"
             try? text.write(to: file, atomically: true, encoding: .utf8)
         }
     }
@@ -112,9 +114,9 @@ struct CheckView: View {
 
     private var report: some View {
         Section {
-            ShareLink("Share the report", item: Report.text(player: player.state, wake: wake))
+            ShareLink("Share the report", item: Report.text(player: player.state, wake: wake, tv: tvTester))
         } header: {
-            Text("4. Report")
+            Text("6. Report")
         } footer: {
             Text("The report has no links, names or addresses.")
         }

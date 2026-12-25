@@ -1,0 +1,339 @@
+import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import https from 'https';
+import WebSocket, { WebSocketServer } from 'ws';
+import type { AppEvent, AppReport } from '../../../shared/internal';
+import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
+import { sha256 } from './certificate';
+import { log } from './log';
+import type { Positions } from './positions';
+import type { Config, Extras } from './store';
+
+const PORTS = [8766, 8767, 8768, 8769, 8770];
+const CODE_LIFE = 2 * 60 * 1000;
+const CODE_TRIES = 5;
+const MAX_DEVICES = 10;
+const CHECK_EVERY = 10000;
+const SAVE_EVERY = 5000;
+
+interface Link {
+  socket: WebSocket;
+  deviceId?: string;
+  missed: number;
+  /** Add this to one of the device's times to get the TV's time. */
+  offset: number;
+}
+
+interface Pairing {
+  link: Link;
+  deviceId: string;
+  deviceName: string;
+  code: string;
+  tries: number;
+  timer: NodeJS.Timeout;
+}
+
+/** Connects iPads and iPhones with the TV app, and remembers positions. */
+export class Hub {
+  port = 0;
+  private links = new Set<Link>();
+  private pairing?: Pairing;
+  private app?: (event: AppEvent) => void;
+  private visible = false;
+  private state: PlaybackState = IDLE;
+  private current?: Handoff;
+  private lastSaved = 0;
+
+  constructor(
+    private config: Config,
+    private positions: Positions,
+    private storage: string,
+    private appVersion: string,
+    private saveConfig: () => void,
+    private renamed: (name: string) => void,
+  ) {}
+
+  // Network
+
+  async listen(): Promise<void> {
+    const server = https.createServer({ key: this.config.key, cert: this.config.cert });
+    for (const port of PORTS) {
+      const free = await new Promise<boolean>((resolve, reject) => {
+        const failed = (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? resolve(false) : reject(error));
+        server.once('error', failed);
+        server.listen(port, () => {
+          server.removeListener('error', failed);
+          resolve(true);
+        });
+      });
+      if (!free) continue;
+      this.port = port;
+      break;
+    }
+    if (!this.port) throw Object.assign(new Error('no port'), { code: 'NO_PORT' });
+    server.on('error', () => log('Server error'));
+    new WebSocketServer({ server, path: '/v1', maxPayload: 1024 * 1024 }).on('connection', (socket) => this.accept(socket));
+    setInterval(() => this.checkLinks(), CHECK_EVERY);
+    log(`Listening on port ${this.port}`);
+  }
+
+  private accept(socket: WebSocket): void {
+    const link: Link = { socket, missed: 0, offset: 0 };
+    this.links.add(link);
+    socket.on('pong', () => (link.missed = 0));
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      this.links.delete(link);
+      if (this.pairing?.link === link) this.endPairing();
+    });
+    socket.on('message', (data) => {
+      let message: Envelope;
+      try {
+        message = JSON.parse(data.toString());
+      } catch {
+        return this.refuse(link, 'badMessage');
+      }
+      if (!message || typeof message.type !== 'string') return this.refuse(link, 'badMessage');
+      if (message.v !== VERSION) return this.refuse(link, 'version', message.id);
+      this.receive(link, message.type, message.body ?? {}, message.id);
+    });
+  }
+
+  private checkLinks(): void {
+    for (const link of this.links) {
+      if (link.missed >= 2) link.socket.terminate();
+      else {
+        link.missed += 1;
+        link.socket.ping();
+      }
+    }
+  }
+
+  private send(link: Link, type: string, body: object, id = randomBytes(6).toString('hex')): void {
+    if (link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify({ v: VERSION, type, id, body }));
+  }
+
+  private refuse(link: Link, code: ErrorCode, id?: string): void {
+    log(`Refused: ${code}`);
+    this.send(link, 'error', { code }, id);
+    link.socket.close();
+  }
+
+  private broadcast(type: string, body: object, except?: Link): void {
+    for (const link of this.links) if (link.deviceId && link !== except) this.send(link, type, body);
+  }
+
+  // Messages from an iPad or iPhone
+
+  private receive(link: Link, type: string, body: any, id: string): void {
+    if (type === 'pair.start') return this.startPairing(link, body, id);
+    if (type === 'pair.code') return this.checkCode(link, body, id);
+    if (type === 'hello') return this.welcome(link, body, id);
+    if (!link.deviceId) return this.refuse(link, 'notPaired', id);
+    switch (type) {
+      case 'key.set':
+        this.config.torboxKey = String(body.torboxKey ?? '');
+        this.saveConfig();
+        this.sendSnapshot();
+        return;
+      case 'handoff':
+        return this.handOff(link, body, id);
+      case 'control':
+        if (this.appOpen) this.app?.({ event: 'control', control: body });
+        return;
+      case 'positions':
+        return this.receivePositions(link, body.records);
+      case 'tv.rename':
+        this.rename(String(body.tvName ?? ''));
+        return;
+      case 'device.forget':
+        return this.forget(link);
+    }
+  }
+
+  private welcome(link: Link, body: any, id: string): void {
+    const device = this.config.devices.find((known) => known.id === body.deviceId);
+    const given = Buffer.from(sha256(String(body.secret ?? '')));
+    if (!device || !timingSafeEqual(given, Buffer.from(device.secretHash))) return this.refuse(link, 'notPaired', id);
+    link.deviceId = device.id;
+    link.offset = Number.isFinite(body.time) ? Date.now() - body.time : 0;
+    this.send(
+      link,
+      'welcome',
+      {
+        tvName: this.config.tvName,
+        appVersion: this.appVersion,
+        time: Date.now(),
+        state: this.state,
+        appOpen: this.appOpen,
+        hasKey: this.config.torboxKey !== '',
+        storage: this.storage,
+      },
+      id,
+    );
+    this.sendPositions(link, this.positions.receivedSince(Number(body.lastSync) || 0));
+  }
+
+  private handOff(link: Link, body: Handoff, id: string): void {
+    if (!this.app || !this.appOpen) return this.send(link, 'failed', { file: body.file, reason: 'appClosed' }, id);
+    this.savePosition();
+    this.current = body;
+    this.app({ event: 'handoff', handoff: body });
+  }
+
+  // Positions
+
+  private sendPositions(link: Link, records: PositionRecord[]): void {
+    const own = records.map((record) => ({ ...record, changed: record.changed - link.offset }));
+    this.send(link, 'positions', { records: own });
+  }
+
+  private receivePositions(link: Link, records: unknown): void {
+    if (!Array.isArray(records)) return;
+    const accepted = records
+      .slice(0, 500)
+      .filter((record) => record && typeof record.file === 'string' && Number.isFinite(record.position) && Number.isFinite(record.changed))
+      .map((record) => ({ ...record, changed: Math.min(record.changed + link.offset, Date.now()) }))
+      .filter((record) => this.positions.put(record));
+    if (!accepted.length) return;
+    this.sendSnapshot();
+    for (const other of this.links) if (other.deviceId && other !== link) this.sendPositions(other, accepted);
+  }
+
+  private savePosition(): void {
+    const { state, current } = this;
+    if (!current || !state.file || state.file !== current.file || state.position <= 0) return;
+    if (state.status === 'loading' || state.status === 'error' || state.status === 'idle') return;
+    this.lastSaved = Date.now();
+    const duration = state.duration || current.duration;
+    const watched = state.status === 'ended' || (duration > 0 && state.position / duration >= 0.9);
+    const extras: Extras = {
+      audio: state.audio,
+      subtitle: state.subtitle,
+      tracks: state.tracks,
+      srt: current.srt ?? [],
+      next: current.next ?? [],
+    };
+    const { file, title, folder } = current;
+    const record = { file, title, folder, position: state.position, duration, watched, changed: Date.now(), device: this.config.tvName };
+    if (this.positions.put(record, extras)) for (const link of this.links) if (link.deviceId) this.sendPositions(link, [record]);
+  }
+
+  // Pairing
+
+  private startPairing(link: Link, body: any, id: string): void {
+    if (!this.appOpen) return this.send(link, 'error', { code: 'appClosed' }, id);
+    this.endPairing();
+    this.pairing = {
+      link,
+      deviceId: String(body.deviceId ?? '').slice(0, 100),
+      deviceName: String(body.deviceName ?? '').slice(0, 60) || 'iPad',
+      code: String(randomInt(0, 1000000)).padStart(6, '0'),
+      tries: 0,
+      timer: setTimeout(() => this.cancelPairing(), CODE_LIFE),
+    };
+    this.app?.({ event: 'pairing', code: this.pairing.code });
+  }
+
+  private checkCode(link: Link, body: any, id: string): void {
+    const pairing = this.pairing;
+    if (!pairing || pairing.link !== link) return this.send(link, 'error', { code: 'codeExpired' }, id);
+    if (String(body.code) !== pairing.code) {
+      pairing.tries += 1;
+      if (pairing.tries >= CODE_TRIES) this.endPairing();
+      return this.send(link, 'error', { code: this.pairing ? 'wrongCode' : 'codeExpired' }, id);
+    }
+    const secret = randomBytes(32).toString('hex');
+    const others = this.config.devices.filter((device) => device.id !== pairing.deviceId);
+    this.config.devices = [...others, { id: pairing.deviceId, name: pairing.deviceName, secretHash: sha256(secret) }].slice(-MAX_DEVICES);
+    this.saveConfig();
+    link.deviceId = pairing.deviceId;
+    this.endPairing();
+    this.send(link, 'pair.done', { tvId: this.config.tvId, tvName: this.config.tvName, secret }, id);
+    log('Paired a device');
+  }
+
+  /** Called when the code runs out, or Cancel is pressed on the TV. */
+  cancelPairing(): void {
+    const link = this.pairing?.link;
+    this.endPairing();
+    if (link) this.send(link, 'error', { code: 'codeExpired' });
+  }
+
+  private endPairing(): void {
+    if (!this.pairing) return;
+    clearTimeout(this.pairing.timer);
+    this.pairing = undefined;
+    this.app?.({ event: 'pairing', code: null });
+  }
+
+  private forget(link: Link): void {
+    this.config.devices = this.config.devices.filter((device) => device.id !== link.deviceId);
+    if (!this.config.devices.length) this.config.torboxKey = '';
+    this.saveConfig();
+    this.sendSnapshot();
+    const { deviceId } = link;
+    for (const other of this.links) if (other.deviceId === deviceId) other.socket.close();
+  }
+
+  private rename(name: string): void {
+    const clean = name.trim().slice(0, 40);
+    if (!clean) return;
+    this.config.tvName = clean;
+    this.saveConfig();
+    this.renamed(clean);
+    this.sendSnapshot();
+  }
+
+  // The TV app
+
+  get appOpen(): boolean {
+    return !!this.app && this.visible;
+  }
+
+  attachApp(send: (event: AppEvent) => void): void {
+    this.app = send;
+    this.sendSnapshot();
+    if (this.pairing) send({ event: 'pairing', code: this.pairing.code });
+  }
+
+  detachApp(send: (event: AppEvent) => void): void {
+    if (this.app !== send) return;
+    this.savePosition();
+    this.app = undefined;
+    this.visible = false;
+    this.current = undefined;
+    this.state = IDLE;
+    this.cancelPairing();
+    this.broadcast('state', this.state);
+  }
+
+  /** Remembers what the TV app is playing when it starts a video by itself. */
+  playing(handoff: Handoff): void {
+    this.savePosition();
+    this.current = handoff;
+  }
+
+  report(report: AppReport): void {
+    this.visible = report.visible;
+    const before = this.state;
+    const next = report.state;
+    const changedVideo = before.file !== next.file;
+    // Going back to Ready clears the video, so its last position is saved first.
+    if (changedVideo || next.status === 'idle') this.savePosition();
+    this.state = next;
+    if (next.status !== before.status || Date.now() - this.lastSaved >= SAVE_EVERY) this.savePosition();
+    if (next.status !== before.status && (next.status === 'idle' || next.status === 'ended')) this.sendSnapshot();
+    this.broadcast('state', next);
+    if (report.started) this.broadcast('started', report.started);
+    if (report.failed) this.broadcast('failed', report.failed);
+  }
+
+  private sendSnapshot(): void {
+    this.app?.({
+      event: 'snapshot',
+      tvName: this.config.tvName,
+      cards: this.positions.continueWatching(),
+      hasKey: this.config.torboxKey !== '',
+    });
+  }
+}

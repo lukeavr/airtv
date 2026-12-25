@@ -1,0 +1,71 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: #121317; color: #F5F5F7; font: 33px/1.3 "LG Smart UI", Inter, sans-serif; }
+body.player { background: #000; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 78px; font-weight: 700; line-height: 1.15; }
+h2 { font-size: 39px; font-weight: 600; }
+button { font: inherit; color: inherit; border: 0; background: #24262D; padding: 0; }
+button:focus { outline: none; background: #F5F5F7; color: #16171A; box-shadow: 0 0 0 7px #FFB020; }
+
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#video video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; }
+#cue {
+  position: absolute; left: 160px; right: 160px; bottom: 76px;
+  text-align: center; white-space: pre-line; font-size: 54px; font-weight: 600; color: #FFF;
+  text-shadow: 3px 0 #000, -3px 0 #000, 0 3px #000, 0 -3px #000, 2px 2px #000, -2px 2px #000, 2px -2px #000, -2px -2px #000;
+}
+
+.page { position: absolute; left: 108px; right: 108px; top: 84px; bottom: 84px; display: flex; flex-direction: column; justify-content: space-between; }
+.page.centred { align-items: center; justify-content: center; text-align: center; }
+.page.centred > * + * { margin-top: 60px; }
+.page.centred h1 { font-size: 72px; max-width: 1500px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+.brand { font-size: 42px; font-weight: 700; }
+.quiet { color: #C9CBD1; font-size: 32px; }
+.headline p { font-size: 38px; color: #C2C5CC; margin-top: 15px; }
+.row { display: flex; }
+.row > * + * { margin-left: 21px; }
+.pill { min-height: 96px; padding: 0 54px; border-radius: 48px; font-size: 36px; font-weight: 600; }
+.pill + .pill { margin-left: 36px; }
+
+.cards { display: flex; overflow: hidden; margin: 14px -12px -12px; padding: 16px 12px 12px; }
+.card { flex: 0 0 544px; height: 264px; border-radius: 39px; padding: 39px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; }
+.card + .card { margin-left: 36px; }
+.card .name { font-size: 39px; font-weight: 600; line-height: 1.2; max-height: 94px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.card .left { display: block; font-size: 30px; color: #C2C5CC; margin-bottom: 18px; }
+.card .track { display: block; height: 9px; border-radius: 5px; background: #474A53; overflow: hidden; }
+.card .fill { display: block; height: 9px; background: #FFB020; }
+.card:focus .left { color: #4A4D54; }
+.card:focus .track { background: #CFD1D7; }
+.card:focus .fill { background: #C27A00; }
+
+.code { display: flex; }
+.group { display: flex; }
+.group + .group { margin-left: 60px; }
+.digit { width: 138px; height: 174px; border-radius: 36px; background: #24262D; display: flex; align-items: center; justify-content: center; font-size: 96px; font-weight: 600; }
+.digit + .digit { margin-left: 21px; }
+
+.waiting { position: absolute; left: 0; right: 0; top: 460px; display: flex; flex-direction: column; align-items: center; }
+.waiting .name { margin-top: 40px; font-size: 42px; font-weight: 600; max-width: 1500px; text-align: center; }
+.spinner { width: 84px; height: 84px; border-radius: 50%; border: 9px solid rgba(255, 255, 255, .25); border-top-color: #FFB020; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+.panel { position: absolute; left: 84px; right: 84px; bottom: 72px; border-radius: 51px; padding: 42px 51px; background: rgba(20, 21, 26, .86); border: 1px solid rgba(255, 255, 255, .14); }
+.panel .top { display: flex; align-items: center; justify-content: space-between; }
+.panel .title { font-size: 48px; font-weight: 700; max-width: 1250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.round { width: 102px; height: 102px; border-radius: 51px; background: #33363F; display: flex; align-items: center; justify-content: center; }
+.icon { width: 46px; height: 46px; }
+.icon svg { display: block; width: 46px; height: 46px; }
+.times { display: flex; align-items: center; margin-top: 30px; font-size: 32px; font-variant-numeric: tabular-nums; }
+.scrub, .scrub:focus { flex: 1; height: 44px; margin: 0 30px; background: none; box-shadow: none; display: flex; align-items: center; }
+.scrub .line { position: relative; display: block; width: 100%; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .3); }
+.scrub .fill { display: block; height: 12px; border-radius: 6px; background: #FFB020; }
+.scrub .knob { position: absolute; top: 50%; width: 27px; height: 27px; margin: -13px 0 0 -13px; border-radius: 50%; background: #FFF; }
+.scrub:focus .knob { box-shadow: 0 0 0 7px #FFB020; }
+
+.menu { position: absolute; right: 0; bottom: calc(100% + 24px); width: 760px; max-height: 620px; overflow: hidden; border-radius: 39px; padding: 18px; background: rgba(20, 21, 26, .95); border: 1px solid rgba(255, 255, 255, .14); }
+.item { display: block; width: 100%; min-height: 84px; padding: 12px 36px; border-radius: 27px; background: none; text-align: left; font-size: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item + .item { margin-top: 8px; }
+.item.chosen::before { content: "✓"; display: inline-block; width: 48px; }
+.item:not(.chosen) { padding-left: 84px; }

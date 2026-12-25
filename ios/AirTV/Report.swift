@@ -3,13 +3,13 @@ import UIKit
 /// The text shared after testing. It never holds links, names or network addresses.
 @MainActor
 enum Report {
-    static func text(player: PlayerSnapshot, wake: WakeTester) -> String {
+    static func text(player: PlayerSnapshot, wake: WakeTester, tv: TVTester) -> String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         let device = UIDevice.current
         var lines = [
-            "AirTV first build report",
+            "AirTV test report",
             "App \(version) (\(build)), \(device.model), \(device.systemName) \(device.systemVersion)",
             "",
             "Playback",
@@ -32,6 +32,8 @@ enum Report {
         if wake.runs.isEmpty { lines.append("Not tested") }
         lines += ["", "Waking the TV"]
         lines += wake.notes.isEmpty ? ["Not tested"] : wake.notes
+        lines += ["", "TV"]
+        lines += tv.notes.isEmpty ? ["Not tested"] : tv.notes
         return lines.joined(separator: "\n")
     }
 }

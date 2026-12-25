@@ -1,0 +1,93 @@
+import Foundation
+
+/// Messages between this app and AirTV on the TV. They match `shared/protocol.ts`.
+enum Message {
+    static let version = 1
+
+    struct Envelope<Body: Encodable>: Encodable {
+        var v = Message.version
+        var type: String
+        var id: String
+        var body: Body
+    }
+
+    struct Header: Decodable {
+        var type: String
+        var id: String
+    }
+
+    struct Content<Body: Decodable>: Decodable {
+        var body: Body
+    }
+
+    struct Empty: Codable {}
+    struct Problem: Codable { var code: String }
+    struct PairStart: Codable { var deviceId: String; var deviceName: String }
+    struct PairCode: Codable { var code: String }
+    struct PairDone: Codable { var tvId: String; var tvName: String; var secret: String }
+    struct Hello: Codable { var deviceId: String; var secret: String; var time: Double; var lastSync: Double }
+    struct KeySet: Codable { var torboxKey: String }
+    struct Started: Codable { var file: String; var position: Double; var loadTime: Double }
+    struct Failed: Codable { var file: String; var reason: String }
+
+    struct Welcome: Codable {
+        var tvName: String
+        var appVersion: String
+        /// The TV's clock, in milliseconds since 1970.
+        var time: Double
+        var state: State
+        var appOpen: Bool
+        var hasKey: Bool
+        var storage: String?
+    }
+
+    struct Track: Codable, Equatable { var language: String; var name: String; var format: String }
+    struct Tracks: Codable, Equatable { var audio: [Track] = []; var text: [Track] = [] }
+    struct FileRef: Codable, Equatable { var file: String; var title: String }
+
+    struct Handoff: Codable {
+        var file: String
+        var link: String
+        var title: String
+        var folder = ""
+        var position: Double
+        var duration: Double
+        var audio = 0
+        var subtitle = "off"
+        var srt: [FileRef] = []
+        var next: [FileRef] = []
+        var tracks = Tracks()
+        var deviceName: String
+        /// When this device reaches `position`, on the TV's clock.
+        var playAt: Double?
+    }
+
+    struct State: Codable, Equatable {
+        var status: String
+        var file: String?
+        var title: String?
+        var position: Double
+        var duration: Double
+        var audio: Int
+        var subtitle: String
+        var tracks: Tracks
+    }
+
+    struct Control: Encodable {
+        enum Value: Encodable {
+            case number(Double)
+            case text(String)
+
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.singleValueContainer()
+                switch self {
+                case .number(let value): try container.encode(value)
+                case .text(let value): try container.encode(value)
+                }
+            }
+        }
+
+        var action: String
+        var value: Value?
+    }
+}

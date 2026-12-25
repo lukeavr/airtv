@@ -1,5 +1,6 @@
 .DS_Store
 build/
+dist/
 *.xcodeproj/
 ios/AirTV/Info.plist
 node_modules/
