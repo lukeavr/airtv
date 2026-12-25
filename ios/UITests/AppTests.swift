@@ -85,6 +85,58 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /// Pairs with the simulated TV (`Fixtures/tv.mjs`), hands a video over, uses the remote and brings the video back.
+    func testTV() throws {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        enterKey("sample-box-pass")
+        open("Drakensberg holiday", "Part 1")
+        waitForPosition(past: 3)
+        press("Play on TV")
+        takePicture("play-on")
+        app.buttons["Add a TV"].firstMatch.tap()
+        let address = app.textFields["Such as 192.0.2.10"]
+        XCTAssert(address.waitForExistence(timeout: 5))
+        address.tap()
+        address.typeText("127.0.0.1")
+        app.buttons["Connect"].firstMatch.tap()
+        let code = app.textFields["Six digits"]
+        XCTAssert(code.waitForExistence(timeout: 20))
+        takePicture("tv-code")
+        code.tap()
+        code.typeText(try askTV("code"))
+
+        // The video that was playing moves over by itself.
+        let position = app.staticTexts["tvPosition"]
+        XCTAssert(position.waitForExistence(timeout: 40))
+        XCTAssertEqual(try askTV("status"), "playing")
+        sleep(1)
+        takePicture("remote")
+        app.buttons["Pause"].firstMatch.tap()
+        XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertEqual(try askTV("status"), "paused")
+        app.buttons["Play"].firstMatch.tap()
+
+        // The TV keeps playing behind the library.
+        app.buttons["Back to the library"].firstMatch.tap()
+        let bar = app.buttons.matching(NSPredicate(format: "label CONTAINS 'On Living room TV'")).firstMatch
+        XCTAssert(bar.waitForExistence(timeout: 5))
+        takePicture("tv-bar")
+        bar.tap()
+        XCTAssert(position.waitForExistence(timeout: 5))
+
+        app.buttons["Play here"].firstMatch.tap()
+        waitForPosition(past: 5)
+        sleep(2)
+        XCTAssertEqual(try askTV("status"), "stopped")
+        press("close")
+    }
+
+    private func askTV(_ what: String) throws -> String {
+        try String(contentsOf: URL(string: "http://localhost:9301/\(what)")!, encoding: .utf8)
+    }
+
     func testEndAndRefusedLink() throws {
         app.launchArguments = ["-reset"]
         app.launch()

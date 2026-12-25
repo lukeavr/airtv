@@ -85,7 +85,7 @@ export class SimulatedTV {
   luna = [];
   errors = [];
 
-  async startService() {
+  async startService(torbox = `http://localhost:${BOX_PORT}`) {
     this.service = spawn(process.env.TV_NODE ?? process.execPath, [join(root, 'dist/service/service.js')], {
       stdio: ['ignore', 'inherit', 'inherit'],
       env: {
@@ -93,7 +93,7 @@ export class SimulatedTV {
         NODE_PATH: join(root, 'test/stub'),
         STUB_PORT: String(STUB_PORT),
         STUB_DATABASE: this.database,
-        AIRTV_TORBOX: `http://localhost:${BOX_PORT}`,
+        AIRTV_TORBOX: torbox,
       },
     });
     await until('the service', () => this.call('log').then(() => true, () => false));

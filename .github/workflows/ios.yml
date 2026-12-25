@@ -78,6 +78,8 @@ jobs:
     needs: build
     runs-on: xcode-27
     timeout-minutes: 30
+    env:
+      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     defaults:
       run:
         working-directory: ios
@@ -110,6 +112,9 @@ jobs:
         run: |
           node Fixtures/torbox.mjs > torbox.log 2>&1 &
           server=$!
+          (cd ../tv && npm ci && npm run build) > tv.log 2>&1
+          node Fixtures/tv.mjs >> tv.log 2>&1 &
+          tv=$!
           mkdir -p build/pictures
           result=0
           for name in iPad iPhone; do
@@ -131,7 +136,8 @@ jobs:
             python3 ../scripts/check-picture.py build/player.bmp || result=1
             xcrun simctl shutdown "$device"
           done
-          kill $server
+          kill $server $tv || true
+          tail -20 tv.log
           exit $result
 
       # Small copies in the log, so that they can be looked at without downloading anything. The videos are made up.
