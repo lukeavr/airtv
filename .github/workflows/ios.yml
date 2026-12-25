@@ -86,6 +86,7 @@ jobs:
             | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
 
       - name: Use the app on a simulated iPad and iPhone
+        timeout-minutes: 20
         run: |
           node Fixtures/torbox.mjs > torbox.log 2>&1 &
           server=$!
@@ -102,7 +103,7 @@ jobs:
             TEST_RUNNER_PICTURES="$PWD/build/pictures/$name" xcodebuild test-without-building -project AirTV.xcodeproj -scheme AirTV \
               -destination "id=$device" -derivedDataPath build/simulator -clonedSourcePackagesDirPath build/packages \
               > "test-$name.log" 2>&1 || result=1
-            grep -E "error:|Test Case|Event:|Executed" "test-$name.log" || true
+            grep -E "error:|Test Case|Event:|Executed|    t = " "test-$name.log" || true
             sips -s format bmp "build/pictures/$name-player.png" --out build/player.bmp > /dev/null
             python3 ../scripts/check-picture.py build/player.bmp || result=1
             xcrun simctl shutdown "$device"
