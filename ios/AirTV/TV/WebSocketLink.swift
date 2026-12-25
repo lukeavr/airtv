@@ -68,7 +68,7 @@ final class WebSocketLink {
     }
 
     func open(limit: Double = 5) async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             opening = continuation
             connection.start(queue: .global(qos: .userInitiated))
             Task {

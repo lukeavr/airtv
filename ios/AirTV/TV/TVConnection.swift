@@ -12,7 +12,8 @@ final class TVConnection {
     var onClose: () -> Void = {}
 
     private var link: WebSocketLink?
-    private var waiting: [String: CheckedContinuation<(type: String, data: Data), Error>] = [:]
+    private typealias Waiting = CheckedContinuation<(type: String, data: Data), Error>
+    private var waiting: [String: Waiting] = [:]
 
     static var now: Double { Date.now.timeIntervalSince1970 * 1000 }
 
@@ -57,7 +58,7 @@ final class TVConnection {
     func request<Reply: Decodable>(_ type: String, _ body: some Encodable, limit: Double = 10) async throws -> Reply {
         guard link != nil else { throw TVError.closed }
         let id = UUID().uuidString
-        let reply = try await withCheckedThrowingContinuation { continuation in
+        let reply = try await withCheckedThrowingContinuation { (continuation: Waiting) in
             waiting[id] = continuation
             send(type, body, id: id)
             Task {

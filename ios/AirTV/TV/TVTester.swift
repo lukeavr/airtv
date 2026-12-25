@@ -19,7 +19,9 @@ final class TVTester: ObservableObject {
     private var port: Int?
     /// Loading times on the TV, newest last, for working out how far ahead to start.
     private var loadTimes: [Double] = []
-    private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
+    private typealias Starting = CheckedContinuation<Result<Message.Started, TVError>, Never>
+    private var starting: Starting?
+    private var pairingTries = 0
 
     private init() {
         connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
@@ -80,6 +82,7 @@ final class TVTester: ObservableObject {
     private func openConnection() async throws {
         try await connection.open(host: host, port: port, fingerprint: paired?.fingerprint)
         guard let paired else {
+            pairingTries = 0
             startPairing()
             return
         }
@@ -92,6 +95,7 @@ final class TVTester: ObservableObject {
             note("The TV did not recognise this device (\(code)), so it is paired again")
             self.paired = nil
             try await connection.open(host: host, port: port, fingerprint: nil)
+            pairingTries = 0
             startPairing()
         }
     }
@@ -138,9 +142,11 @@ final class TVTester: ObservableObject {
     func checkPower() {
         run {
             do {
-                self.note("Power state: \(try await self.remote.powerState())")
+                let state = try await self.remote.powerState()
+                self.note("Power state: \(state)")
             } catch {
-                self.note("Power state: \(self.summary(error)). Answers on port 3001: \(yes(await TVProbe.answers(at: self.host)))")
+                let answers = await TVProbe.answers(at: self.host)
+                self.note("Power state: \(self.summary(error)). Answers on port 3001: \(yes(answers))")
             }
         }
     }
@@ -199,7 +205,7 @@ final class TVTester: ObservableObject {
             playAt: sent + lead * 1000 + connection.clockDifference
         ))
         status = "Loading on the TV"
-        let result = await withCheckedContinuation { continuation in
+        let result = await withCheckedContinuation { (continuation: Starting) in
             starting = continuation
             Task {
                 try? await Task.sleep(for: .seconds(max(30, lead + 25)))
@@ -256,6 +262,15 @@ final class TVTester: ObservableObject {
             finishStart(.failure(.refused(reason)))
         case "error":
             let code = TVConnection.body(Message.Problem.self, data)?.code ?? "unknown"
+            if code == "appClosed", needsCode, pairingTries < 8 {
+                // The TV app can still be opening.
+                pairingTries += 1
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    startPairing()
+                }
+                return
+            }
             needsCode = false
             note("The TV reported: \(code)")
         default:
