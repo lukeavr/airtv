@@ -36,6 +36,14 @@ final class AppTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'SRT'")).firstMatch.tap()
 
         // Skips, and resumes from there after closing.
+        // Two quick taps on the right skip 10 seconds, and a two-finger tap pauses.
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.4))
+        right.doubleTap()
+        takePicture("ripple")
+        app.windows.firstMatch.twoFingerTap()
+        XCTAssert(app.buttons["Play"].waitForExistence(timeout: 3))
+        app.windows.firstMatch.twoFingerTap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 3))
         for _ in 0..<8 { press("Forward 10 seconds") }
         waitForPosition(past: 80)
         takePicture("player-subtitles")

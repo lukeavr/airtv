@@ -35,6 +35,9 @@ struct PlayerSnapshot: Equatable {
     var stalled = 0.0
     /// The part of that spent waiting for more of the video to arrive.
     var waited = 0.0
+    /// How many skips there were, and the total time until the picture moved again.
+    var seeks = 0
+    var seekTime = 0.0
     /// How fast the video arrives, in megabits a second, and how much is ready to play, in seconds.
     var speed = 0.0
     var ahead = 0.0
@@ -63,6 +66,7 @@ final class MPVCore {
     private var loadedAt = 0.0
     private var lastSample: (time: Double, position: Double)?
     private var ticks = 0
+    private var seekStart: Double?
     private let onChange: (PlayerSnapshot) -> Void
 
     init(layer: MetalLayer, onChange: @escaping (PlayerSnapshot) -> Void) {
@@ -89,11 +93,12 @@ final class MPVCore {
     }
 
     /// Lets go of the video and its connection.
-    func stop(turn: Int) {
+    func stop(turn: Int, done: @escaping () -> Void) {
         queue.async {
             self.run(["stop"])
             self.readEvents()
             self.reset(turn)
+            done()
         }
     }
 
@@ -103,11 +108,13 @@ final class MPVCore {
         snapshot.engine = engine
         snapshot.turn = turn
         lastSample = nil
+        seekStart = nil
     }
 
     func seek(to position: Double) {
         queue.async {
             self.lastSample = nil
+            self.seekStart = self.seekStart ?? Self.now
             self.run(["seek", String(position), "absolute+exact"])
         }
     }
@@ -173,6 +180,11 @@ final class MPVCore {
             // Separate subtitle files are read as UTF-8, or as Windows-1252 if that fails.
             ("sub-codepage", "cp1252"),
             ("video-rotate", "no"),
+            // Without this, mpv mixes its sound with other apps. They would keep playing, and Control Centre would not show the video.
+            ("audio-exclusive", "yes"),
+            // Drawing programs made for one video are kept, so that the next one starts sooner.
+            ("gpu-shader-cache", "yes"),
+            ("gpu-shader-cache-dir", URL.cachesDirectory.appending(path: "shaders").path(percentEncoded: false)),
             ("sid", "no"),
         ]
         for (name, value) in options where mpv_set_option_string(handle, name, value) < 0 {
@@ -214,7 +226,7 @@ final class MPVCore {
     }
 
     private func measureStall() {
-        guard snapshot.startTime != nil, !snapshot.paused, !snapshot.ended else {
+        guard snapshot.startTime != nil, !snapshot.paused, !snapshot.ended, seekStart == nil else {
             lastSample = nil
             return
         }
@@ -241,6 +253,11 @@ final class MPVCore {
             case MPV_EVENT_PLAYBACK_RESTART:
                 if snapshot.startTime == nil { snapshot.startTime = Self.now - loadedAt }
                 lastSample = nil
+                if let start = seekStart {
+                    snapshot.seeks += 1
+                    snapshot.seekTime += Self.now - start
+                    seekStart = nil
+                }
             case MPV_EVENT_END_FILE:
                 let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee
                 if let end, end.reason == MPV_END_FILE_REASON_ERROR {

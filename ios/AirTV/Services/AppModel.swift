@@ -23,6 +23,8 @@ final class AppModel {
     var needsNewKey = false
 
     private var downloads: [FileID.Kind: [Download]] = [:]
+    @ObservationIgnored private var searchIndex: SearchIndex?
+    @ObservationIgnored private var building: Task<Void, Never>?
     private var refreshed: Date?
     private var refreshedFresh: Date?
 
@@ -48,7 +50,7 @@ final class AppModel {
                 hasLibrary = true
             }
         }
-        rebuild()
+        library = Library(allDownloads, showHidden: settings.showHidden)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.usesMobileData = path.status == .satisfied && path.usesInterfaceType(.cellular)
@@ -85,7 +87,9 @@ final class AppModel {
         hasLibrary = false
         problems = []
         refreshed = nil
-        rebuild()
+        building?.cancel()
+        library = Library()
+        searchIndex = nil
         positions = Positions()
         SavedFile<Positions>("positions").delete()
         folderTracks = [:]
@@ -113,21 +117,26 @@ final class AppModel {
         let begin = Date.now
         let torbox = TorBox(key: key)
         var failures: [(kind: FileID.Kind, error: TorBoxError)] = []
-        await withTaskGroup(of: (FileID.Kind, Result<[Download], Error>).self) { group in
+        var hasChanged = false
+        await withTaskGroup(of: LoadedList.self) { group in
             for kind in FileID.Kind.allCases {
                 group.addTask {
-                    do { return (kind, .success(try await torbox.downloads(kind, fresh: fresh))) }
-                    catch { return (kind, .failure(error)) }
+                    do { return LoadedList(kind: kind, result: .success(try await torbox.downloads(kind, fresh: fresh))) }
+                    catch { return LoadedList(kind: kind, result: .failure(error)) }
                 }
             }
-            for await (kind, result) in group {
-                switch result {
+            for await loaded in group {
+                let kind = loaded.kind
+                switch loaded.result {
                 case .success(let list):
-                    downloads[kind] = list
-                    hasLibrary = true
-                    rebuild()
-                    let file = Self.file(for: kind)
-                    Task.detached { file.save(list) }
+                    if downloads[kind] != list {
+                        downloads[kind] = list
+                        hasChanged = true
+                        let file = Self.file(for: kind)
+                        Task.detached { file.save(list) }
+                        // The first time, each list appears as it arrives.
+                        if library.items.isEmpty { await rebuild() }
+                    }
                     let files = list.reduce(0) { $0 + $1.files.count }
                     log("List \(kind.rawValue): \(list.count) downloads, \(files) files, \(seconds(Date.now.timeIntervalSince(begin)))")
                 case .failure(let error):
@@ -137,6 +146,8 @@ final class AppModel {
                 }
             }
         }
+        if hasChanged { await rebuild() }
+        if failures.count < FileID.Kind.allCases.count { hasLibrary = true }
         isOffline = failures.contains { $0.error == .offline }
         needsNewKey = failures.contains { $0.error == .key }
         problems = failures.filter { $0.error != .offline && $0.error != .key }
@@ -148,9 +159,28 @@ final class AppModel {
         }
     }
 
-    func rebuild() {
-        let all = FileID.Kind.allCases.flatMap { downloads[$0] ?? [] }
-        library = Library(all, showHidden: settings.showHidden)
+    private var allDownloads: [Download] { FileID.Kind.allCases.flatMap { downloads[$0] ?? [] } }
+
+    /// Arranges the library again, away from the main thread so that the screen stays smooth.
+    func rebuild() async {
+        building?.cancel()
+        let (all, showHidden) = (allDownloads, settings.showHidden)
+        let task = Task {
+            let made = await Task.detached {
+                let library = Library(all, showHidden: showHidden)
+                return (library: library, index: SearchIndex(library))
+            }.value
+            guard !Task.isCancelled else { return }
+            (library, searchIndex) = (made.library, made.index)
+        }
+        building = task
+        await task.value
+    }
+
+    func search(_ text: String) -> [LibraryItem] {
+        let index = searchIndex ?? SearchIndex(library)
+        searchIndex = index
+        return index.search(text)
     }
 
     // MARK: Links
@@ -190,6 +220,13 @@ final class AppModel {
 
     private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
     private func log(_ text: String) { EventLog.shared.add(text) }
+}
+
+/// One of TorBox's lists. This must stay a struct: when the kind was passed beside the result in a pair,
+/// Swift 6.3's optimiser gave every list the first kind.
+private struct LoadedList: Sendable {
+    var kind: FileID.Kind
+    var result: Result<[Download], Error>
 }
 
 /// Choices kept between launches.

@@ -102,7 +102,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var results: some View {
-        let found = app.library.search(search)
+        let found = app.search(search)
         if found.isEmpty {
             ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
         } else {

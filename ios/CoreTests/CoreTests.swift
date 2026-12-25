@@ -27,6 +27,20 @@ import Testing
     }
 }
 
+@Suite struct SpeedTests {
+    /// About the size of a real library. The limit is loose, because GitHub's machines vary.
+    @Test func largeLibrary() {
+        let downloads = (0..<360).map { number in
+            let name = "Sea.Life.S0\(number % 9 + 1).1080p.WEB-DL.DDP5.1.H.264-GRP\(number)"
+            return download(number, name, (0..<21).map { file($0, "\(name)/Sea.Life.S01E\(10 + $0).The.Long.Name.1080p.WEB-DL.H.264-GRP.mkv") })
+        }
+        var library = Library()
+        let time = ContinuousClock().measure { library = Library(downloads) }
+        #expect(library.videos.count == 7560)
+        #expect(time < .seconds(4))
+    }
+}
+
 private func file(_ id: Int, _ path: String, _ size: Int64 = 1_000_000_000) -> Download.File { .init(id: id, path: path, size: size) }
 
 private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Download.File]) -> Download {
@@ -80,7 +94,7 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
     }
 
     @Test func search() {
-        let library = Library(downloads)
+        let library = SearchIndex(Library(downloads))
         #expect(library.search("cafe").map(\.name) == ["Café"])
         #expect(library.search("DRAKENS 10").map(\.name) == ["Part 10"])
         #expect(library.search("  ").isEmpty)

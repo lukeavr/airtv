@@ -54,11 +54,18 @@ final class PlayerModel {
         core.load(request, turn: turn)
     }
 
-    func stop() {
+    /// `isLast` hands the sound back to other apps. Between two videos, AirTV keeps it.
+    func stop(isLast: Bool = false) {
         turn += 1
-        core.stop(turn: turn)
+        let turn = turn
+        core.stop(turn: turn) {
+            Task { @MainActor in
+                // iOS refuses this while sound is still playing, so it waits until the player has stopped.
+                guard isLast, PlayerModel.shared.turn == turn else { return }
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
         state = PlayerSnapshot()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func play() { core.setPaused(false) }

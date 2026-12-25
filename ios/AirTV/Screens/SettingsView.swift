@@ -34,7 +34,7 @@ struct SettingsView: View {
                 }
                 Section("Library") {
                     Toggle("Show hidden files", isOn: $settings.showHidden)
-                        .onChange(of: settings.showHidden) { app.rebuild() }
+                        .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
                 }
                 Section {
                     ShareLink("Share a problem report", item: EventLog.shared.report)

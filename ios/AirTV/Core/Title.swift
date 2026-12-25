@@ -1,64 +1,77 @@
 import Foundation
 
 /// Makes a readable title from a file or folder name.
+///
+/// A library can hold thousands of files, so this uses `NSRegularExpression`, which is many times faster than Swift's own `Regex`.
 enum Title {
     static func tidy(file name: String) -> String { tidy((name as NSString).deletingPathExtension, original: name) }
     static func tidy(folder name: String) -> String { tidy(name, original: name) }
 
     private static func tidy(_ name: String, original: String) -> String {
-        var text = name.replacingOccurrences(of: "_", with: " ")
         // A dot stays only between two single digits, as in 5.1.
-        text = text.replacing(#/(?<before>.?.?)\.(?<after>\d?\d?)/#) { match in
-            let (before, after) = (Array(match.before), Array(match.after))
-            let single = before.last?.isNumber == true && (before.count < 2 || !before[0].isNumber) && after.count == 1
-            return "\(match.before)\(single ? "." : " ")\(match.after)"
-        }
-        text = text.replacing(#/^\s*\[[^\]]*\]/#, with: "")
-
-        var result: String
-        if let match = text.firstMatch(of: episode) {
-            let show = clean(text[..<match.range.lowerBound])
-            let number = match.season.flatMap { Int($0) } ?? match.otherSeason.flatMap { Int($0) } ?? 0
-            let first = match.episode.flatMap { Int($0) } ?? match.otherEpisode.flatMap { Int($0) } ?? 0
-            let last = match.last.flatMap { Int($0) }.map { "-\($0)" } ?? ""
-            let name = clean(beforeTechnicalWords(text[match.range.upperBound...]))
-            result = [show, "S\(number) E\(first)\(last)", name].filter { !$0.isEmpty }.joined(separator: ", ")
-        } else {
-            let start = beforeTechnicalWords(text[...])
-            result = clean(start)
-            if let year = lastYear(in: start) {
-                let before = clean(start[..<year.lowerBound])
-                if !before.isEmpty { result = "\(before) (\(start[year]))" }
+        let text = replace(group, in: replace(dot, in: name.replacingOccurrences(of: "_", with: " "), with: " "), with: "") as NSString
+        let result: String
+        if let match = first(episode, in: text, from: 0) {
+            let number = { (group: Int) -> Int? in
+                let range = match.range(at: group)
+                return range.location == NSNotFound ? nil : Int(text.substring(with: range))
             }
+            let show = clean(text.substring(to: match.range.location))
+            let last = number(3).map { "-\($0)" } ?? ""
+            let name = clean(beforeTechnicalWords(text.substring(from: NSMaxRange(match.range)) as NSString))
+            let place = "S\(number(1) ?? number(4) ?? 0) E\(number(2) ?? number(5) ?? 0)\(last)"
+            result = [show, place, name].filter { !$0.isEmpty }.joined(separator: ", ")
+        } else {
+            let start = beforeTechnicalWords(text) as NSString
+            result = withYear(start) ?? clean(start as String)
         }
         return result.isEmpty ? original : result
     }
 
-    nonisolated(unsafe) private static let episode =
-        #/\b(?:[Ss](?<season>\d{1,2}) ?[Ee](?<episode>\d{1,3})(?:-?[Ee](?<last>\d{1,3}))?|(?<otherSeason>\d{1,2})[xX](?<otherEpisode>\d{2,3}))\b/#
+    private static let dot = pattern(#"(?<!(?<!\d)\d)\.|\.(?!\d(?!\d))"#)
+    private static let group = pattern(#"^\s*\[[^\]]*\]"#)
+    private static let episode = pattern(#"\b(?:[Ss](\d{1,2}) ?[Ee](\d{1,3})(?:-?[Ee](\d{1,3}))?|(\d{1,2})[xX](\d{2,3}))\b"#)
+    private static let year = pattern(#"\b(?:19|20)\d{2}\b"#)
+    private static let emptyBrackets = pattern(#"[(\[{]\s*[)\]}]"#)
+    private static let spaces = pattern(#"\s+"#)
 
     // WEB, DV and PROPER count only in capitals, because they are also ordinary words.
-    nonisolated(unsafe) private static let technical = #/
-        \b(?: (?i: 480p | 720p | 1080[pi] | 2160p | 4k | uhd | blu-?ray | bdrip | brrip | web-?rip | web[\ \-]dl | hdtv | dvdrip | remux
-        | hdr | hdr10\+? | [xh]\ ?26[45] | hevc | avc | av1 | aac | e?ac-?3 | ddp | dts | truehd | atmos | 10-?bit | repack )
-        | WEB | DV | PROPER | DDP?\d | AAC\d )(?!\w)
-        /#
+    private static let technical = pattern(
+        #"\b(?:(?i:480p|720p|1080[pi]|2160p|4k|uhd|blu-?ray|bdrip|brrip|web-?rip|web[ -]dl|hdtv|dvdrip|remux|hdr|hdr10\+?"#
+            + #"|[xh] ?26[45]|hevc|avc|av1|aac|e?ac-?3|ddp|dts|truehd|atmos|10-?bit|repack)|WEB|DV|PROPER|DDP?\d|AAC\d)(?!\w)"#
+    )
 
-    private static func beforeTechnicalWords(_ text: Substring) -> Substring {
-        text.firstMatch(of: technical).map { text[..<$0.range.lowerBound] } ?? text
+    private static let latestYear = Calendar(identifier: .gregorian).component(.year, from: .now) + 1
+
+    private static func pattern(_ text: String) -> NSRegularExpression {
+        do { return try NSRegularExpression(pattern: text) } catch { fatalError("Bad pattern: \(text)") }
     }
 
-    /// The last year that comes after the first word.
-    private static func lastYear(in text: Substring) -> Range<Substring.Index>? {
-        let next = Calendar(identifier: .gregorian).component(.year, from: .now) + 1
-        return text.matches(of: #/\b(?:19|20)\d{2}\b/#).last { match in
-            Int(match.output).map { $0 <= next } == true && !clean(text[..<match.range.lowerBound]).isEmpty
-        }?.range
+    private static func first(_ pattern: NSRegularExpression, in text: NSString, from start: Int) -> NSTextCheckingResult? {
+        pattern.firstMatch(in: text as String, range: NSRange(location: start, length: text.length - start))
     }
 
-    private static func clean(_ text: Substring) -> String {
-        text.replacing(#/[\(\[\{]\s*[\)\]\}]/#, with: " ")
-            .replacing(#/\s+/#, with: " ")
-            .trimmingCharacters(in: CharacterSet(charactersIn: " -–.,([{"))
+    private static func replace(_ pattern: NSRegularExpression, in text: String, with new: String) -> String {
+        pattern.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: text.utf16.count), withTemplate: new)
+    }
+
+    private static func beforeTechnicalWords(_ text: NSString) -> String {
+        first(technical, in: text, from: 0).map { text.substring(to: $0.range.location) } ?? text as String
+    }
+
+    /// The text before the last year that comes after the first word, then that year in brackets.
+    private static func withYear(_ text: NSString) -> String? {
+        for match in year.matches(in: text as String, range: NSRange(location: 0, length: text.length)).reversed() {
+            let found = text.substring(with: match.range)
+            let before = clean(text.substring(to: match.range.location))
+            if !before.isEmpty, let number = Int(found), number <= latestYear { return "\(before) (\(found))" }
+        }
+        return nil
+    }
+
+    private static let edges = CharacterSet(charactersIn: " -–.,([{")
+
+    private static func clean(_ text: String) -> String {
+        replace(spaces, in: replace(emptyBrackets, in: text, with: " "), with: " ").trimmingCharacters(in: edges)
     }
 }

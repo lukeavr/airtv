@@ -27,6 +27,8 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var tracksChosen = false
     @ObservationIgnored private var renewedAt: Date?
     @ObservationIgnored private var isRecovering = false
+    @ObservationIgnored private let nowPlaying = NowPlaying()
+    @ObservationIgnored private var openedFileAfter: Double?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var watcher: Task<Void, Never>?
 
@@ -49,6 +51,12 @@ final class PlayerSession: Identifiable {
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
         open(at: resumeAt)
+        nowPlaying.start(.init(
+            play: { [weak self] in if self?.player.state.paused == true { self?.togglePause() } },
+            pause: { [weak self] in if self?.player.state.paused == false { self?.togglePause() } },
+            skip: { [weak self] in self?.seek(to: (self?.position ?? 0) + $0) },
+            seek: { [weak self] in self?.seek(to: $0) }
+        ))
         watcher = Task { [weak self] in
             while !Task.isCancelled {
                 self?.check()
@@ -62,7 +70,8 @@ final class PlayerSession: Identifiable {
         logResult()
         work?.cancel()
         watcher?.cancel()
-        player.stop()
+        nowPlaying.stop()
+        player.stop(isLast: true)
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -85,6 +94,7 @@ final class PlayerSession: Identifiable {
         tracksChosen = false
         waitingSince = .now
         openedAt = .now
+        openedFileAfter = nil
         player.stop()
         let video = video
         work = Task {
@@ -190,17 +200,24 @@ final class PlayerSession: Identifiable {
         let state = player.state
         if !isRecovering { follow(state) }
         showWaiting(state)
+        if phase == .playing || phase == .ended, state.duration > 0 {
+            nowPlaying.update(
+                title: video.title, folder: video.folderName, position: state.position, duration: state.duration,
+                isPlaying: player.isPlaying && !state.buffering
+            )
+        }
     }
 
     private func follow(_ state: PlayerSnapshot) {
         if state.loaded, !tracksChosen {
             tracksChosen = true
+            openedFileAfter = Date.now.timeIntervalSince(openedAt)
             chooseRememberedTracks()
         }
         if phase == .opening, state.startTime != nil {
             phase = .playing
             savedAt = .now
-            log("Started in \(seconds(Date.now.timeIntervalSince(openedAt))), link \(seconds(linkTime)), from \(resumeAt > 0 ? "a saved place" : "the start")")
+            log("Started in \(seconds(Date.now.timeIntervalSince(openedAt))), link \(seconds(linkTime)), file open at \(seconds(openedFileAfter ?? 0)), from \(resumeAt > 0 ? "a saved place" : "the start")")
         }
         if phase == .opening || phase == .playing, state.failure != nil { return recover() }
         if phase == .playing, state.ended {
@@ -266,6 +283,7 @@ final class PlayerSession: Identifiable {
         let tracks = state.tracks.map { "\($0.kind.rawValue) \($0.codec)\($0.selected ? " (on)" : "")" }.joined(separator: ", ")
         log("Played: \(state.height) lines, decoder \(state.decoder), \(tracks)")
         log("Stalled \(seconds(state.stalled)), of which \(seconds(state.waited)) waiting for the network. "
+            + "Skips: \(state.seeks), \(seconds(state.seeks > 0 ? state.seekTime / Double(state.seeks) : 0)) each. "
             + "Speed \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready")
     }
 

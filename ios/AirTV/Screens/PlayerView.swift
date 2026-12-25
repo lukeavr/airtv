@@ -11,6 +11,8 @@ struct PlayerView: View {
     /// Where the scrub bar is being dragged to.
     @State private var dragged: Double?
     @State private var skipping = TapSkip()
+    @State private var ripples: [Ripples.Ripple] = []
+    @State private var level: (kind: PlayerGestures.Swipe, value: Double)?
 
     private static let skipLength = 10.0
     private let player = PlayerModel.shared
@@ -19,12 +21,19 @@ struct PlayerView: View {
         ZStack {
             Color.black
             PlayerSurface().opacity(session.phase == .playing ? 1 : 0)
-            TapArea(tapped: tapped).accessibilityHidden(true)
+            PlayerGestures(tapped: tapped, twoFingerTapped: twoFingerTapped) { kind, value in
+                level = value.map { (kind, $0) }
+            }
+            .accessibilityHidden(true)
+            Ripples(ripples: ripples)
             if let shown = skipping.shown { SkipLabel(seconds: shown) }
             status
         }
         .ignoresSafeArea()
         .overlay { if isShowingControls { controls.transition(.opacity) } }
+        .overlay(alignment: .top) {
+            if let level { LevelIndicator(kind: level.kind, level: level.value).padding(.top, 84) }
+        }
         .animation(.easeOut(duration: 0.2), value: isShowingControls)
         .persistentSystemOverlays(.hidden)
         .statusBarHidden(!isShowingControls)
@@ -192,9 +201,12 @@ struct PlayerView: View {
     }
 
     /// One tap shows or hides the controls. More taps on the left or right third skip, 10 seconds each.
-    private func tapped(_ side: TapSkip.Side) {
+    private func tapped(at place: CGPoint, width: CGFloat) {
         guard session.phase == .playing else { return }
-        switch skipping.tap(side) {
+        let share = place.x / max(1, width)
+        let side: TapSkip.Side = share < 1 / 3 ? .left : share > 2 / 3 ? .right : .middle
+        let first = skipping.place
+        switch skipping.tap(side, at: place) {
         case .waitForSecond:
             let tap = skipping.count
             Task {
@@ -204,6 +216,9 @@ struct PlayerView: View {
                 hideSoon()
             }
         case .skip(let total):
+            // The first tap gets its ripple only now, because until now it could have been a single tap.
+            if abs(total) == Self.skipLength, let first { ripple(at: first) }
+            ripple(at: place)
             let tap = skipping.count
             Task {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -212,6 +227,21 @@ struct PlayerView: View {
                 skipping.finish()
             }
         }
+    }
+
+    private func ripple(at place: CGPoint) {
+        let ripple = Ripples.Ripple(place: place)
+        ripples.append(ripple)
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            ripples.removeAll { $0 == ripple }
+        }
+    }
+
+    private func twoFingerTapped() {
+        guard session.phase == .playing else { return }
+        session.togglePause()
+        hideSoon()
     }
 }
 
@@ -225,10 +255,13 @@ private struct TapSkip {
     /// The total being skipped, while tapping.
     private(set) var shown: Double?
     private(set) var count = 0
+    /// Where the last tap was.
+    private(set) var place: CGPoint?
     private var last: (side: Side, time: Date)?
 
-    mutating func tap(_ side: Side) -> Result {
+    mutating func tap(_ side: Side, at place: CGPoint) -> Result {
         count += 1
+        self.place = place
         let isQuick = last.map { $0.side == side && Date.now.timeIntervalSince($0.time) < (shown == nil ? 0.28 : 0.5) } ?? false
         last = (side, .now)
         guard side != .middle, isQuick else {
@@ -243,19 +276,6 @@ private struct TapSkip {
     mutating func finish() {
         shown = nil
         last = nil
-    }
-}
-
-private struct TapArea: View {
-    var tapped: (TapSkip.Side) -> Void
-
-    var body: some View {
-        GeometryReader { space in
-            Color.clear.contentShape(.rect).gesture(SpatialTapGesture().onEnded { tap in
-                let share = tap.location.x / max(1, space.size.width)
-                tapped(share < 1 / 3 ? .left : share > 2 / 3 ? .right : .middle)
-            })
-        }
     }
 }
 

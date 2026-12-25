@@ -110,6 +110,28 @@ private extension LibraryItem {
     }
 }
 
+/// Names prepared once, so that searching thousands of videos keeps up with typing.
+struct SearchIndex: Sendable {
+    private var entries: [(names: String, item: LibraryItem)] = []
+
+    init(_ library: Library) {
+        entries = library.allFolders.filter { $0.videoCount > 0 }
+            .map { (Self.plain("\($0.name) \($0.originalName)"), .folder($0)) }
+        entries += library.videos.values.map { (Self.plain("\($0.title) \($0.fileName) \($0.folderName)"), .video($0)) }
+    }
+
+    /// Videos and folders that contain every word typed.
+    func search(_ text: String) -> [LibraryItem] {
+        let words = Self.plain(text).split(separator: " ")
+        guard !words.isEmpty else { return [] }
+        return SortOrder.name.sorted(entries.filter { entry in words.allSatisfy { entry.names.contains($0) } }.map(\.item))
+    }
+
+    private static func plain(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+}
+
 /// Everything that can be watched, arranged in folders.
 struct Library: Equatable, Sendable {
     private(set) var items: [LibraryItem] = []
@@ -135,6 +157,7 @@ struct Library: Equatable, Sendable {
     }
 
     func folder(_ id: String) -> Folder? { folders[id] }
+    var allFolders: some Collection<Folder> { folders.values }
 
     var recentlyAdded: [Video] {
         Array(videos.values.sorted { ($0.added, $1.title) > ($1.added, $0.title) }.prefix(Self.recentLimit))
@@ -155,25 +178,8 @@ struct Library: Equatable, Sendable {
         return all.filter { $0.name.lowercased().hasPrefix(start) }
     }
 
-    /// Videos and folders that contain every word typed.
-    func search(_ text: String) -> [LibraryItem] {
-        let words = Self.plain(text).split(separator: " ")
-        guard !words.isEmpty else { return [] }
-        let matches = { (names: String...) in
-            let all = Self.plain(names.joined(separator: " "))
-            return words.allSatisfy { all.contains($0) }
-        }
-        let shown = folders.values.filter { $0.videoCount > 0 && matches($0.name, $0.originalName) }.map(LibraryItem.folder)
-        let found = videos.values.filter { matches($0.title, $0.fileName, $0.folderName) }.map(LibraryItem.video)
-        return SortOrder.name.sorted(shown + found)
-    }
-
     static func inOrder(_ first: String, _ second: String) -> Bool {
         first.localizedStandardCompare(second) == .orderedAscending
-    }
-
-    private static func plain(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
     private func videosInFolder(_ id: String) -> [Video] { videos.values.filter { $0.folder == id } }
@@ -184,6 +190,7 @@ struct Library: Equatable, Sendable {
         let rootID = "\(download.kind.rawValue):\(download.id)"
         var tree = [String: [LibraryItem]]()
         var paths: Set = [""]
+        var folderNames = [String: String]()
         for file in download.files where !file.infected {
             var parts = file.path.split(separator: "/").map(String.init)
             if parts.count > 1, parts[0] == download.name { parts.removeFirst() }
@@ -194,9 +201,12 @@ struct Library: Equatable, Sendable {
             let type = (name as NSString).pathExtension.lowercased()
             if type == "srt", !file.zipped { subtitles[folderID, default: []].append(Subtitle(id: id, name: name)) }
             let isVideo = Self.videoTypes.contains(type) && !file.zipped
-            let isSample = file.size < Self.sampleSize && file.path.contains(#/(?i)(?:^|[^a-z0-9])sample(?:[^a-z0-9]|$)/#)
+            let isSample = file.size < Self.sampleSize && Self.isSample(file.path)
             let item: LibraryItem
             if isVideo, showHidden || !isSample {
+                let folderName = parts.last ?? download.name
+                let tidyFolder = folderNames[folderName] ?? Title.tidy(folder: folderName)
+                folderNames[folderName] = tidyFolder
                 let video = Video(
                     id: id,
                     title: Title.tidy(file: name),
@@ -204,7 +214,7 @@ struct Library: Equatable, Sendable {
                     size: file.size,
                     added: download.added,
                     folder: folderID,
-                    folderName: Title.tidy(folder: parts.last ?? download.name)
+                    folderName: tidyFolder
                 )
                 videos[id] = video
                 item = .video(video)
@@ -234,6 +244,11 @@ struct Library: Equatable, Sendable {
         if let only = Self.onlyVideo(root.items) { return .video(only) }
         folders[rootID] = root
         return .folder(root)
+    }
+
+    /// Whether the path has the separate word "sample".
+    private static func isSample(_ path: String) -> Bool {
+        path.lowercased().split { !$0.isLetter && !$0.isNumber }.contains("sample")
     }
 
     private static func onlyVideo(_ items: [LibraryItem]) -> Video? {
