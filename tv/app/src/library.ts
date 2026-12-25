@@ -1,13 +1,17 @@
 import type { About, Card, ExploreQuery } from '../../../shared/internal';
 import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
-import { decades, Explore, ROWS, type Shelf } from './explore';
+import { Explore, ROWS, type Shelf } from './explore';
+import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
 import { type Place, type Range, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
 
+/** What a page of the library can hold. */
+type Group = Title['kind'] | 'any' | 'recent';
+
 type Page =
   | { name: 'home'; focus?: string }
-  | { name: 'all'; kind: Title['kind']; focus?: string; shown: number }
+  | { name: 'all'; kind: Group; filter: Filter; focus?: string; shown: number }
   | { name: 'explore'; focus?: string }
   | { name: 'list'; heading: string; query: ExploreQuery; focus?: string }
   | { name: 'search'; text: string; focus?: string }
@@ -26,7 +30,7 @@ const ACROSS = 7;
 const AT_ONCE = ACROSS * 12;
 /** Typing pauses for this long before a search. */
 const TYPING = 600;
-const NAMES = { show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
+const NAMES: Record<Group, string> = { any: 'All titles', recent: 'Recently added', show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
 
 /** The library's screens: rows of posters, everything of one kind, and the page of a title. */
 export class LibraryScreens {
@@ -127,7 +131,7 @@ export class LibraryScreens {
     else content = page.name === 'all' ? this.drawAll(page) : this.drawHome();
     content.classList.add('library');
     this.stage.replaceChildren(content, ...(this.choosing ? [this.drawChoice(this.choosing)] : []));
-    if (this.choosing) this.stage.querySelector<HTMLElement>('.choice button')?.focus();
+    if (this.choosing) this.focus(this.stage.querySelector<HTMLElement>('.choice [data-first]') ?? this.stage.querySelector<HTMLElement>('.choice button'));
     else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector('button, input'));
   }
 
@@ -152,32 +156,79 @@ export class LibraryScreens {
     const continuing = this.titles.continuing(this.cards);
     return this.screen(
       el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
-      this.hasMovieKey &&
-        this.line([
-          this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
-          this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
-        ]),
+      this.line([
+        this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
+        this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
+        this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
+      ]),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((card) => this.continueCard(card))),
-      this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent'))))),
+      this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),
       ...(['show', 'movie', 'folder'] as const).map((kind) => {
         const all = list.filter((title) => title.kind === kind);
         if (!all.length) return false;
         const posters = all.slice(0, ROW).map((title) => this.poster(title, kind));
         if (all.length > ROW) {
-          posters.push(this.focusable(`all:${kind}`, button('poster', () => this.open({ name: 'all', kind, shown: AT_ONCE }), el('span', 'picture', el('span', 'tile', `See all ${all.length}`)))));
+          posters.push(this.focusable(`all:${kind}`, button('poster', () => this.openAll(kind), el('span', 'picture', el('span', 'tile', `View all ${all.length}`)))));
         }
-        return this.row(NAMES[kind], posters);
+        return this.row(NAMES[kind], posters, () => this.openAll(kind));
       }),
     );
   }
 
+  private openAll(kind: Group): void {
+    this.open({ name: 'all', kind, filter: {}, shown: AT_ONCE });
+  }
+
+  /** The titles of a page, without its filters. */
+  private group(kind: Group): Title[] {
+    const { list } = this.titles;
+    if (kind === 'recent') return [...list].sort((a, b) => b.added - a.added);
+    return kind === 'any' ? list : list.filter((title) => title.kind === kind);
+  }
+
   private drawAll(page: Extract<Page, { name: 'all' }>): HTMLElement {
-    const all = this.titles.list.filter((title) => title.kind === page.kind);
+    const group = this.group(page.kind);
+    const all = group.filter((title) => shows(title, page.filter, this.titles));
     const rows: HTMLElement[] = [];
     for (let at = 0; at < Math.min(all.length, page.shown); at += ACROSS) {
       rows.push(this.line(all.slice(at, at + ACROSS).map((title) => this.poster(title, page.kind))));
     }
-    return this.screen(el('header', '', el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', String(all.length))), ...rows);
+    if (rows.length) first(rows[0].firstElementChild as HTMLElement);
+    const filters = this.filters(libraryChoices(group), page.filter, (filter) => Object.assign(page, { filter, shown: AT_ONCE }));
+    return this.screen(
+      el('header', '', el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', all.length < group.length ? `${all.length} of ${group.length}` : String(all.length))),
+      filters,
+      ...(rows.length ? rows : [el('p', 'nothing quiet', 'Nothing matches these filters.')]),
+    );
+  }
+
+  /** A button for each filter. Pressing one opens its list. */
+  private filters<Values extends object>(choices: Choice<Values>[], chosen: Values, change: (values: Values) => void): HTMLElement {
+    const choose = (values: Values) => {
+      this.choosing = undefined;
+      change(values);
+      this.draw();
+    };
+    const isSet = choices.some(({ id }) => chosen[id] !== undefined);
+    const nothing = choices.reduce((values, { id }) => ({ ...values, [id]: undefined }), chosen);
+    return this.line([
+      ...choices.map(({ id, name, all, options }) => {
+        const current = options.find(({ value }) => value === chosen[id]);
+        const open = () =>
+          this.show(name, () =>
+            [{ value: undefined, name: all }, ...options].map((option) => {
+              const isCurrent = option.value === chosen[id];
+              const item = this.item(`${isCurrent ? '✓ ' : ''}${option.name}`, () => choose({ ...chosen, [id]: option.value }));
+              return isCurrent ? first(item) : item;
+            }),
+          );
+        return this.focusable(`filter:${id}`, button(current ? 'season chosen' : 'season filter', open, current?.name ?? name));
+      }),
+      isSet && this.focusable('filter:clear', button('season filter', () => {
+        this.page.focus = `filter:${choices[0].id}`;
+        choose(nothing);
+      }, 'Clear')),
+    ]);
   }
 
   private drawExplore(): HTMLElement {
@@ -187,49 +238,44 @@ export class LibraryScreens {
       el('header', '', el('h1', 'small', 'Explore')),
       this.line([
         this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
-        browse('movie', 'Movies by genre'),
-        browse('show', 'TV shows by genre'),
+        this.focusable('library', button('pill', () => this.showLibrary(), 'Library')),
+        browse('movie', 'Browse movies'),
+        browse('show', 'Browse TV shows'),
       ]),
       ...ROWS.map(({ name, query }) => {
         const id = `${query.list}-${query.kind}`;
-        const section = this.row(name, []);
-        this.fill(section.querySelector<HTMLElement>('.line')!, this.explore.shelf(query), ROW, (shelf) => [
+        const viewAll = () => this.open({ name: 'list', heading: name, query });
+        const section = this.row(name, [], viewAll);
+        this.fill(section.querySelector<HTMLElement>('.line:not(.heading)')!, this.explore.shelf(query), ROW, (shelf) => [
           ...shelf.titles.slice(0, ROW).map((title) => this.poster(title, id)),
-          this.focusable(`all:${id}`, button('poster', () => this.open({ name: 'list', heading: name, query }), el('span', 'picture', el('span', 'tile', 'See all')))),
+          this.focusable(`all:${id}`, button('poster', viewAll, el('span', 'picture', el('span', 'tile', 'View all')))),
         ]);
         return section;
       }),
     );
   }
 
+  private showLibrary(): void {
+    this.pages = [{ name: 'home' }];
+    this.draw();
+  }
+
   private drawList(page: Extract<Page, { name: 'list' }>): HTMLElement {
     const { query } = page;
-    const choice = (id: string, name: string, isChosen: boolean, change: Partial<ExploreQuery>) =>
-      this.focusable(id, button(isChosen ? 'season chosen' : 'season', () => {
-        page.query = { ...query, ...change };
-        this.draw();
-      }, name));
-    const genres = el('div', 'line');
-    const drawGenres = () =>
-      genres.replaceChildren(
-        choice('genre:', 'All genres', !query.genre, { genre: undefined }),
-        ...this.explore.genres[query.kind].map(({ id, name }) => choice(`genre:${id}`, name, query.genre === id, { genre: id })),
-      );
-    if (query.list === 'browse') drawGenres();
+    const isBrowsing = query.list === 'browse';
+    const bar = el('div', '');
+    const drawBar = () => bar.replaceChildren(this.filters(exploreChoices(this.explore.genres[query.kind]), query, (changed) => (page.query = changed)));
+    if (isBrowsing) drawBar();
+    let hasGenres = this.explore.genres[query.kind].length > 0;
     const grid = this.grid(query, `${query.list}-${query.kind}`, () => {
       // The names of the genres arrive with the first titles.
-      if (query.list === 'browse' && genres.children.length < 2) drawGenres();
+      if (!isBrowsing || hasGenres || !this.explore.genres[query.kind].length) return;
+      hasGenres = true;
+      const focus = (document.activeElement as HTMLElement | null)?.dataset.id;
+      drawBar();
+      if (focus && document.activeElement === document.body) this.focus(this.find(focus));
     });
-    return this.screen(
-      el('header', '', el('h1', 'small', page.heading)),
-      query.list === 'browse' && genres,
-      query.list === 'browse' &&
-        this.line([
-          choice('decade:', 'Any year', !query.decade, { decade: undefined }),
-          ...decades().map((decade) => choice(`decade:${decade}`, `${decade}s`, query.decade === decade, { decade })),
-        ]),
-      grid,
-    );
+    return this.screen(el('header', '', el('h1', 'small', page.heading)), isBrowsing && bar, grid);
   }
 
   private drawSearch(page: Extract<Page, { name: 'search' }>): HTMLElement {
@@ -389,8 +435,11 @@ export class LibraryScreens {
     return el('div', 'line', ...children);
   }
 
-  private row(name: string, children: HTMLElement[]): HTMLElement {
-    return el('section', '', el('h2', '', name), this.line(children));
+  /** Posters under a heading. The button beside the heading is reached with Up, so that Down goes straight from row to row. */
+  private row(name: string, children: HTMLElement[], viewAll?: () => void): HTMLElement {
+    const heading = el('div', 'heading', el('h2', '', name), viewAll && this.focusable(`view:${name}`, button('season filter', viewAll, 'View all')));
+    if (viewAll) heading.classList.add('line');
+    return el('section', '', heading, this.line(children));
   }
 
   private focusable<Node extends HTMLElement>(id: string, node: Node): Node {
@@ -399,19 +448,20 @@ export class LibraryScreens {
   }
 
   private poster(title: Title, row: string): HTMLElement {
-    const record = title.kind === 'movie' ? this.titles.record(title) : undefined;
+    // A title from Explore can be in TorBox too.
+    const known = this.titles.get(title.id);
+    const record = title.kind === 'movie' ? this.titles.record(known ?? title) : undefined;
+    const isDone = !!known && this.titles.isDone(known);
     const node = this.focusable(
       `${row}:${title.id}`,
       button(
         'poster',
         () => this.open({ name: 'title', id: title.id }),
-        el('span', 'picture', el('span', 'tile', title.name), title.poster && picture(title.poster, 'w342'), record && !record.watched && record.position >= 60 && track(record.position / record.duration)),
+        el('span', 'picture', el('span', 'tile', title.name), title.poster && picture(title.poster, 'w342'), record && !record.watched && record.position >= 60 && track(record.position / record.duration), ...watchedMark(isDone)),
         el('span', 'name', title.name),
-        this.page.name !== 'home' && this.page.name !== 'all' && el('span', 'left', [title.year, this.titles.get(title.id) && 'in TorBox'].filter(Boolean).join(', ')),
+        this.page.name !== 'home' && this.page.name !== 'all' && el('span', 'left', [title.year, known && 'in TorBox'].filter(Boolean).join(', ')),
       ),
     );
-    // A title from Explore can be in TorBox too.
-    const known = this.titles.get(title.id);
     return known?.files.length ? this.withMenu(node, () => this.showMenu(known, 'all')) : node;
   }
 
@@ -444,8 +494,8 @@ export class LibraryScreens {
       'still episode',
       title,
       place,
-      el('span', 'picture', el('span', 'tile', `Episode ${place.episode}`), still && picture(still, 'w300'), record && !record.watched && record.position >= 1 && track(record.position / record.duration)),
-      el('span', 'left', `Episode ${place.episode}${record?.watched ? ', watched' : known?.minutes ? `, ${length(known.minutes)}` : ''}`),
+      el('span', 'picture', el('span', 'tile', `Episode ${place.episode}`), still && picture(still, 'w300'), record && !record.watched && record.position >= 1 && track(record.position / record.duration), ...watchedMark(!!record?.watched)),
+      el('span', 'left', `Episode ${place.episode}${known?.minutes ? `, ${length(known.minutes)}` : ''}`),
       el('span', 'name', known?.name ?? this.titles.version(title, place)?.title ?? ''),
       known?.overview && el('span', 'overview', known.overview),
     );
@@ -550,7 +600,13 @@ export class LibraryScreens {
       const record = this.titles.record(title, place ?? (file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] }));
       position = record && !record.watched ? record.position : 0;
     }
-    this.play({ file: file.file, title: file.title, folder: title.name, position, srt: file.srt, next: this.titles.following(file.file) });
+    this.play({ file: file.file, title: this.fullName(title, file), folder: title.name, position, srt: file.srt, next: this.titles.following(file.file) });
+  }
+
+  /** With the episode's name, when the title's page has looked it up. */
+  private fullName(title: Title, file: TitleFile): string {
+    const episode = this.about.get(`${title.id}/${file.season}`)?.episodes.find(({ number }) => number === file.episodes?.[0])?.name;
+    return episode && file.season !== undefined && !/^Episode \d+$/.test(episode) ? `${file.title} · ${episode}` : file.title;
   }
 
   /** What is known now. The rest is asked for, and drawn when it arrives. */
@@ -583,7 +639,9 @@ export class LibraryScreens {
     // A line can be waiting for its titles.
     const lines = Array.from(area.querySelectorAll<HTMLElement>('.line')).filter((other) => other.querySelector('button, input'));
     const at = lines.indexOf(line);
-    const next = lines[at + (direction === 'up' ? -1 : 1)];
+    const step = direction === 'up' ? -1 : 1;
+    let next = lines[at + step];
+    if (step > 0 && next?.classList.contains('heading')) next = lines[at + 2];
     if (next) this.focus(this.nearest(next, from), isHeld);
     else if (direction === 'up') this.stage.querySelector('.library')?.scrollTo({ top: 0, behavior: 'smooth' });
     if (direction === 'down' && at >= lines.length - 3) this.showMore();
@@ -604,7 +662,7 @@ export class LibraryScreens {
     this.more?.();
     if (page.name !== 'all' || page.shown >= this.titles.list.length) return;
     const screen = this.stage.querySelector('.library')!;
-    const all = this.titles.list.filter((title) => title.kind === page.kind);
+    const all = this.group(page.kind).filter((title) => shows(title, page.filter, this.titles));
     for (let at = page.shown; at < Math.min(all.length, page.shown + AT_ONCE); at += ACROSS) {
       screen.append(this.line(all.slice(at, at + ACROSS).map((title) => this.poster(title, page.kind))));
     }
@@ -626,6 +684,17 @@ export class LibraryScreens {
 function first<Node extends HTMLElement>(node: Node): Node {
   node.dataset.first = '';
   return node;
+}
+
+/** Darkens a picture, with an amber tick with a black border in its corner. */
+function watchedMark(isWatched: boolean): HTMLElement[] {
+  if (!isWatched) return [];
+  const node = el('span', 'watched');
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', 'Watched');
+  const tick = 'M8 26 20 38 44 10';
+  node.innerHTML = `<svg viewBox="0 0 52 48" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${tick}" stroke="#000" stroke-width="14"/><path d="${tick}" stroke="#FFB020" stroke-width="7"/></svg>`;
+  return [node];
 }
 
 /** Lies over a tile with the name, which shows when there is no picture. */

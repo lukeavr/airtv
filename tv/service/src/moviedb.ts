@@ -47,7 +47,9 @@ export class MovieDatabase {
   }
 
   async explore(query: ExploreQuery, page: number, key: string): Promise<ExplorePage> {
-    const { path, items } = request(query);
+    const theme = query.theme ? await this.keyword(query.theme, key) : undefined;
+    if (query.theme && !theme) return { titles: [], hasMore: false, genres: [] };
+    const { path, items } = request(query, theme);
     const kinds = ['movie', 'show'] as const;
     const [reply, ...lists] = await Promise.all([
       this.get(path, key, { ...items, page: String(page) }, LIST_LIFE),
@@ -77,6 +79,14 @@ export class MovieDatabase {
     return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
   }
 
+  /** The number of a theme. */
+  private async keyword(name: string, key: string): Promise<number | undefined> {
+    const reply = await this.get('search/keyword', key, { query: name });
+    if (!reply) throw Object.assign(new Error('moviedb'), { code: 'MOVIEDB' });
+    const all: { id: number; name: string }[] = reply.results ?? [];
+    return (all.find((keyword) => String(keyword.name).toLowerCase() === name.toLowerCase()) ?? all[0])?.id;
+  }
+
   /** Nothing here is needed for playing, so a failure only leaves details out. */
   private async get(path: string, key: string, items: Record<string, string> = {}, life = Infinity): Promise<any> {
     const id = `${path}?${JSON.stringify(items)}`;
@@ -101,7 +111,7 @@ export class MovieDatabase {
 }
 
 /** The address and options of a list. */
-function request({ list, kind, genre, decade, text }: ExploreQuery): { path: string; items: Record<string, string> } {
+function request({ list, kind, genre, decade, rating, language, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
   const type = PATHS[kind];
   if (list === 'trending') return { path: `trending/${type}/week`, items: {} };
   if (list === 'cinemas') return { path: 'movie/now_playing', items: {} };
@@ -113,6 +123,13 @@ function request({ list, kind, genre, decade, text }: ExploreQuery): { path: str
     const date = kind === 'movie' ? 'primary_release_date' : 'first_air_date';
     items[`${date}.gte`] = `${decade}-01-01`;
     items[`${date}.lte`] = `${decade + 9}-12-31`;
+  }
+  if (theme) items.with_keywords = String(theme);
+  if (language) items.with_original_language = language;
+  if (rating) {
+    items['vote_average.gte'] = String(rating);
+    // A handful of votes says little.
+    items['vote_count.gte'] = '50';
   }
   return { path: `discover/${type}`, items };
 }

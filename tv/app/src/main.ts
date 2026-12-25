@@ -1,5 +1,6 @@
 import type { AppEvent, AppReport, Card } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
+import { languageName } from './filters';
 import { LibraryScreens, type PlayRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
@@ -13,6 +14,8 @@ const PANEL_TIME = 5000;
 const NEXT_TIME = 5 * 60 * 1000;
 /** How long OK is held before it means something else than a press. */
 const HOLD_TIME = 700;
+/** The first screen shows up after this long, even without an answer about the library. */
+const START_LIMIT = 8000;
 
 const KEYS: Record<number, string> = {
   13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down', 461: 'back', 27: 'back',
@@ -38,6 +41,8 @@ let code: string | null = null;
 let retry: () => void = () => {};
 let problem: FailReason = 'format';
 let serviceFailed = false;
+/** Until the library is here, or it is certain that there is none, the screen shows only the app's icon. */
+let isStarting = true;
 
 let panelOpen = false;
 let menu: 'audio' | 'subtitles' | null = null;
@@ -50,7 +55,10 @@ let skipTimer = 0;
 const library = new LibraryScreens(
   stage,
   (request) => void openFile(request),
-  () => screen === 'ready' && !code && draw(),
+  () => {
+    isStarting = false;
+    if (screen === 'ready' && !code) draw();
+  },
 );
 
 // Telling the service
@@ -179,8 +187,17 @@ function first(node: HTMLElement): HTMLElement {
   return node;
 }
 
+/** The app's icon, large. The TV shows the same picture while it opens AirTV. */
+function bigIcon(): HTMLElement {
+  const node = el('img', 'big-icon');
+  node.src = 'symbol.svg';
+  node.alt = 'Loading';
+  return node;
+}
+
 function drawReady(): void {
   if (!library.isEmpty) return library.draw();
+  if (isStarting && !serviceFailed) return replace(el('div', 'waiting', bigIcon()));
   const at = Math.max(0, Array.from(stage.querySelectorAll('.card')).indexOf(document.activeElement!));
   const row = cards.map((card, index) => {
     const share = card.duration ? card.position / card.duration : 0;
@@ -263,7 +280,8 @@ function drawPlayer(): void {
   const parts: Node[] = [];
   if (waiting) {
     const loading = player.status !== 'buffering';
-    parts.push(el('div', 'waiting', el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
+    // A pause in the middle of a video keeps its picture, so only the start shows the icon.
+    parts.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
   }
   if (panelOpen && job && !(player.status === 'loading')) parts.push(drawPanel(job));
   stage.replaceChildren(...parts);
@@ -317,15 +335,8 @@ function drawTimes(): void {
   if (knob) knob.style.left = `${share * 100}%`;
 }
 
-const LANGUAGES = typeof Intl !== 'undefined' && 'DisplayNames' in Intl ? new (Intl as any).DisplayNames(['en'], { type: 'language' }) : null;
-
 function trackName(track: Track | undefined, index: number): string {
-  let language = track?.language ?? '';
-  try {
-    if (language) language = LANGUAGES?.of(language) ?? language;
-  } catch {
-    // Not a language code, so it is shown as it is.
-  }
+  const language = track?.language ? languageName(track.language) : '';
   return [language, track?.name, track?.format].filter(Boolean).join(', ') || `Track ${index + 1}`;
 }
 
@@ -544,5 +555,10 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
 }
 
 draw();
+setTimeout(() => {
+  if (!isStarting) return;
+  isStarting = false;
+  if (screen === 'ready') draw();
+}, START_LIMIT);
 subscribe(`${SERVICE}/events`, receive);
 report();

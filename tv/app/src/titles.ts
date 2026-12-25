@@ -101,6 +101,28 @@ export class Titles {
     return files.length > 0 && files.every(({ file }) => this.watched[file]?.watched);
   }
 
+  /** Everything has been watched. This is asked for every poster on the screen, so it goes through the files only once. */
+  isDone(title: Title): boolean {
+    const { watched } = this;
+    if (!title.files.some(({ file }) => watched[file]?.watched)) return false;
+    if (title.kind === 'folder') return title.files.every(({ file }) => watched[file]?.watched);
+    if (title.kind === 'movie') return !!this.record(title)?.watched;
+    const newest = new Map<string, Watched | undefined>();
+    for (const { file, season, episodes } of title.files) {
+      for (const episode of episodes ?? []) {
+        const place = `${season}:${episode}`;
+        const [old, record] = [newest.get(place), watched[file]];
+        newest.set(place, old && (!record || old.changed >= record.changed) ? old : record);
+      }
+    }
+    return Array.from(newest.values()).every((record) => record?.watched);
+  }
+
+  /** Not watched to the end, but some of it was. */
+  isUnderWay(title: Title): boolean {
+    return !this.isDone(title) && title.files.some(({ file }) => this.watched[file] && (this.watched[file].watched || this.watched[file].position >= 1));
+  }
+
   private isStarted = ({ file }: TitleFile): boolean => !!this.watched[file] && (this.watched[file].watched || this.watched[file].position > 0);
 
   /** Some of it has been watched, or started. */
@@ -146,7 +168,9 @@ export class Titles {
     const seen = new Set<string>();
     return cards.filter((card) => {
       const known = this.of(card.file);
-      if (!known || known.title.kind === 'folder') return true;
+      // Once there is a library, a video outside it can no longer be played, or was only a test.
+      if (!known) return !this.list.length;
+      if (known.title.kind === 'folder') return true;
       const { title, file } = known;
       const place = file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] };
       if (this.record(title, place) !== this.watched[card.file] || seen.has(title.id)) return false;

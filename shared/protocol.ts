@@ -113,6 +113,10 @@ export interface Title {
   /** Paths of pictures at The Movie Database. */
   poster?: string;
   backdrop?: string;
+  /** The language it was made in, such as `en`. */
+  language?: string;
+  /** What it is about, such as "time travel". */
+  themes?: string[];
   /** Milliseconds since 1970. */
   added: number;
   /** The largest file comes first. */

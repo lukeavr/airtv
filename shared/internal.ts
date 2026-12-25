@@ -40,6 +40,11 @@ export interface ExploreQuery {
   genre?: number;
   /** The first year of ten, such as 1970. */
   decade?: number;
+  /** The Movie Database's name for it, such as "time travel". */
+  theme?: string;
+  /** The lowest rating, from 0 to 10. */
+  rating?: number;
+  language?: string;
   text?: string;
 }
 

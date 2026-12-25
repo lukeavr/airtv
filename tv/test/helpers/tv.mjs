@@ -97,6 +97,7 @@ export function startMovieDatabase() {
         '/3/genre/tv/list': { genres: [{ id: 16, name: 'Animation' }] },
         '/3/trending/movie/week': list('Popular', 3),
         '/3/discover/movie': list('Old', 3),
+        '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
         '/3/search/multi': {
           page: 1,
           total_pages: 1,

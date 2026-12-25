@@ -46,8 +46,10 @@ header { display: flex; justify-content: space-between; align-items: center; }
 .digit { width: 138px; height: 174px; border-radius: 36px; background: #24262D; display: flex; align-items: center; justify-content: center; font-size: 96px; font-weight: 600; }
 .digit + .digit { margin-left: 21px; }
 
-.waiting { position: absolute; left: 0; right: 0; top: 460px; display: flex; flex-direction: column; align-items: center; }
+.waiting { position: absolute; left: 0; right: 0; top: 0; bottom: 0; justify-content: center; display: flex; flex-direction: column; align-items: center; }
 .waiting .name { margin-top: 40px; font-size: 42px; font-weight: 600; max-width: 1500px; text-align: center; }
+.big-icon { display: block; width: 520px; height: 520px; animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .55; transform: scale(.96); } }
 .spinner { width: 84px; height: 84px; border-radius: 50%; border: 9px solid rgba(255, 255, 255, .25); border-top-color: #FFB020; animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
@@ -90,7 +92,9 @@ main.library { position: absolute; left: 0; top: 0; width: 1920px; height: 1080p
 .track { display: block; height: 9px; border-radius: 5px; background: rgba(150, 152, 160, .6); overflow: hidden; }
 .track .fill { display: block; height: 9px; background: #FFB020; }
 .picture .track { position: absolute; left: 18px; right: 18px; bottom: 16px; }
-.poster .name, .still .name { margin-top: 16px; font-size: 28px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster .name, .still .name { display: block; width: 100%; margin-top: 16px; font-size: 28px; line-height: 1.25; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.watched { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, .6); }
+.watched svg { position: absolute; right: 14px; top: 14px; width: 56px; height: 52px; }
 .still .left { font-size: 26px; color: #C2C5CC; margin-top: 4px; }
 .episode .left { margin-top: 16px; }
 .episode .name { margin-top: 2px; }
@@ -116,7 +120,8 @@ main.library { position: absolute; left: 0; top: 0; width: 1920px; height: 1080p
 .library .line { position: relative; }
 .season { flex: none; min-height: 72px; padding: 0 33px; border-radius: 36px; font-size: 30px; font-weight: 600; background: none; color: #C2C5CC; }
 .season.chosen { background: #33363F; color: #F5F5F7; }
-.season:focus { background: #F5F5F7; color: #16171A; }
+.season.filter { background: #24262D; color: #F5F5F7; }
+.season:focus, .season.filter:focus { background: #F5F5F7; color: #16171A; }
 
 .choice { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(10, 11, 14, .8); display: flex; align-items: center; justify-content: center; }
 .files { width: 1300px; max-height: 900px; overflow-y: auto; border-radius: 45px; padding: 42px; background: #1B1D23; }
@@ -136,4 +141,7 @@ input.search {
 input.search:focus { outline: none; box-shadow: 0 0 0 7px #FFB020; }
 input.search::placeholder { color: #A9ACB4; }
 .line > .quiet { align-self: center; }
-.poster .left { font-size: 26px; color: #C2C5CC; white-space: nowrap; }
+.poster .left { font-size: 26px; color: #C2C5CC; }
+.library .line.heading { align-items: center; margin: -8px 0; padding-top: 8px; padding-bottom: 8px; }
+.line.heading h2 { padding: 0; }
+.nothing { padding: 60px 108px; }

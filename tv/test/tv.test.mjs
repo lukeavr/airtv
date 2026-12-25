@@ -220,17 +220,17 @@ const episode = (file, season, number, extra = {}) => ({
 test('the library arrives in parts, and playing a show starts where it was left', async () => {
   assert.equal((await ipad.hello()).body.library, '');
   const show = {
-    id: 'show:7', kind: 'show', name: 'Sea Life', year: 2020, genres: ['Animation'], overview: 'Fish.', rating: 7.5, poster: '/p.jpg', added: 2,
+    id: 'show:7', kind: 'show', name: 'Sea Life', year: 2020, genres: ['Animation'], overview: 'Fish.', rating: 7.5, poster: '/p.jpg', added: 2, language: 'en', themes: ['ocean'],
     files: [episode('torrent:7:1', 1, 1), episode('torrent:7:2', 1, 2), episode('torrent:7:4', 2, 1, { detail: '4K, 9 GB' }), episode('torrent:8:4', 2, 1)],
   };
   const others = Array.from({ length: 70 }, (_, index) => ({
-    id: `movie:${index}`, kind: 'movie', name: `Movie ${index}`, added: 1,
+    id: `movie:${index}`, kind: 'movie', name: `Movie ${index}`, added: 1, year: 1970 + (index % 20), genres: index < 3 ? ['Drama'] : undefined, themes: index < 2 ? ['ocean'] : [],
     files: [{ file: `usenet:9:${index}`, title: `Movie ${index}`, name: 'a.mkv', detail: '1 GB', folder: `usenet:9:${index}` }],
   }));
   const send = (part, titles) => ipad.send('library', { version: 'one', part, parts: 2, movieKey: 'sample-movie-pass', titles });
   send(0, [show]);
   send(1, others);
-  await until('the library', async () => (await tv.text()).includes('See all 70'));
+  await until('the library', async () => (await tv.text()).includes('View all 70'));
   const now = Date.now();
   ipad.send('positions', {
     records: [
@@ -295,12 +295,12 @@ test('holding OK marks episodes, seasons and shows as watched', async () => {
   await press('Mark all up to here as watched');
   const { records } = await ipad.next('positions');
   assert.deepEqual(records.map(({ file, watched }) => [file, watched]), [['torrent:7:1', true], ['torrent:7:4', true]]);
-  await until('the mark', async () => /Episode 1, watched/.test(await tv.text()));
+  await until('the mark', () => tv.page.evaluate(() => !!document.querySelector('[data-id="episode:2:1"] .watched')));
 
   const season = await hold('season:2');
   assert.deepEqual(season, ['Mark season 2 as unwatched']);
   await press(season[0]);
-  await until('the mark to go', async () => !/Episode 1, watched/.test(await tv.text()));
+  await until('the mark to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="episode:2:1"] .watched')));
   await hold('season:1');
   await press('Mark season 1 as unwatched');
   // The first episode that was marked is where the show carries on.
@@ -328,11 +328,19 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await until('a list', async () => (await tv.text()).includes('Popular 100'));
   await until('a list that failed', async () => (await tv.text()).includes('The Movie Database is not responding.'));
   await open('browse:movie');
-  await until('the genres and titles', async () => /Comedy/.test(await tv.text()) && /Old 100/.test(await tv.text()));
-  await open('decade:1970');
-  await open('genre:18');
+  await until('the titles', async () => /Old 100/.test(await tv.text()));
+  const choose = async (filter, name) => {
+    await tv.page.evaluate((filter) => document.querySelector(`[data-id="filter:${filter}"]`).focus(), filter);
+    await tv.key('Enter');
+    await tv.page.evaluate((name) => [...document.querySelectorAll('.choice button')].find((node) => node.textContent === name).click(), name);
+  };
+  await choose('decade', '1970s');
+  await choose('genre', 'Drama');
   await until('the chosen genre', () => movies.asked.some((path) => /discover.*with_genres=18.*gte=1970-01-01/.test(path)));
   assert.equal(await tv.page.evaluate(() => [...document.querySelectorAll('.chosen')].map((node) => node.textContent).join()), 'Drama,1970s');
+  await choose('theme', 'Time travel');
+  await until('the chosen theme', () => movies.asked.some((path) => /discover.*with_keywords=4379/.test(path)));
+  await choose('theme', 'All themes');
   for (let press = 0; press < 12; press += 1) {
     await tv.key('ArrowDown');
     await sleep(60);
@@ -344,6 +352,41 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await tv.key('Enter');
   await until('the list again', async () => (await focused()) === 'browse-movie:movie:201');
   await tv.key('Escape');
+  await open('library');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('View all opens every title of a row, and filters narrow them down', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  const names = () => tv.page.evaluate(() => [...document.querySelectorAll('.poster .name')].map((node) => node.textContent));
+  const choose = async (filter, name) => {
+    await tv.page.evaluate((filter) => document.querySelector(`[data-id="filter:${filter}"]`).focus(), filter);
+    await tv.key('Enter');
+    await tv.page.evaluate((name) => [...document.querySelectorAll('.choice button')].find((node) => node.textContent === name).click(), name);
+  };
+  // Up reaches the button beside a heading. Down goes past it.
+  await tv.page.evaluate(() => document.querySelector('[data-id="show:show:7"]').focus());
+  await tv.key('ArrowDown');
+  assert.equal(await focused(), 'movie:movie:0');
+  await tv.key('ArrowUp');
+  assert.equal(await focused(), 'view:Movies');
+  await tv.key('Enter');
+  await until('all movies', async () => (await names()).length === 70);
+  await choose('theme', 'Ocean');
+  assert.deepEqual(await names(), ['Movie 0', 'Movie 1']);
+  assert.equal(await focused(), 'filter:theme');
+  await choose('decade', '1980s');
+  assert.match(await tv.text(), /Nothing matches these filters/);
+  await open('filter:clear');
+  assert.equal((await names()).length, 70);
+  await tv.key('Escape');
+  await open('any');
+  await choose('state', 'Unwatched');
+  assert.equal((await names()).length, 70, 'the show has been started');
+  await choose('state', 'Watched or not');
+  await choose('details', 'Without details');
+  assert.match(await tv.text(), /Nothing matches these filters/);
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
@@ -381,13 +424,14 @@ test('the service carries on when the app closes, and everything survives a rest
   await tv.stopService();
   await tv.startService();
   await tv.openApp();
-  await until('the cards', async () => (await tv.text()).includes('From the phone'));
+  await until('the cards', async () => (await tv.text()).includes('Continue Watching'));
+  assert.ok(!(await tv.text()).includes('From the phone'), 'a video outside the library is left out');
   await ipad.connect();
   const { body } = await ipad.hello();
   assert.equal(ipad.certificate, certificate, 'the TV has the same identity');
   assert.equal(body.hasKey, true);
   assert.equal(body.library, 'one');
-  await until('the library', async () => (await tv.text()).includes('See all 70'));
+  await until('the library', async () => (await tv.text()).includes('View all 70'));
 });
 
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
