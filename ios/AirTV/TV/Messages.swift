@@ -43,7 +43,20 @@ enum Message {
         var storage: String?
         /// The version of the library that the TV has. Nil when AirTV on the TV is too old to show one.
         var library: String?
+        /// Whether the TV tells Trakt by itself. Nil when AirTV on the TV is too old to do so.
+        var trakt: Bool?
     }
+
+    /// The TV's own sign-in to Trakt. Without tokens, the TV signs out.
+    struct TraktSet: Codable {
+        var clientId = ""
+        var access = ""
+        var refresh = ""
+        /// Seconds.
+        var expiresIn = 0.0
+    }
+
+    struct TraktState: Codable { var signedIn: Bool }
 
     struct Track: Codable, Equatable { var language: String; var name: String; var format: String }
     struct Tracks: Codable, Equatable { var audio: [Track] = []; var text: [Track] = [] }

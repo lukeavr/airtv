@@ -12,6 +12,7 @@ import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
 import { type Config, DatabaseStore } from './store';
 import { TorBox, TorBoxError } from './torbox';
+import { Trakt } from './trakt';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
@@ -61,6 +62,8 @@ async function start(): Promise<Running> {
     () => void store.save('config', settings),
     (name) => discovery?.rename(name),
   );
+  const stand = process.env.AIRTV_TRAKT;
+  hub.trakt = new Trakt(store, saved, () => hub.look(), () => hub.traktChanged(), stand, stand);
   await hub.listen();
   discovery = new Discovery(settings.tvId, settings.tvName, hub.port);
   discovery.start();

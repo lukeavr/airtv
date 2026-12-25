@@ -352,6 +352,26 @@ private struct Device {
         #expect(item("torrent:1:3") == nil && item("torrent:4:1") == nil)
     }
 
+    @Test func theTVComesFirst() {
+        var ipad = device()
+        ipad.put("torrent:2:1", 6000, true, Self.at(1))
+        ipad.put("torrent:1:1", 0, true, Self.at(1))
+        func news(_ minutes: Double, _ tvIsSignedIn: Bool = true) -> TraktNews {
+            ipad.merge.toTrakt(ipad.state, ipad.positions, now: Self.at(1 + minutes / 60)) { _ in tvIsSignedIn }
+        }
+        // A play waits for the TV to tell it. A mark does not.
+        #expect(news(1).plays.map(\.item.key) == ["show:7/1/1"] && news(1).isWaiting && news(1).told["movie:5"] == nil)
+        #expect(news(11).plays.count == 2 && !news(11).isWaiting)
+        #expect(news(1, false).plays.count == 2)
+        // Once the TV has told it, nothing is left.
+        ipad.state.plays["movie:5"] = Self.at(1) + 900
+        #expect(news(11).plays.map(\.item.key) == ["show:7/1/1"])
+        var live = TraktLive()
+        live.told(.start(Self.look(10)), at: .now)
+        live.handedOver()
+        #expect(live.ending == nil && live.look(nil, at: .now) == nil)
+    }
+
     @Test func whatIsPlayingWaits() {
         var ipad = device()
         ipad.put("torrent:2:1", 1200, false, Self.at(1))

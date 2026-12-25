@@ -145,7 +145,7 @@ final class TVModel {
         isRecognised = true
         isReconnecting = false
         read(welcome.state)
-        remember { $0.name = welcome.tvName }
+        remember { ($0.name, $0.trakt) = (welcome.tvName, welcome.trakt) }
         sendPositions()
         if !welcome.hasKey { sendKey() }
         libraryOnTV = welcome.library
@@ -189,6 +189,13 @@ final class TVModel {
     }
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }
+
+    /// Signs the TV in to Trakt, or out without tokens.
+    func setTrakt(_ tokens: TraktTokens?, clientID: String) {
+        connection.send("trakt.set", tokens.map {
+            Message.TraktSet(clientId: clientID, access: $0.access, refresh: $0.refresh, expiresIn: $0.expires.timeIntervalSinceNow)
+        } ?? Message.TraktSet())
+    }
 
     // MARK: Losing the connection
 
@@ -352,7 +359,8 @@ final class TVModel {
         guard !session.isClosed else { return }
         let gap = player.state.position - livePosition
         player.play()
-        stop()
+        // This device tells Trakt about the video from here on.
+        stop(moved: TraktStore.shared.isSignedIn)
         log("back here after \(seconds(Date.now.timeIntervalSince(begun))), " + Self.difference(gap))
     }
 
@@ -487,8 +495,8 @@ final class TVModel {
 
     func seek(to position: Double) { control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1)))) }
 
-    func stop() {
-        control("stop")
+    func stop(moved: Bool = false) {
+        control("stop", moved ? .text("moved") : nil)
         showsRemote = false
         state = nil
         TVControls.shared.update()
@@ -639,7 +647,7 @@ final class TVModel {
             guard let new = TVConnection.body(Message.State.self, data) else { return }
             let wasPlaying = isPlaying
             read(new)
-            if isPlaying { TraktStore.shared.watch() } else if wasPlaying { TraktStore.shared.sync(after: 5) }
+            if isPlaying { TraktStore.shared.watch() } else if wasPlaying { TraktStore.shared.sync(after: paired?.trakt == true ? 15 : 5) }
             if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
         case "started":
             // The video that is being replaced can still report too.
@@ -650,6 +658,9 @@ final class TVModel {
         case "positions":
             guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
             if app.merge(records), !isPlaying { TraktStore.shared.sync(after: 10) }
+        case "trakt":
+            guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
+            remember { $0.trakt = body.signedIn }
         case "error":
             needsCode = false
         default: break

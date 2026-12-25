@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var changesKey = false
     @State private var addsMovieKey = false
     @State private var signsIn = false
+    @State private var signsInTV = false
     @State private var asksRemove = false
     @State private var asksClear = false
     /// The language being downloaded.
@@ -47,7 +48,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links.")
                 }
-                TraktSettings(signsIn: $signsIn)
+                TraktSettings(signsIn: $signsIn, signsInTV: $signsInTV)
                 Section("Playing") {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
                     Picker("Subtitle language", selection: $settings.subtitleLanguage) {
@@ -99,6 +100,11 @@ struct SettingsView: View {
             .navigationDestination(isPresented: $signsIn) {
                 ScrollView { TraktForm { signsIn = false }.padding(24) }
                     .navigationTitle("Trakt")
+                    .background(Color(.systemGroupedBackground))
+            }
+            .navigationDestination(isPresented: $signsInTV) {
+                ScrollView { TraktForm(isForTV: true) { signsInTV = false }.padding(24) }
+                    .navigationTitle("Trakt on the TV")
                     .background(Color(.systemGroupedBackground))
             }
             .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {

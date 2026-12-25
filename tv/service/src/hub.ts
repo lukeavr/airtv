@@ -8,6 +8,7 @@ import type { Library } from './library';
 import { log } from './log';
 import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
+import type { Look, Trakt } from './trakt';
 
 const PORTS = [8766, 8767, 8768, 8769, 8770];
 const CODE_LIFE = 2 * 60 * 1000;
@@ -44,6 +45,11 @@ export class Hub {
   private current?: Handoff;
   private viewing = new Viewing(false);
   private lastSaved = 0;
+  /** The newest record of this viewing, once the video counts as watched. */
+  private finished?: PositionRecord;
+  /** The iPad or iPhone has taken this video back, or its play has been told. */
+  private isTold = false;
+  trakt?: Trakt;
 
   constructor(
     private config: Config,
@@ -141,8 +147,15 @@ export class Hub {
       case 'handoff':
         return this.handOff(link, body, id);
       case 'control':
+        if (body.action === 'stop' && body.value === 'moved') {
+          // The iPad carries on with this video, so its end is told from there.
+          this.isTold = true;
+          this.trakt?.handedOver();
+        }
         if (this.appOpen) this.app?.({ event: 'control', control: body });
         return;
+      case 'trakt.set':
+        return this.trakt?.signIn(body);
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
@@ -174,6 +187,7 @@ export class Hub {
         hasKey: this.config.torboxKey !== '',
         storage: this.storage,
         library: this.library.version,
+        trakt: this.trakt?.isSignedIn ?? false,
       },
       id,
     );
@@ -236,7 +250,33 @@ export class Hub {
     };
     const { file, title, folder } = current;
     const record = { file, title, folder, position: state.position, duration, watched, changed: Date.now(), device: this.config.tvName };
+    this.finished = watched ? record : undefined;
+    if (!watched) this.isTold = false;
     if (this.positions.put(record, extras)) for (const link of this.links) if (link.deviceId) this.sendPositions(link, [record]);
+  }
+
+  /** Tells Trakt once about a video that was finished here. */
+  private tellFinished(): void {
+    const { finished } = this;
+    if (!finished || this.isTold) return;
+    this.isTold = true;
+    const item = this.library.item(finished.file);
+    if (item) this.trakt?.finished(item, finished.changed, finished.duration);
+  }
+
+  /** What Trakt can show as playing: null when nothing plays, and undefined while that is not clear. */
+  look(): Look | null | undefined {
+    const { state, current } = this;
+    if (state.status === 'loading' || state.status === 'buffering') return undefined;
+    const duration = state.duration || current?.duration || 0;
+    if (state.status !== 'playing' || !current || state.file !== current.file || !duration) return null;
+    const item = this.library.item(current.file);
+    return item && item.episodes.length < 2 ? { item, position: state.position, duration, watched: this.viewing.watched } : null;
+  }
+
+  /** Tells every device whether this TV is signed in to Trakt. */
+  traktChanged(): void {
+    this.broadcast('trakt', { signedIn: this.trakt?.isSignedIn ?? false });
   }
 
   // Pairing
@@ -292,6 +332,7 @@ export class Hub {
     if (!this.config.devices.length) {
       this.config.torboxKey = '';
       this.library.clear();
+      this.trakt?.signOut();
     }
     this.saveConfig();
     this.sendSnapshot();
@@ -323,6 +364,7 @@ export class Hub {
   detachApp(send: (event: AppEvent) => void): void {
     if (this.app !== send) return;
     this.savePosition();
+    this.tellFinished();
     this.app = undefined;
     this.visible = false;
     this.current = undefined;
@@ -338,6 +380,9 @@ export class Hub {
 
   private start(video: Handoff): void {
     this.savePosition();
+    this.tellFinished();
+    this.finished = undefined;
+    this.isTold = false;
     this.current = video;
     this.viewing = new Viewing(this.positions.get(video.file)?.watched ?? false);
   }
@@ -349,9 +394,11 @@ export class Hub {
     const changedVideo = before.file !== next.file;
     // Going back to Ready clears the video, so its last position is saved first.
     if (changedVideo || next.status === 'idle') this.savePosition();
+    if (changedVideo || next.status === 'idle') this.tellFinished();
     this.state = next;
     if (next.status === 'playing' && next.file === this.current?.file) this.viewing.moved(next.position, next.duration || this.current?.duration || 0);
     if (next.status !== before.status || Date.now() - this.lastSaved >= SAVE_EVERY) this.savePosition();
+    if (next.status === 'ended') this.tellFinished();
     if (next.status !== before.status && (next.status === 'idle' || next.status === 'ended')) this.sendSnapshot();
     this.broadcast('state', next);
     if (report.started) this.broadcast('started', report.started);

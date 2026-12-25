@@ -12,6 +12,8 @@ struct PairedTV: Codable, Equatable {
     var port: Int?
     /// When positions were last shared, in milliseconds on this device's clock.
     var synced: Double?
+    /// Whether the TV is signed in to Trakt. Nil when it cannot be.
+    var trakt: Bool?
 
     private static let name = "tv"
 

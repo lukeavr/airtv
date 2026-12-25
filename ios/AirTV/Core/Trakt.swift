@@ -68,6 +68,8 @@ struct TraktNews: Equatable, Sendable {
     var progress: [Progress] = []
     /// Places on Trakt that are no longer true.
     var removed: [TraktItem] = []
+    /// Something was left for the device that it was watched on.
+    var isWaiting = false
     /// Everything looked at, to be remembered once Trakt has been told.
     var told: [String: Double] = [:]
 
@@ -88,6 +90,8 @@ struct TraktMerge: Sendable {
     private static let progressLimit = 20
     /// Shares closer than this are the same place.
     private static let sameShare = 0.01
+    /// How long another device has to tell Trakt what was watched on it. After that, this one does.
+    static let othersFirst = 10 * 60 * 1000.0
     private static let shortest = 60.0
 
     init(_ catalogue: Catalogue) {
@@ -157,13 +161,21 @@ struct TraktMerge: Sendable {
     // MARK: To Trakt
 
     /// What has been watched here and is not on Trakt. `playing` are the files being watched now, which can wait until they are closed.
-    func toTrakt(_ state: TraktState, _ positions: Positions, playing: Set<String> = []) -> TraktNews {
+    /// `tellsItself` says whether another device tells Trakt what is watched on it. That keeps two devices from adding the same play.
+    func toTrakt(
+        _ state: TraktState, _ positions: Positions, playing: Set<String> = [], now: Double = 0, tellsItself: (String) -> Bool = { _ in false }
+    ) -> TraktNews {
         var news = TraktNews()
         for item in files.keys {
             guard let record = newest(item, positions), !playing.contains(record.file) else { continue }
             // It ended, or a watched video was only looked at again.
             let isOver = record.watched && state.isOwn(item.key)
             guard record.changed > state.told[item.key] ?? 0 || isOver else { continue }
+            // Marks by hand are always told from here.
+            if record.position > 0, now - record.changed < Self.othersFirst, tellsItself(record.device) {
+                news.isWaiting = true
+                continue
+            }
             news.told[item.key] = record.changed
             let paused = state.paused[item.key]
             if record.watched {
@@ -235,6 +247,9 @@ struct TraktLive: Sendable {
         if let old = shown?.look, now?.item != old.item { return .pause(last ?? old) }
         return now.map { .start($0) }
     }
+
+    /// Another device shows the video now, so nothing is said about its end here.
+    mutating func handedOver() { (shown, last, isNew) = (nil, nil, false) }
 
     /// What to say when nothing plays any more.
     var ending: Step? { shown.map { .pause(last ?? $0.look) } }

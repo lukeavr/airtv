@@ -3,7 +3,9 @@ import SwiftUI
 /// The Trakt account in Settings.
 struct TraktSettings: View {
     @Binding var signsIn: Bool
+    @Binding var signsInTV: Bool
     private let trakt = TraktStore.shared
+    private let tv = TVModel.shared
 
     var body: some View {
         Section {
@@ -18,6 +20,13 @@ struct TraktSettings: View {
                     Button("Sync now") { trakt.sync(after: 0) }
                 }
                 if let problem = trakt.problem { Text(problem).foregroundStyle(.secondary) }
+                if let signedIn = tv.paired?.trakt {
+                    LabeledContent(tv.name, value: signedIn ? "Signed in" : "Not signed in")
+                    Button(signedIn ? "Sign the TV out" : "Sign the TV in") {
+                        if signedIn { trakt.signOutTV() } else { signsInTV = true }
+                    }
+                    .disabled(tv.power != .ready)
+                }
                 Button("Sign out", role: .destructive) { trakt.signOut() }
             } else {
                 if let problem = trakt.problem { Text(problem).foregroundStyle(.secondary) }
@@ -33,6 +42,7 @@ struct TraktSettings: View {
 
 /// Asks for the Client ID, then shows the code to enter on Trakt's site.
 struct TraktForm: View {
+    var isForTV = false
     var done: () -> Void
     @State private var clientID = TraktStore.shared.clientID
     @State private var problem: String?
@@ -43,7 +53,7 @@ struct TraktForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let code = trakt.code { enter(code) } else { ask }
+            if let code = trakt.code { enter(code) } else if isForTV { askForTV } else { ask }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .tint(.amber)
@@ -67,6 +77,12 @@ struct TraktForm: View {
             .disabled(clientID.isEmpty || isAsking)
     }
 
+    @ViewBuilder private var askForTV: some View {
+        Text("The TV then tells Trakt by itself what you watch on it, also while this device is off. It needs its own approval on Trakt\u{2019}s site, with the same account.")
+        if let problem { Text(problem).foregroundStyle(.red) }
+        AmberButton(title: "Continue", isBusy: isAsking, action: signIn).disabled(isAsking)
+    }
+
     @ViewBuilder private func enter(_ code: TraktCode) -> some View {
         Text("Enter this code on Trakt\u{2019}s site, then come back here.")
         Text(code.user)
@@ -88,11 +104,11 @@ struct TraktForm: View {
     }
 
     private func signIn() {
-        guard !clientID.isEmpty, !isAsking else { return }
+        guard isForTV || !clientID.isEmpty, !isAsking else { return }
         (isAsking, problem) = (true, nil)
         Task {
             do {
-                try await trakt.signIn(clientID)
+                if isForTV { try await trakt.signInTV() } else { try await trakt.signIn(clientID) }
                 done()
             } catch is CancellationError {
                 // The page was closed.

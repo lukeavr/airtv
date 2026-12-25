@@ -1,6 +1,6 @@
 {
   "id": "app.airtv.tv",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "vendor": "AirTV",
   "type": "web",
   "main": "index.html",

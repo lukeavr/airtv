@@ -9,17 +9,17 @@ interface Reply {
   body: Buffer;
 }
 
-/** Fetches up to `limit` bytes, following redirects. */
-export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, hops = 0): Promise<Reply> {
+/** Fetches up to `limit` bytes, following redirects. A `send` with a method is sent once, to this address only. */
+export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, send: { method?: string; body?: string } = {}, hops = 0): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const url = new URL(address);
-    const request = (url.protocol === 'http:' ? http : https).get(url, { headers }, (response) => {
+    const request = (url.protocol === 'http:' ? http : https).request(url, { headers, method: send.method }, (response) => {
       const status = response.statusCode ?? 0;
       const next = response.headers.location;
-      if (status >= 300 && status < 400 && next && hops < 5) {
+      if (status >= 300 && status < 400 && next && !send.method && hops < 5) {
         response.resume();
         clearTimeout(timer);
-        fetch(new URL(next, url).href, limit, headers, hops + 1).then(resolve, reject);
+        fetch(new URL(next, url).href, limit, headers, send, hops + 1).then(resolve, reject);
         return;
       }
       const parts: Buffer[] = [];
@@ -44,5 +44,6 @@ export function fetch(address: string, limit: number, headers: http.OutgoingHttp
       clearTimeout(timer);
       reject(error);
     });
+    request.end(send.body);
   });
 }

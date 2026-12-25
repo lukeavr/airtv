@@ -2,17 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startTorBox, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
 const iphone = new Remote('iphone', 'Sample iPhone');
 let box;
 let movies;
+let trakt;
 
 before(async () => {
   box = startTorBox();
   movies = startMovieDatabase();
+  trakt = startTrakt();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -24,6 +26,8 @@ after(async () => {
   box.server.close();
   movies.server.closeAllConnections();
   movies.server.close();
+  trakt.server.closeAllConnections();
+  trakt.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -415,6 +419,64 @@ test('searching marks what is in TorBox, and shows the seasons of what is not', 
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
+/** Plays the last seconds of a file until it ends, then goes back to the library. */
+async function finish(file) {
+  ipad.received.length = 0;
+  ipad.send('handoff', video({ file, position: 296, next: [] }));
+  await ipad.next('state', (body) => body.status === 'ended', 20000);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+}
+
+test('Trakt shows what plays on the TV, and gets one play when it is finished', async () => {
+  assert.equal((await ipad.hello()).body.trakt, false);
+  // This sign-in has almost ended, so the TV renews it by itself.
+  ipad.send('trakt.set', { clientId: 'sample-client', access: 'access-1', refresh: 'refresh-1', expiresIn: 60 });
+  assert.equal((await ipad.next('trakt')).signedIn, true);
+  ipad.send('handoff', video({ file: 'torrent:7:1' }));
+  await until('Trakt to show it', () => trakt.showing, 15000);
+  assert.deepEqual(trakt.showing.show, { ids: { tmdb: 7 } });
+  assert.deepEqual(trakt.showing.episode, { season: 1, number: 1 });
+  assert.ok(Math.abs(trakt.showing.progress - 34) < 2, `progress ${trakt.showing.progress}`);
+  assert.equal(trakt.asked.filter((path) => path.includes('/oauth/')).length, 1);
+  ipad.send('control', { action: 'pause' });
+  await until('the pause', () => !trakt.showing, 15000);
+  assert.equal(trakt.places.length, 1);
+  assert.equal(trakt.plays.length, 0);
+  await finish('torrent:7:1');
+  await until('the play', () => trakt.plays.length, 15000);
+  const { show, episode: told, watched_at } = trakt.plays[0];
+  assert.deepEqual([show.ids.tmdb, told.season, told.number], [7, 1, 1]);
+  assert.ok(Math.abs(Date.parse(watched_at) - Date.now()) < 15000);
+  // Showing it as playing leaves no place at the very end.
+  await until('the place to go', () => !trakt.places.length && !trakt.showing);
+});
+
+test('a video that moves back to the iPad is left to the iPad', async () => {
+  trakt.asked.length = 0;
+  ipad.send('handoff', video({ file: 'usenet:9:5', position: 280 }));
+  await until('Trakt to show it', () => trakt.showing?.movie, 15000);
+  ipad.received.length = 0;
+  ipad.send('control', { action: 'stop', value: 'moved' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await sleep(5500);
+  assert.ok(trakt.showing, 'the TV says nothing about a pause');
+  assert.equal(trakt.plays.length, 1, 'nor about a play, although it was past 90%');
+  trakt.showing = null;
+});
+
+test('a play that Trakt already has is not added again, and one it could not take waits', async () => {
+  trakt.plays.push({ movie: { ids: { tmdb: 6 } }, watched_at: new Date(Date.now() - 30000).toISOString() });
+  await finish('usenet:9:6');
+  await until('the question', async () => (await tv.call('log')).events.some((event) => event.includes('was there already')), 15000);
+  assert.equal(trakt.plays.length, 2);
+  trakt.down = true;
+  await finish('usenet:9:8');
+  await sleep(3000);
+  assert.equal(trakt.plays.length, 2);
+  // The next test restarts the service.
+});
+
 test('the service carries on when the app closes, and everything survives a restart', async () => {
   const { certificate } = ipad;
   ipad.received.length = 0;
@@ -422,6 +484,7 @@ test('the service carries on when the app closes, and everything survives a rest
   await until('the app to be reported closed', async () => (await ipad.hello()).body.appOpen === false);
   assert.equal((await ipad.reply('handoff', video())).body.reason, 'appClosed');
   await tv.stopService();
+  trakt.down = false;
   await tv.startService();
   await tv.openApp();
   await until('the cards', async () => (await tv.text()).includes('Continue Watching'));
@@ -431,6 +494,9 @@ test('the service carries on when the app closes, and everything survives a rest
   assert.equal(ipad.certificate, certificate, 'the TV has the same identity');
   assert.equal(body.hasKey, true);
   assert.equal(body.library, 'one');
+  assert.equal(body.trakt, true);
+  await until('the play that waited', () => trakt.plays.some(({ movie }) => movie?.ids.tmdb === 8), 15000);
+  assert.equal(trakt.plays.length, 3);
   await until('the library', async () => (await tv.text()).includes('View all 70'));
 });
 
@@ -446,11 +512,12 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   assert.equal((await iphone.hello()).body.hasKey, true, 'another device still uses the key');
   iphone.send('device.forget');
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
+  await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
 });
 
 test('nothing went wrong in the app, and the log holds no private details', async () => {
   assert.deepEqual(tv.errors, []);
   const log = JSON.stringify((await tv.call('log')).events);
-  assert.ok(!/sample-box-pass|sample-movie-pass|http|holiday|sea life|localhost/i.test(log), log);
+  assert.ok(!/sample-box-pass|sample-movie-pass|sample-client|access-|refresh-|http|holiday|sea life|localhost/i.test(log), log);
 });

@@ -19,6 +19,7 @@ final class TraktStore {
     @ObservationIgnored private weak var session: PlayerSession?
     @ObservationIgnored private var live = TraktLive()
     @ObservationIgnored private var couldShow = true
+    @ObservationIgnored private var waits = false
     @ObservationIgnored private var watching: Task<Void, Never>?
 
     @ObservationIgnored private var state = SavedFile<TraktState>("trakt").load() ?? TraktState()
@@ -43,18 +44,10 @@ final class TraktStore {
 
     // MARK: Signing in
 
-    /// Shows a code, then waits until it has been entered on Trakt's site.
     func signIn(_ text: String) async throws {
         let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancelSignIn()
         let client = TraktClient(clientID: id, send: Self.sender(id))
-        let task = Task {
-            defer { if !Task.isCancelled { code = nil } }
-            let new = try await client.code()
-            try Task.checkCancellation()
-            code = new
-            guard let tokens = try await client.tokens(for: new) else { throw SignInFailure() }
-            try Task.checkCancellation()
+        try await approve(client) { [self] tokens in
             clientID = id
             Keychain.set(id, for: "traktClient")
             keep(tokens)
@@ -66,6 +59,28 @@ final class TraktStore {
             log("Trakt: signed in")
             watch()
             sync(after: 0)
+        }
+    }
+
+    /// The TV gets a sign-in of its own, because each one can be renewed by one device only.
+    func signInTV() async throws {
+        try await approve(client) { [clientID] in TVModel.shared.setTrakt($0, clientID: clientID) }
+        log("Trakt: TV signed in")
+    }
+
+    func signOutTV() { TVModel.shared.setTrakt(nil, clientID: "") }
+
+    /// Shows a code, then waits until it has been entered on Trakt's site.
+    private func approve(_ client: TraktClient, then use: @escaping (TraktTokens) async -> Void) async throws {
+        cancelSignIn()
+        let task = Task {
+            defer { if !Task.isCancelled { code = nil } }
+            let new = try await client.code()
+            try Task.checkCancellation()
+            code = new
+            guard let tokens = try await client.tokens(for: new) else { throw SignInFailure() }
+            try Task.checkCancellation()
+            await use(tokens)
         }
         signing = task
         try await task.value
@@ -149,6 +164,9 @@ final class TraktStore {
             if wantsMore {
                 wantsMore = false
                 sync(after: 1)
+            } else if waits {
+                waits = false
+                sync(after: TraktMerge.othersFirst / 1000)
             }
         }
     }
@@ -201,9 +219,13 @@ final class TraktStore {
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
-        let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy))
+        let (own, tv) = (UIDevice.current.name, TVModel.shared.paired)
+        let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
+            device != own && (device != tv?.name || tv?.trakt == true)
+        }
         defer { if isSignedIn { remember(new) } }
         try await client.tell(news, &new, token)
+        waits = news.isWaiting
         if !records.isEmpty || !news.isEmpty {
             log("Trakt: \(records.count) records taken in. Sent \(news.plays.count) plays and \(news.progress.count) places, removed \(news.removed.count) places")
         }
@@ -253,6 +275,10 @@ final class TraktStore {
         // One thing at a time, because Trakt allows one change each second. A TV that is loading will play again in a moment.
         let tv = TVModel.shared
         guard syncing == nil, tv.state?.status != "loading", tv.state?.status != "buffering" else { return true }
+        if tv.isPlaying, tv.paired?.trakt == true, session?.isPlaying != true {
+            live.handedOver()
+            return true
+        }
         guard let step = live.look(playingNow, at: .now) else { return true }
         do {
             try await client.show(step, try await access(client))

@@ -13,6 +13,7 @@ const sample = join(root, '../ios/Fixtures/sample.mkv');
 const STUB_PORT = 9100;
 const BOX_PORT = 9200;
 const MOVIE_PORT = 9201;
+const TRAKT_PORT = 9202;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -123,6 +124,56 @@ export function startMovieDatabase() {
   return movies;
 }
 
+/** Trakt, for one account. A refresh token works once. */
+export function startTrakt() {
+  const trakt = { asked: [], plays: [], places: [], showing: null, tokens: ['access-1', 'refresh-1'], down: false };
+  const describe = ({ movie, show, episode }) => ({ movie, show, episode });
+  trakt.server = http
+    .createServer(async (request, response) => {
+      let text = '';
+      for await (const part of request) text += part;
+      const body = text ? JSON.parse(text) : {};
+      const { pathname } = new URL(request.url, 'http://localhost');
+      const answer = (status, reply = {}) => {
+        response.writeHead(status);
+        response.end(status === 204 ? undefined : JSON.stringify(reply));
+      };
+      trakt.asked.push(`${request.method} ${pathname}`);
+      if (trakt.down) return answer(503);
+      if (pathname === '/oauth/token') {
+        if (body.refresh_token !== trakt.tokens[1] || body.client_id !== 'sample-client') return answer(400, { error: 'invalid_grant' });
+        const number = trakt.asked.length;
+        trakt.tokens = [`access-${number}`, `refresh-${number}`];
+        return answer(200, { access_token: trakt.tokens[0], refresh_token: trakt.tokens[1], expires_in: 604800 });
+      }
+      if (pathname === '/oauth/revoke') return answer(200);
+      if (request.headers.authorization !== `Bearer ${trakt.tokens[0]}` || request.headers['trakt-api-key'] !== 'sample-client') return answer(401);
+      if (pathname.startsWith('/scrobble/')) {
+        const place = { ...describe(body), id: trakt.asked.length, progress: body.progress };
+        trakt.showing = pathname.endsWith('start') ? place : null;
+        trakt.places = trakt.showing ? [] : [place];
+        return answer(201);
+      }
+      if (request.method === 'DELETE') {
+        trakt.places = trakt.places.filter(({ id }) => id !== Number(pathname.split('/').pop()));
+        return answer(204);
+      }
+      if (pathname === '/sync/history') {
+        for (const { ids, watched_at } of body.movies ?? []) trakt.plays.push({ movie: { ids }, watched_at });
+        for (const { ids, seasons } of body.shows ?? []) {
+          for (const { number: season, episodes } of seasons) {
+            for (const { number, watched_at } of episodes) trakt.plays.push({ show: { ids }, episode: { season, number }, watched_at });
+          }
+        }
+        return answer(201);
+      }
+      const isMovies = pathname.endsWith('/movies');
+      return answer(200, (pathname.includes('history') ? trakt.plays : trakt.places).filter(({ movie }) => !!movie === isMovies));
+    })
+    .listen(TRAKT_PORT);
+  return trakt;
+}
+
 export const link = (name) => `http://localhost:${BOX_PORT}/video/${name}`;
 export const badLink = `http://localhost:${BOX_PORT}/bad/file`;
 
@@ -140,6 +191,7 @@ export class SimulatedTV {
         STUB_PORT: String(STUB_PORT),
         STUB_DATABASE: this.database,
         AIRTV_TORBOX: torbox,
+        AIRTV_TRAKT: `http://localhost:${TRAKT_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });

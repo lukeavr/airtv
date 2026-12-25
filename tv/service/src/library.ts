@@ -1,5 +1,6 @@
 import type { LibraryPart, Title } from '../../../shared/protocol';
 import type { Store } from './store';
+import type { Item } from './trakt';
 
 const prefix = 'library:';
 /** Titles saved together. */
@@ -50,6 +51,20 @@ export class Library {
 
   page(from: number): { version: string; total: number; hasMovieKey: boolean; titles: Title[] } {
     return { version: this.version, total: this.titles.length, hasMovieKey: !!this.movieKey, titles: this.titles.slice(from, from + PAGE) };
+  }
+
+  /** The movie or episodes in a file, when The Movie Database has them. */
+  item(file: string): Item | undefined {
+    for (const { id, kind, files } of this.titles) {
+      const found = files.find((other) => other.file === file);
+      if (!found) continue;
+      // A year after the number means a card that is not quite the title that was found.
+      const number = Number(/^(?:movie|show):(\d+)$/.exec(id)?.[1]);
+      if (!number || kind === 'folder') return undefined;
+      if (kind === 'movie') return { kind, number, episodes: [] };
+      return found.season === undefined || !found.episodes?.length ? undefined : { kind, number, season: found.season, episodes: found.episodes };
+    }
+    return undefined;
   }
 
   clear(): void {
