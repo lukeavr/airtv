@@ -1,0 +1,7 @@
+.DS_Store
+build/
+*.xcodeproj/
+ios/AirTV/Info.plist
+node_modules/
+*.ipa
+*.ipk

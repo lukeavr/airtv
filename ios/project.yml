@@ -1,0 +1,62 @@
+name: AirTV
+options:
+  bundleIdPrefix: app.airtv
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+packages:
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.1.1
+targets:
+  AirTV:
+    type: application
+    platform: iOS
+    sources:
+      - AirTV
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
+        PRODUCT_NAME: AirTV
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    info:
+      path: AirTV/Info.plist
+      properties:
+        CFBundleDisplayName: AirTV
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Sound carries on only while AirTV itself opens Shortcuts to wake the TV.
+        UIBackgroundModes: [audio]
+        LSApplicationQueriesSchemes: [shortcuts]
+        NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.
+        NSBonjourServices: [_airtv._tcp]
+        CFBundleURLTypes:
+          - CFBundleURLName: app.airtv.ios
+            CFBundleURLSchemes: [airtv]
+schemes:
+  AirTV:
+    build:
+      targets:
+        AirTV: all
+    run:
+      config: Debug
+      # MoltenVK can stop on HDR video with Metal validation switched on.
+      enableGPUValidationMode: disabled
