@@ -167,7 +167,7 @@ final class TitleStore {
     // MARK: Details
 
     private static let folder = URL.applicationSupportDirectory.appending(path: "titles")
-    private static func file<Value>(_ name: String) -> SavedFile<Value> { SavedFile("titles/\(name)") }
+    private static func file<Value: Codable>(_ name: String) -> SavedFile<Value> { SavedFile("titles/\(name)") }
 
     /// What is already on this device comes first. It is refreshed after a week.
     func details(_ id: TitleID) async -> TitleDetails? {
