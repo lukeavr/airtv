@@ -45,7 +45,7 @@ jobs:
       - name: Build for iPad and iPhone
         run: |
           set -o pipefail
-          xcodebuild build -project AirTV.xcodeproj -scheme AirTV -configuration Release \
+          xcodebuild build -continueBuildingAfterErrors -project AirTV.xcodeproj -scheme AirTV -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/device \
             -clonedSourcePackagesDirPath build/packages \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \

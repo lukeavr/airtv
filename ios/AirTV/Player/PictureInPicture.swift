@@ -17,7 +17,7 @@ final class PictureInPicture: NSObject {
     /// Runs all the time and is never changed. Every picture is marked with its time, so changing it would hold pictures back.
     private var clock: CMTimebase?
     /// What the clock said at the start of the video, as last told to iOS.
-    private var start = 0.0
+    private var videoStart = 0.0
     private var isReturning = false
     private var askedAt = Date.now
     private var shown: (isPlaying: Bool, duration: Double)?
@@ -65,7 +65,7 @@ final class PictureInPicture: NSObject {
         guard let controller else { return }
         // A paused video stays in the app.
         controller.canStartPictureInPictureAutomaticallyFromInline = player.isPlaying
-        let hasDrifted = isActive && player.isPlaying && abs(now - start - player.livePosition) > 0.5
+        let hasDrifted = isActive && player.isPlaying && abs(now - videoStart - player.livePosition) > 0.5
         if hasDrifted || shown?.isPlaying != player.isPlaying || shown?.duration != player.state.duration {
             shown = (player.isPlaying, player.state.duration)
             controller.invalidatePlaybackState()
@@ -133,8 +133,8 @@ extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
         let duration = player.state.duration
         // Without a length yet, iOS asks for an endless range.
         guard duration > 0 else { return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
-        start = now - player.livePosition
-        return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: CMTime(seconds: duration, preferredTimescale: 600))
+        videoStart = now - player.livePosition
+        return CMTimeRange(start: CMTime(seconds: videoStart, preferredTimescale: 600), duration: CMTime(seconds: duration, preferredTimescale: 600))
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { !player.isPlaying }
