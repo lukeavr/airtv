@@ -22,14 +22,12 @@ final class TVTester: ObservableObject {
     private typealias Starting = CheckedContinuation<Result<Message.Started, TVError>, Never>
     private var starting: Starting?
     private var pairingTries = 0
+    private var isReconnecting = false
+    private static let file = "test:0:0"
 
     private init() {
         connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
-        connection.onClose = { [weak self] in
-            self?.isConnected = false
-            self?.status = "Connection closed"
-            self?.finishStart(.failure(.closed))
-        }
+        connection.onClose = { [weak self] reason in self?.dropped(reason) }
     }
 
     // MARK: Connecting
@@ -50,6 +48,7 @@ final class TVTester: ObservableObject {
     }
 
     private func connect(host: String, port: Int?) async {
+        isConnected = false
         self.host = host
         self.port = port
         await openOnTV()
@@ -100,6 +99,49 @@ final class TVTester: ObservableObject {
         }
     }
 
+    /// The TV keeps playing when the connection drops, so this device connects again by itself.
+    private func dropped(_ reason: String) {
+        // While connecting or pairing, a closed connection is reported there.
+        guard isConnected, !isReconnecting else { return }
+        note("Connection dropped (\(reason))")
+        isReconnecting = true
+        Task {
+            await reconnect()
+            isReconnecting = false
+        }
+    }
+
+    private func reconnect() async {
+        for delay in [1, 2, 4] + Array(repeating: 8, count: 15) {
+            status = "Reconnecting"
+            try? await Task.sleep(for: .seconds(delay))
+            guard isConnected, let paired else { return }
+            do {
+                try await connection.open(host: host, port: port, fingerprint: paired.fingerprint)
+                let welcome = try await connection.hello(deviceId: deviceId, secret: paired.secret)
+                state = welcome.state
+                note("Reconnected")
+                checkStart(welcome.state)
+                return
+            } catch TVError.noAnswer, TVError.closed {
+                continue
+            } catch {
+                note("Reconnecting: \(summary(error))")
+                break
+            }
+        }
+        isConnected = false
+        connection.close()
+        status = "Connection lost"
+    }
+
+    /// The TV can start the video while the connection is down, so its state counts as well as its message.
+    private func checkStart(_ state: Message.State) {
+        guard starting != nil, state.status == "playing", state.file == Self.file else { return }
+        guard abs(state.position - PlayerModel.shared.livePosition) < 10 else { return }
+        finishStart(.success(Message.Started(file: Self.file, position: state.position, loadTime: nil)))
+    }
+
     // MARK: Pairing
 
     private func startPairing() {
@@ -132,6 +174,7 @@ final class TVTester: ObservableObject {
 
     func forget() {
         connection.send("device.forget", Message.Empty())
+        isConnected = false
         PairedTV.save(nil)
         paired = nil
         note("Forgot the TV")
@@ -193,7 +236,7 @@ final class TVTester: ObservableObject {
         let track = { (track: PlayerTrack) in Message.Track(language: track.language, name: "", format: track.codec) }
         let sent = TVConnection.now
         connection.send("handoff", Message.Handoff(
-            file: "test:0:0",
+            file: Self.file,
             link: link,
             title: "Test video",
             position: player.livePosition + lead,
@@ -217,10 +260,10 @@ final class TVTester: ObservableObject {
             let gap = started.position - player.livePosition
             player.pause()
             let took = (TVConnection.now - sent) / 1000
-            loadTimes.append(started.loadTime)
+            if let loadTime = started.loadTime { loadTimes.append(loadTime) }
             status = "Playing on the TV"
             let late = took - lead
-            return "TV ready in \(seconds(started.loadTime)), started \(seconds(took)) after the tap, \(seconds(abs(late))) \(late >= 0 ? "after" : "before") the planned moment, TV \(seconds(abs(gap))) \(gap >= 0 ? "ahead of" : "behind") the iPad"
+            return "TV ready in \(started.loadTime.map(seconds) ?? "an unknown time"), started \(seconds(took)) after the tap, \(seconds(abs(late))) \(late >= 0 ? "after" : "before") the planned moment, TV \(seconds(abs(gap))) \(gap >= 0 ? "ahead of" : "behind") the iPad"
         case .failure(let error):
             connection.send("control", Message.Control(action: "stop"))
             status = "The TV could not play this video"

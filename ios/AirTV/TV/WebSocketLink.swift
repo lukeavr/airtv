@@ -25,6 +25,8 @@ enum TVError: Error {
 @MainActor
 final class WebSocketLink {
     private(set) var fingerprint = ""
+    /// Why the connection closed, for the report. It never holds an address.
+    private(set) var closeReason = "closed on this device"
     var onText: (Data) -> Void = { _ in }
     var onClose: () -> Void = {}
 
@@ -84,9 +86,10 @@ final class WebSocketLink {
         connection.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { _ in })
     }
 
-    func close() {
+    func close(because reason: String? = nil) {
         guard !isClosed else { return }
         isClosed = true
+        if let reason { closeReason = reason }
         connection.cancel()
         finishOpening(.failure(TVError.closed))
         onClose()
@@ -98,7 +101,8 @@ final class WebSocketLink {
         switch state {
         case .ready: finishOpening(.success(()))
         // Waiting means that the TV did not accept the connection. There is no reason to keep trying here.
-        case .failed, .waiting, .cancelled: close()
+        case .failed(let error), .waiting(let error): close(because: Self.describe(error))
+        case .cancelled: close()
         default: break
         }
     }
@@ -115,12 +119,34 @@ final class WebSocketLink {
     }
 
     private func receive() {
-        connection.receiveMessage { [weak self] data, _, _, error in
+        connection.receiveMessage { [weak self] data, context, _, error in
+            let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            let opcode = metadata?.opcode
             Task { @MainActor in
                 guard let self, !self.isClosed else { return }
-                if let data, !data.isEmpty { self.onText(data) }
-                if error != nil || data == nil { self.close() } else { self.receive() }
+                if let error { return self.close(because: Self.describe(error)) }
+                switch opcode {
+                case .text, .binary, .cont:
+                    if let data, !data.isEmpty { self.onText(data) }
+                case .ping, .pong:
+                    // The TV checks every 10 seconds that this device is still there. These have no content.
+                    break
+                case .close:
+                    return self.close(because: "closed by the TV")
+                default:
+                    if data == nil { return self.close(because: "ended by the TV") }
+                }
+                self.receive()
             }
+        }
+    }
+
+    private static func describe(_ error: NWError) -> String {
+        switch error {
+        case .posix(let code): "network error \(code.rawValue)"
+        case .tls(let code): "TLS error \(code)"
+        case .dns(let code): "DNS error \(code)"
+        default: "network error"
         }
     }
 }

@@ -9,7 +9,7 @@ final class TVConnection {
     /// Add this to this device's time to get the TV's time, in milliseconds.
     private(set) var clockDifference = 0.0
     var onMessage: (String, Data) -> Void = { _, _ in }
-    var onClose: () -> Void = {}
+    var onClose: (String) -> Void = { _ in }
 
     private var link: WebSocketLink?
     private typealias Waiting = CheckedContinuation<(type: String, data: Data), Error>
@@ -34,11 +34,11 @@ final class TVConnection {
             }
             link.onText = { [weak self] in self?.receive($0) }
             link.onClose = { [weak self, weak link] in
-                guard let self, self.link === link else { return }
+                guard let self, let link, self.link === link else { return }
                 self.link = nil
                 self.waiting.values.forEach { $0.resume(throwing: TVError.closed) }
                 self.waiting = [:]
-                self.onClose()
+                self.onClose(link.closeReason)
             }
             self.link = link
             fingerprint = link.fingerprint

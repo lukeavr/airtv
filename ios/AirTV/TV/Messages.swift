@@ -27,7 +27,7 @@ enum Message {
     struct PairDone: Codable { var tvId: String; var tvName: String; var secret: String }
     struct Hello: Codable { var deviceId: String; var secret: String; var time: Double; var lastSync: Double }
     struct KeySet: Codable { var torboxKey: String }
-    struct Started: Codable { var file: String; var position: Double; var loadTime: Double }
+    struct Started: Codable { var file: String; var position: Double; var loadTime: Double? }
     struct Failed: Codable { var file: String; var reason: String }
 
     struct Welcome: Codable {
