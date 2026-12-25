@@ -56,10 +56,32 @@ struct PlayerRequest {
     var paused = false
 }
 
+/// Where the picture goes.
+enum PictureOutput {
+    /// The whole player, drawn by the graphics chip.
+    case screen
+    /// Picture in picture.
+    case small
+    /// Nowhere, while the app is in the background.
+    case none
+}
+
 /// Owns mpv. Every call to mpv runs on one queue, so the main thread never waits for it.
 final class MPVCore {
     private let queue = DispatchQueue(label: "app.airtv.mpv", qos: .userInitiated)
     private let layer: MetalLayer
+    private let small: SmallPicture
+    private var output = PictureOutput.screen
+    private var outputTurn = 0
+    /// Width divided by height.
+    private var shape = 16.0 / 9
+
+    #if targetEnvironment(simulator)
+    private static let (screenDecoder, memoryDecoder) = ("no", "no")
+    #else
+    /// The second one also copies each picture to memory, where the small window's pictures are made.
+    private static let (screenDecoder, memoryDecoder) = ("videotoolbox", "videotoolbox-copy")
+    #endif
     private var mpv: OpaquePointer?
     private var timer: DispatchSourceTimer?
     private var snapshot = PlayerSnapshot()
@@ -69,8 +91,9 @@ final class MPVCore {
     private var seekStart: Double?
     private let onChange: (PlayerSnapshot) -> Void
 
-    init(layer: MetalLayer, onChange: @escaping (PlayerSnapshot) -> Void) {
+    init(layer: MetalLayer, small: SmallPicture, onChange: @escaping (PlayerSnapshot) -> Void) {
         self.layer = layer
+        self.small = small
         self.onChange = onChange
         queue.async { self.start() }
     }
@@ -136,15 +159,76 @@ final class MPVCore {
         queue.async { self.set(name, number.map(String.init) ?? "no") }
     }
 
-    /// iOS does not allow drawing in the background, so the picture is switched off there.
-    /// Waits briefly, because iOS may stop the app soon after this returns.
-    func setPictureEnabled(_ enabled: Bool) {
+    /// Moves the picture without touching the sound. `ready` is called when the new place shows a moving picture.
+    ///
+    /// iOS does not allow the graphics chip to be used in the background, so `none` waits briefly for it to stop.
+    func setOutput(_ output: PictureOutput, ready: @escaping () -> Void) {
         let done = DispatchSemaphore(value: 0)
         queue.async {
-            self.set("vid", enabled ? "auto" : "no")
+            self.change(to: output, ready: ready)
             done.signal()
         }
-        if !enabled { _ = done.wait(timeout: .now() + 0.5) }
+        if output == .none { _ = done.wait(timeout: .now() + 0.5) }
+    }
+
+    private func change(to output: PictureOutput, ready: @escaping () -> Void) {
+        guard output != self.output else { return }
+        self.output = output
+        outputTurn += 1
+        // Changing the output while a picture track is on would also restart the sound.
+        set("vid", "no")
+        switch output {
+        case .none: return
+        case .small:
+            small.begin(aspect: number("video-params/aspect") ?? shape, firstPicture: ready)
+            set("vo", "libmpv")
+            set("hwdec", Self.memoryDecoder)
+        case .screen:
+            set("vo", "gpu-next")
+            set("hwdec", Self.screenDecoder)
+        }
+        set("vid", "auto")
+        if output == .screen { waitForScreen(turn: outputTurn, tries: 50, ready) }
+    }
+
+    private func waitForScreen(turn: Int, tries: Int, _ ready: @escaping () -> Void) {
+        guard turn == outputTurn else { return }
+        if tries == 0 || string("vo-configured") == "yes" {
+            // The first picture follows a moment after mpv has set up the screen.
+            queue.asyncAfter(deadline: .now() + 0.08) { if turn == self.outputTurn { ready() } }
+        } else {
+            queue.asyncAfter(deadline: .now() + 0.02) { self.waitForScreen(turn: turn, tries: tries - 1, ready) }
+        }
+    }
+
+    /// Gives the small window something to show from the start: the current picture, or black in the right shape.
+    func prepareSmallPicture(black: Bool) {
+        queue.async {
+            guard self.output == .screen, let mpv = self.mpv else { return }
+            self.shape = self.number("video-params/aspect") ?? self.shape
+            if black { return self.small.show(nil, width: Int(self.shape * 1000), height: 1000, stride: 0) }
+            var result = mpv_node()
+            var arguments: [UnsafePointer<CChar>?] = ["screenshot-raw", "subtitles"].map { UnsafePointer(strdup($0)) }
+            arguments.append(nil)
+            defer { arguments.forEach { free(UnsafeMutablePointer(mutating: $0)) } }
+            guard mpv_command_ret(mpv, &arguments, &result) >= 0 else { return }
+            defer { mpv_free_node_contents(&result) }
+            guard result.format == MPV_FORMAT_NODE_MAP, let list = result.u.list?.pointee else { return }
+            var (width, height, stride) = (0, 0, 0)
+            var data: UnsafeRawPointer?
+            for index in 0..<Int(list.num) {
+                guard let key = list.keys[index] else { continue }
+                let value = list.values[index]
+                switch String(cString: key) {
+                case "w": width = Int(value.u.int64)
+                case "h": height = Int(value.u.int64)
+                case "stride": stride = Int(value.u.int64)
+                case "data": data = value.u.ba.map { UnsafeRawPointer($0.pointee.data) }
+                default: break
+                }
+            }
+            if let data, width > 0, height > 0 { self.small.show(data, width: width, height: height, stride: stride) }
+        }
     }
 
     // MARK: Setup
@@ -159,16 +243,11 @@ final class MPVCore {
         var window = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &window)
 
-        #if targetEnvironment(simulator)
-        let decoder = "no"
-        #else
-        let decoder = "videotoolbox"
-        #endif
         let options = [
             ("vo", "gpu-next"),
             ("gpu-api", "vulkan"),
             ("gpu-context", "moltenvk"),
-            ("hwdec", decoder),
+            ("hwdec", Self.screenDecoder),
             ("keep-open", "yes"),
             ("target-colorspace-hint", "yes"),
             ("cache", "yes"),
@@ -185,6 +264,8 @@ final class MPVCore {
             // Drawing programs made for one video are kept, so that the next one starts sooner.
             ("gpu-shader-cache", "yes"),
             ("gpu-shader-cache-dir", URL.cachesDirectory.appending(path: "shaders").path(percentEncoded: false)),
+            // Used only for the small pictures, where speed matters more.
+            ("sws-scaler", "fast-bilinear"),
             ("sid", "no"),
         ]
         for (name, value) in options where mpv_set_option_string(handle, name, value) < 0 {
@@ -196,6 +277,7 @@ final class MPVCore {
             return
         }
         snapshot.engine = string("mpv-version") ?? ""
+        if !small.attach(to: handle) { snapshot.failure = "Picture in picture could not be prepared" }
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: 0.25)

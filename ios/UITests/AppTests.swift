@@ -63,6 +63,28 @@ final class AppTests: XCTestCase {
         press("close")
     }
 
+    /// Leaves the app during a video. Whether a small window opens depends on the simulator, so its events are read in the log.
+    func testLeavingTheApp() throws {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        enterKey("sample-box-pass")
+        open("Drakensberg holiday", "Part 1")
+        waitForPosition(past: 3)
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        takePicture("small-window")
+        app.activate()
+        sleep(2)
+        takePicture("returned")
+        if app.buttons["Play"].exists { press("Play") }
+        waitForPosition(past: 8)
+        if app.buttons["Picture in picture"].exists {
+            press("Picture in picture")
+            sleep(4)
+            takePicture("small-window-by-hand")
+        }
+    }
+
     func testEndAndRefusedLink() throws {
         app.launchArguments = ["-reset"]
         app.launch()

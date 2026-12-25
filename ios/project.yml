@@ -21,7 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.4"
+        MARKETING_VERSION: "0.5"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -43,7 +43,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # Sound carries on only while AirTV itself opens Shortcuts to wake the TV.
+        # Sound carries on during picture in picture, and while AirTV itself opens Shortcuts to wake the TV.
         UIBackgroundModes: [audio]
         LSApplicationQueriesSchemes: [shortcuts]
         NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.

@@ -12,13 +12,17 @@ final class PlayerModel {
     @ObservationIgnored let surface = SurfaceView()
     @ObservationIgnored private var positionRead = Date.now
     @ObservationIgnored private var core: MPVCore!
+    @ObservationIgnored private var small: SmallPicture!
+    @ObservationIgnored private(set) var pictureInPicture: PictureInPicture!
     @ObservationIgnored private var turn = 0
 
     private init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        core = MPVCore(layer: surface.metalLayer) { snapshot in
+        small = SmallPicture(output: surface.smallLayer.sampleBufferRenderer)
+        core = MPVCore(layer: surface.metalLayer, small: small) { snapshot in
             Task { @MainActor in PlayerModel.shared.update(snapshot) }
         }
+        pictureInPicture = PictureInPicture(player: self, layer: surface.smallLayer)
         let center = NotificationCenter.default
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             // A phone call or another app has taken the sound.
@@ -37,6 +41,7 @@ final class PlayerModel {
         guard snapshot.turn == turn, state != snapshot else { return }
         if state.position != snapshot.position { positionRead = .now }
         state = snapshot
+        pictureInPicture.update()
     }
 
     var isPlaying: Bool { state.startTime != nil && !state.paused && !state.ended }
@@ -73,11 +78,37 @@ final class PlayerModel {
     func seek(to position: Double) { core.seek(to: position) }
     func select(_ kind: PlayerTrack.Kind, number: Int?) { core.select(kind, number: number) }
     func addSubtitle(_ link: String, title: String) { core.addSubtitle(link, title: title) }
-    func setPictureEnabled(_ enabled: Bool) { core.setPictureEnabled(enabled) }
+    func prepareSmallPicture(black: Bool) { core.prepareSmallPicture(black: black) }
+
+    func setOutput(_ output: PictureOutput, ready: @escaping () -> Void = {}) {
+        core.setOutput(output) {
+            Task { @MainActor in
+                // The old picture stays until the new one is there.
+                if output != .none { PlayerModel.shared.surface.showsSmall = output == .small }
+                ready()
+            }
+        }
+    }
+
+    var smallPictureResult: String {
+        let result = small.result()
+        return "\(result.count) pictures, \(String(format: "%.1f", result.milliseconds)) ms each, decoder \(state.decoder)"
+    }
 }
 
 final class SurfaceView: UIView {
     let metalLayer = MetalLayer()
+    /// Holds the picture for picture in picture. It lies behind the other one.
+    let smallLayer = AVSampleBufferDisplayLayer()
+
+    var showsSmall = false {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            metalLayer.isHidden = showsSmall
+            CATransaction.commit()
+        }
+    }
 
     init() {
         // mpv needs a real size before the view is on screen.
@@ -87,6 +118,9 @@ final class SurfaceView: UIView {
         metalLayer.framebufferOnly = true
         metalLayer.backgroundColor = UIColor.black.cgColor
         metalLayer.frame = bounds
+        smallLayer.videoGravity = .resizeAspect
+        smallLayer.frame = bounds
+        layer.addSublayer(smallLayer)
         layer.addSublayer(metalLayer)
     }
 
@@ -99,6 +133,7 @@ final class SurfaceView: UIView {
         CATransaction.setDisableActions(true)
         metalLayer.contentsScale = window.screen.nativeScale
         metalLayer.frame = bounds
+        smallLayer.frame = bounds
         CATransaction.commit()
     }
 }

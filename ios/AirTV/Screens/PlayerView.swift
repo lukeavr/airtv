@@ -45,6 +45,7 @@ struct PlayerView: View {
         }
         .onDisappear { session.close() }
         .onChange(of: scene) { _, phase in
+            if phase == .inactive { session.mayLeave() }
             if phase == .background { session.leftApp() }
             if phase == .active { session.returned() }
         }
@@ -129,6 +130,12 @@ struct PlayerView: View {
             HStack(spacing: 0) {
                 menuButton(.audio, "Audio", "waveform")
                 menuButton(.subtitles, "Subtitles", "captions.bubble")
+                if PictureInPicture.isSupported {
+                    Button("Picture in picture", systemImage: "pip.enter") { session.openSmallWindow() }
+                        .labelStyle(.iconOnly)
+                        .frame(width: 52, height: 48)
+                        .contentShape(.rect)
+                }
             }
             .glassEffect(.regular.interactive(), in: .capsule)
             .disabled(session.phase != .playing)
