@@ -27,5 +27,5 @@ jobs:
       - name: Check the connection
         run: |
           swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/check" \
-            ios/AirTV/TV/{Messages,TVConnection,WebSocketLink}.swift ios/Checks/ConnectionCheck.swift
+            ios/AirTV/Core/{FileID,Positions}.swift ios/AirTV/TV/{Messages,TVConnection,WebSocketLink}.swift ios/Checks/ConnectionCheck.swift
           node tv/test/connection.mjs "$RUNNER_TEMP/check"

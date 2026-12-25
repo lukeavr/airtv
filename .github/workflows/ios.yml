@@ -107,49 +107,10 @@ jobs:
             -clonedSourcePackagesDirPath build/packages ARCHS=arm64 \
             | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
 
+      # Every step has its own time limit. A Mac that hangs past the job's limit is lost together with its log.
       - name: Use the app on a simulated iPad and iPhone
-        timeout-minutes: 18
-        run: |
-          node Fixtures/torbox.mjs > torbox.log 2>&1 &
-          server=$!
-          (cd ../tv && npm ci && npm run build) > tv.log 2>&1
-          node Fixtures/tv.mjs >> tv.log 2>&1 &
-          tv=$!
-          mkdir -p build/pictures
-          result=0
-          for name in iPad iPhone; do
-            device=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          groups = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "$name")
-            echo "$name: starting at $(date +%T)"
-            xcrun simctl boot "$device"
-            xcrun simctl bootstatus "$device" -b > /dev/null
-            echo "$name: ready at $(date +%T)"
-            if [ "$name" = iPhone ]; then xcrun simctl ui "$device" appearance dark; fi
-            TEST_RUNNER_PICTURES="$PWD/build/pictures/$name" xcodebuild test-without-building -project AirTV.xcodeproj -scheme AirTV \
-              -destination "id=$device" -derivedDataPath build/simulator -clonedSourcePackagesDirPath build/packages \
-              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 2>&1 \
-              | tee "test-$name.log" | grep --line-buffered -E "error:|Test Case|Event:|Executed|    t = " || true
-            grep -q "TEST EXECUTE SUCCEEDED" "test-$name.log" || result=1
-            sips -s format bmp "build/pictures/$name-player.png" --out build/player.bmp > /dev/null
-            python3 ../scripts/check-picture.py build/player.bmp || result=1
-            xcrun simctl shutdown "$device"
-          done
-          kill $server $tv || true
-          tail -20 tv.log
-          exit $result
-
-      # Small copies in the log, so that they can be looked at without downloading anything. The videos are made up.
-      - name: Show the pictures
-        if: always()
-        run: |
-          cd build/pictures
-          for picture in *.png; do
-            [ -f "$picture" ] || continue
-            sips -s format jpeg -s formatOptions 45 -Z 900 "$picture" --out "${picture%.png}.jpg" > /dev/null
-            echo "PICTURE $picture $(base64 -i "${picture%.png}.jpg" | tr -d '\n')"
-          done
+        timeout-minutes: 22
+        run: ../scripts/simulator-tests.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
