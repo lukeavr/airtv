@@ -138,7 +138,7 @@ final class AppTests: XCTestCase {
     }
 
     private func takePicture(_ name: String) {
-        let folder = ProcessInfo.processInfo.environment["PICTURES"] ?? NSTemporaryDirectory()
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "\(folder)/\(name).png"))
+        let start = ProcessInfo.processInfo.environment["PICTURES"] ?? "\(NSTemporaryDirectory())test"
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "\(start)-\(name).png"))
     }
 }
