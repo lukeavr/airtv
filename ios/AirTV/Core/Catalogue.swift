@@ -258,8 +258,15 @@ struct Catalogue: Equatable, Sendable {
 
     init(_ library: Library, _ matches: Matches) {
         let companions = library.videos.values.reduce(into: [String: Int]()) { $0[$1.folder, default: 0] += 1 }
-        let all = library.videos.values.compactMap { video in
+        var all = library.videos.values.compactMap { video in
             Guess(file: video.fileName, path: video.path, companions: companions[video.folder] ?? 1).map { (video: video, guess: $0, series: $0.series) }
+        }
+        // The seasons of one show can each name their own year. All of them are looked up by the first.
+        let shows = Dictionary(grouping: all.lazy.map(\.guess).filter { $0.kind == .show && $0.year != nil }, by: \.base)
+            .mapValues { Self.runs($0.map { ($0.year!, $0.season ?? 1) }) }
+        for index in all.indices {
+            let guess = all[index].guess
+            if guess.kind == .show, let year = guess.year { all[index].guess.year = shows[guess.base]?[year] ?? year }
         }
         let series = all.reduce(into: [String: Int]()) { counts, one in
             if let key = one.series?.key { counts[key, default: 0] += 1 }
@@ -303,8 +310,28 @@ struct Catalogue: Equatable, Sendable {
         }
     }
 
-    /// One card, or one for each year when the names of the files hold different years. Files without a year join the most likely one.
+    /// The first year of the show that each year belongs to. Later seasons in later years carry on with the same show, as in 2019 S1 and 2020 S2.
+    /// A season that comes again in another year starts a different show, as in 2008 S1 and 2018 S1.
+    static func runs(_ seasons: [(year: Int, season: Int)]) -> [Int: Int] {
+        var starts: [Int: Int] = [:]
+        var (start, latest): (Int?, Int) = (nil, 0)
+        for (year, all) in Dictionary(grouping: seasons, by: \.year).sorted(by: { $0.key < $1.key }) {
+            // Specials belong to any year.
+            let numbers = all.map(\.season).filter { $0 > 0 }
+            if start == nil || (numbers.min() ?? .max) <= latest { (start, latest) = (year, 0) }
+            latest = max(latest, numbers.max() ?? 0)
+            starts[year] = start
+        }
+        return starts
+    }
+
+    /// One card, or more when the names of the files hold years that do not belong together. Files without a year join the most likely one.
     private static func cards(_ id: String, _ parts: [Part]) -> [TitleCard] {
+        var parts = parts
+        if parts.contains(where: { ($0.summary?.id.kind ?? $0.kind) == .show && !$0.isCollection }) {
+            let starts = runs(parts.compactMap { part in part.year.map { ($0, part.entry.season ?? 1) } })
+            for index in parts.indices { parts[index].year = parts[index].year.flatMap { starts[$0] } }
+        }
         let years = Set(parts.compactMap(\.year)).sorted()
         let release = parts.lazy.compactMap { $0.summary?.year }.first
         let main = years.first { $0 == release } ?? years.first

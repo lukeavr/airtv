@@ -446,6 +446,23 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(catalogue.card("show:7@2019")?.year == 2019)
     }
 
+    @Test func seasonsInFollowingYearsStayTogether() throws {
+        func shows(_ names: String...) -> [String] {
+            let library = Library(names.enumerated().map { download($0 + 1, $1, [file(1, "\($1).mkv")]) })
+            return Catalogue(library, Matches()).cards.map { "\($0.year ?? 0): \($0.seasons)" }.sorted()
+        }
+        #expect(shows("Sea Life 2019 S01E01", "Sea Life 2020 S02E01", "Sea Life 2021 S03E01") == ["2019: [1, 2, 3]"])
+        #expect(shows("Sea Life 2008 S01E01", "Sea Life 2018 S01E01") == ["2008: [1]", "2018: [1]"])
+        #expect(shows("Sea Life 2008 S01E01", "Sea Life 2009 S02E01", "Sea Life 2018 S01E01", "Sea Life 2019 S02E01") == ["2008: [1, 2]", "2018: [1, 2]"])
+        #expect(shows("Sea Life 2008 S01E01", "Sea Life 2008 S02E01", "Sea Life 2018 S01E01", "Sea Life 2018 S02E01") == ["2008: [1, 2]", "2018: [1, 2]"])
+        // A name spelled in another way, but with the same title in The Movie Database.
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = summary(.show, 7, "Sea Life", 2019)
+        for key in ["show:sea life:2019", "show:sealife:2020"] { matches.entries[key] = .init(title: .init(.show, 7), time: .now) }
+        let library = Library([download(1, "a", [file(1, "Sea Life 2019 S01E01.mkv")]), download(2, "b", [file(1, "SeaLife 2020 S02E01.mkv")])])
+        #expect(Catalogue(library, matches).cards.map(\.seasons) == [[1, 2]])
+    }
+
     @Test func similarNames() throws {
         let library = Library([
             download(1, "Tapes", [file(1, "Tapes/Story 1 Introduction.mkv"), file(2, "Tapes/Story 2 Practice.mkv"), file(3, "Tapes/The beach.mkv"), file(4, "Tapes/At home.mkv")]),
