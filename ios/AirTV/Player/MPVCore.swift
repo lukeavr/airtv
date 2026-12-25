@@ -208,7 +208,7 @@ final class MPVCore {
             self.shape = self.number("video-params/aspect") ?? self.shape
             if black { return self.small.show(nil, width: Int(self.shape * 1000), height: 1000, stride: 0) }
             var result = mpv_node()
-            var arguments: [UnsafePointer<CChar>?] = ["screenshot-raw", "subtitles"].map { UnsafePointer(strdup($0)) }
+            var arguments: [UnsafePointer<CChar>?] = (["screenshot-raw", "subtitles"] as [String]).map { UnsafePointer(strdup($0)) }
             arguments.append(nil)
             defer { arguments.forEach { free(UnsafeMutablePointer(mutating: $0)) } }
             guard mpv_command_ret(mpv, &arguments, &result) >= 0 else { return }
