@@ -29,11 +29,3 @@ jobs:
           swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/check" \
             ios/AirTV/TV/{Messages,TVConnection,WebSocketLink}.swift ios/Checks/ConnectionCheck.swift
           node tv/test/connection.mjs "$RUNNER_TEMP/check"
-      - name: The old code, for comparison
-        if: always()
-        continue-on-error: true
-        run: |
-          mkdir "$RUNNER_TEMP/old" && cp ios/Checks/OldLink.swift.txt "$RUNNER_TEMP/old/WebSocketLink.swift"
-          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/check-old" \
-            ios/AirTV/TV/{Messages,TVConnection}.swift "$RUNNER_TEMP/old/WebSocketLink.swift" ios/Checks/ConnectionCheck.swift
-          node tv/test/connection.mjs "$RUNNER_TEMP/check-old"
