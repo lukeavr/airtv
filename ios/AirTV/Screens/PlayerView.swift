@@ -15,6 +15,8 @@ struct PlayerView: View {
     @State private var level: (kind: PlayerGestures.Swipe, value: Double)?
 
     @State private var addsTV = false
+    /// The skip button also shows without the other controls, for a while.
+    @State private var offersSkip = false
 
     private static let skipLength = 10.0
     private let player = PlayerModel.shared
@@ -40,7 +42,9 @@ struct PlayerView: View {
             }
             .padding(.top, 84)
         }
+        .overlay(alignment: .bottomTrailing) { skipButton }
         .animation(.easeOut(duration: 0.2), value: isShowingControls)
+        .animation(.easeOut(duration: 0.2), value: isShowingSkip)
         .persistentSystemOverlays(.hidden)
         // Showing and hiding it with the controls made it flash and moved the top bar.
         .statusBarHidden()
@@ -62,6 +66,11 @@ struct PlayerView: View {
         }
         .onChange(of: player.state.paused) { hideSoon() }
         .onChange(of: menu) { hideSoon() }
+        .task(id: session.skippable) {
+            offersSkip = session.skippable != nil
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { offersSkip = false }
+        }
         .task(id: session.phase) {
             // Without another video, the player closes 5 seconds after the end.
             guard session.phase == .ended, session.next == nil else { return }
@@ -73,6 +82,24 @@ struct PlayerView: View {
     private var isShowingControls: Bool {
         if session.phase != .playing { return true }
         return showsControls || player.state.paused || menu != nil || voiceOver
+    }
+
+    private var isShowingSkip: Bool { session.skippable != nil && (offersSkip || isShowingControls) }
+
+    @ViewBuilder
+    private var skipButton: some View {
+        if isShowingSkip, let part = session.skippable, let label = part.label(before: session.nextKind) {
+            Button(label, systemImage: "forward.end.fill") { session.skip(part) }
+                .font(.headline)
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .foregroundStyle(.white)
+                .padding(.trailing, 28)
+                // Stays above the scrub bar.
+                .padding(.bottom, isShowingControls ? 96 : 40)
+                .transition(.opacity)
+                .accessibilityIdentifier("skip")
+        }
     }
 
     // MARK: Messages in the middle
@@ -87,7 +114,7 @@ struct PlayerView: View {
             }
         case .ended:
             if let next = session.next {
-                PlayerMessage(caption: "Next in this folder", text: TitleStore.shared.name(of: next)) {
+                PlayerMessage(caption: session.nextKind == .episode ? "Next episode" : "Next in this folder", text: TitleStore.shared.name(of: next)) {
                     Button("Play next") { session.playNext() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
                         .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
                     Button("Close") { dismiss() }.buttonStyle(.glass)

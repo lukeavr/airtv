@@ -46,7 +46,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Movie and show details")
                 } footer: {
-                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links.")
+                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from TheIntroDB.")
                 }
                 TraktSettings(signsIn: $signsIn, signsInTV: $signsInTV)
                 Section("Playing") {

@@ -40,6 +40,9 @@ final class TraktStore {
 
     private init() {}
 
+    /// For looking up titles. Nil while signed out.
+    var finder: TraktClient? { isSignedIn ? client : nil }
+
     private var client: TraktClient { TraktClient(clientID: clientID, send: Self.sender(clientID)) }
 
     // MARK: Signing in

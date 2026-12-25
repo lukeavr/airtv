@@ -205,6 +205,26 @@ private struct Device {
         #expect(ipad.positions.continueWatching.isEmpty && ipad.watched("torrent:2:1") == true)
     }
 
+    @Test func findingTitles() async throws {
+        let client = TraktClient(clientID: "id", send: { request, token in
+            #expect(token == nil && request.query["query"] == (request.path.hasSuffix("exact") ? "Sea: Life" : "Sea  Life"))
+            return TraktReply(status: 200, data: Data(#"""
+            [{"type":"show","score":9,"show":{"title":"Meer","year":2019,"ids":{"trakt":1,"tmdb":7}}},
+             {"type":"show","score":8,"show":{"title":"No number","year":2019,"ids":{"trakt":2}}}, 5]
+            """#.utf8))
+        }, wait: { _ in })
+        #expect(try await client.search("Sea: Life", .show, exact: false).map(\.id) == [TitleID(.show, 7)])
+        let found = try await client.search("Sea: Life", .show, exact: true)
+        #expect(found.map(\.year) == [2019])
+        let guess = try #require(Guess(file: "Sea Life S01E01.mkv", path: [], companions: 1))
+        // Another name counts only after an exact search, and when nothing else has it.
+        #expect(TitleMatch.best(for: guess, in: found) == nil)
+        #expect(TitleMatch.byOtherName(for: guess, in: found)?.id.number == 7)
+        #expect(TitleMatch.byOtherName(for: guess, in: found + found) == nil)
+        let movie = try #require(Guess(file: "Garden Route 2011.mkv", path: [], companions: 1))
+        #expect(TitleMatch.byOtherName(for: movie, in: found) == nil)
+    }
+
     @Test func twoDevicesWithTheSameRecord() async throws {
         // The TV gave both devices what was watched on it.
         var (ipad, phone) = (device(), device())

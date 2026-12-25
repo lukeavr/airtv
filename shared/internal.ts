@@ -33,10 +33,21 @@ export interface About {
   episodes: { number: number; name: string; overview: string; still?: string; minutes?: number }[];
 }
 
+/** A part of a video that can be skipped. Times are in seconds. */
+export interface SkipPart {
+  kind: 'recap' | 'intro' | 'preview' | 'credits';
+  start: number;
+  end: number;
+  /** Nothing comes after it. */
+  isLast: boolean;
+}
+
 /** A list of titles at The Movie Database. The iPad app has the same ones in Explore.swift. */
 export interface ExploreQuery {
-  list: 'trending' | 'cinemas' | 'rated' | 'browse' | 'search';
+  list: 'trending' | 'cinemas' | 'rated' | 'home' | 'soon' | 'episodes' | 'gems' | 'like' | 'browse' | 'search';
   kind: 'movie' | 'show';
+  /** For `like`: the title's number. */
+  like?: number;
   genre?: number;
   /** The first year of ten, such as 1970. */
   decade?: number;

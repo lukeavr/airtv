@@ -141,7 +141,7 @@ struct TraktClient: Sendable {
         }
     }
 
-    private func call(_ request: TraktRequest, _ token: String, allowing allowed: Set<Int> = []) async throws -> TraktReply {
+    private func call(_ request: TraktRequest, _ token: String?, allowing allowed: Set<Int> = []) async throws -> TraktReply {
         for attempt in 0..<3 {
             let reply = try await send(request, token)
             if (200..<300).contains(reply.status) || allowed.contains(reply.status) { return reply }
@@ -355,10 +355,37 @@ struct TraktClient: Sendable {
         // Nothing had to be sent for the rest.
         state.told.merge(news.told) { max($0, $1) }
     }
+
+    // MARK: Finding titles
+
+    private struct Hit: Decodable {
+        struct Title: Decodable {
+            var title: String?
+            var year: Int?
+            var ids: Numbers
+        }
+
+        var movie: Title?
+        var show: Title?
+    }
+
+    /// Looks a name up in Trakt, which also knows other names of a title. It needs no sign-in. `exact` finds only whole names.
+    func search(_ name: String, _ kind: Guess.Kind, exact: Bool) async throws -> [TitleSummary] {
+        // These mean something else to Trakt's search.
+        let text = exact ? name : String(name.map { "+-&|!(){}[]^\"~*?:/\\".contains($0) ? " " : $0 })
+        let path = "search/\(kind == .movie ? "movie" : "show")\(exact ? "/exact" : "")"
+        let reply = try await call(TraktRequest(path: path, query: ["query": text, "limit": "10"]), nil, allowing: [404])
+        guard reply.status != 404 else { return [] }
+        guard let hits = try? JSONDecoder().decode([Lossy<Hit>].self, from: reply.data) else { throw TraktFailure.noAnswer }
+        return hits.compactMap { hit in
+            guard let found = kind == .movie ? hit.value?.movie : hit.value?.show, let number = found.ids.tmdb, let name = found.title else { return nil }
+            return TitleSummary(id: TitleID(kind, number), name: name, originalName: name, year: found.year, overview: "", genres: [], popularity: 0)
+        }
+    }
 }
 
 /// An item that cannot be read does not spoil the rest of a list.
-private struct Lossy<Value: Decodable>: Decodable {
+struct Lossy<Value: Decodable>: Decodable {
     var value: Value?
     init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }

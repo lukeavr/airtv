@@ -31,6 +31,8 @@ final class TitleStore {
 
     private static let atOnce = 6
     private static let showEvery = 40
+    /// Trakt allows 500 questions in five minutes, and keeping the history in step needs some of them.
+    private nonisolated static let betweenTrakt = Duration.milliseconds(800)
     private static let detailLife: TimeInterval = 7 * 24 * 60 * 60
 
     private init() { matches.useNewestRules() }
@@ -100,7 +102,8 @@ final class TitleStore {
             waiting = wanted.count
             guard !wanted.isEmpty else {
                 TVModel.shared.libraryChanged()
-                return await addThemes(database)
+                await addThemes(database)
+                return await askTrakt(database)
             }
             do {
                 let genres = try await allGenres(database)
@@ -166,6 +169,51 @@ final class TitleStore {
         }
         save()
         await arrange()
+    }
+
+    /// Looks up in Trakt what The Movie Database did not match. This goes on in the background, slowly enough for Trakt's limits.
+    private func askTrakt(_ database: MovieDatabase) async {
+        guard !Task.isCancelled, let trakt = TraktStore.shared.finder else { return }
+        let wanted = catalogue.guesses.filter { matches.needsTrakt($0.key) }.sorted { $0.key < $1.key }
+        guard !wanted.isEmpty else { return }
+        var (asked, found) = (0, 0)
+        do {
+            for (key, guess) in wanted {
+                let match = try await Self.find(guess, trakt)
+                // What people read comes from The Movie Database, as for every other title.
+                var title: TitleSummary?
+                if let match {
+                    do { title = try await database.details(match.id).summary } catch MovieDatabase.Failure.unknown {}
+                }
+                try Task.checkCancellation()
+                asked += 1
+                if let title {
+                    matches.titles[title.id] = title
+                    matches.entries[key] = .init(title: title.id, time: .now, askedTrakt: true)
+                    found += 1
+                } else {
+                    matches.entries[key]?.askedTrakt = true
+                }
+                if asked % Self.showEvery == 0 { save() }
+            }
+        } catch {
+            if !Task.isCancelled { EventLog.shared.add("Titles: Trakt stopped, \((error as? TraktFailure).map { "\($0)" } ?? "error")") }
+        }
+        save()
+        guard asked > 0 else { return }
+        EventLog.shared.add("Titles: Trakt found \(found) of \(asked) that were left")
+        guard found > 0, !Task.isCancelled else { return }
+        await arrange()
+        await addThemes(database)
+    }
+
+    private nonisolated static func find(_ guess: Guess, _ trakt: TraktClient) async throws -> TitleSummary? {
+        try await Task.sleep(for: betweenTrakt)
+        if let match = TitleMatch.byOtherName(for: guess, in: try await trakt.search(Title.undivided(guess.name), guess.kind, exact: true)) { return match }
+        let bare = Title.undivided(Title.bare(guess.name))
+        guard !guess.isStrict, !bare.isEmpty else { return nil }
+        try await Task.sleep(for: betweenTrakt)
+        return TitleMatch.best(for: guess, in: try await trakt.search(bare, guess.kind, exact: false))
     }
 
     private struct Found: Sendable {
@@ -264,6 +312,19 @@ final class TitleStore {
         let found = try await database.explore(list, page: page, genres: try await allGenres(database))
         for title in found.titles { seen[title.id] = title }
         return found
+    }
+
+    // MARK: What comes next
+
+    /// The next episodes of a show, also from other folders, or the videos after this one in its folder.
+    func following(_ video: Video, limit: Int = 50) -> [Video] {
+        let positions = AppModel.shared.positions
+        return catalogue.card(for: video.id)?.episodes(after: video, limit: limit, positions) ?? Array(AppModel.shared.library.following(video).prefix(limit))
+    }
+
+    func next(after video: Video) -> SkipPart.Next {
+        if following(video, limit: 1).isEmpty { return .nothing }
+        return catalogue.card(for: video.id)?.kind == .show && catalogue.entry(for: video.id)?.season != nil ? .episode : .video
     }
 
     // MARK: Names

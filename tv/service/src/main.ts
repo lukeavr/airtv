@@ -10,12 +10,14 @@ import { Library } from './library';
 import { errorName, log, recentEvents } from './log';
 import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
+import { Skips } from './skips';
 import { type Config, DatabaseStore } from './store';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
+const skips = new Skips(process.env.AIRTV_SKIPS);
 const movies = new MovieDatabase(process.env.AIRTV_TMDB);
 
 const callDatabase = (method: string, params: object): Promise<any> =>
@@ -154,6 +156,9 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 
 /** What The Movie Database knows about a title, and about one of its seasons. */
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
+
+/** The parts of a video that can be skipped. */
+method('skips', async ({ library }, { file, duration }) => ({ parts: await skips.parts(library.item(String(file)), Number(duration)) }));
 
 /** Titles to look around in, whether or not they are in TorBox. */
 method('explore', ({ library }, { query, page }) => movies.explore(query, Number(page) || 1, library.movieKey));

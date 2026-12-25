@@ -150,10 +150,30 @@ export class Titles {
     return files.filter((file, index) => !this.watched[file.file]?.watched || index === files.length - 1);
   }
 
-  /** The videos after this one in its folder, in name order. */
+  isEpisode(file: string): boolean {
+    const known = this.of(file);
+    return known?.title.kind === 'show' && known.file.season !== undefined && !!known.file.episodes?.length;
+  }
+
+  /** The next episodes of a show, also from other folders. Another file in the same folder comes first for each of them. */
+  private episodesAfter({ title, file }: { title: Title; file: TitleFile }): TitleFile[] {
+    const places = this.places(title);
+    const last = file.episodes![file.episodes!.length - 1];
+    const at = places.findIndex(({ season, episode }) => season === file.season && episode === last);
+    const next = places
+      .slice(at + 1)
+      // Specials are listed last, but do not come after the other seasons.
+      .filter(({ season }) => !season === !file.season)
+      .slice(0, 50)
+      .map((place) => this.versions(title, place).find(({ folder }) => folder === file.folder) ?? this.version(title, place));
+    return Array.from(new Set(next)).filter((other) => other !== file);
+  }
+
+  /** What plays after this file: the next episodes, or the videos after it in its folder, in name order. */
   following(file: string): FileRef[] {
     const known = this.of(file);
     if (!known) return [];
+    if (this.isEpisode(file)) return this.episodesAfter(known).map((next) => ({ file: next.file, title: next.title }));
     const all: TitleFile[] = [];
     this.byFile.forEach((other) => {
       if (other.file.folder === known.file.folder) all.push(other.file);
@@ -161,6 +181,17 @@ export class Titles {
     all.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
     const at = all.indexOf(known.file) + 1;
     return all.slice(at, at + 50).map((next) => ({ file: next.file, title: next.title }));
+  }
+
+  /** The movies and shows watched last, when The Movie Database has them. */
+  watchedLast(count: number): Title[] {
+    const last: { title: Title; time: number }[] = [];
+    for (const title of this.list) {
+      if (!/^(movie|show):\d+$/.test(title.id)) continue;
+      const seen = title.files.map(({ file }) => this.watched[file]).filter((record) => record && (record.watched || record.position >= 60));
+      if (seen.length) last.push({ title, time: Math.max(...seen.map(({ changed }) => changed)) });
+    }
+    return last.sort((a, b) => b.time - a.time).slice(0, count).map(({ title }) => title);
   }
 
   /** Each movie or show once. A file that was started is left out once another version of it was watched later. */

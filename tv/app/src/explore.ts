@@ -4,12 +4,22 @@ import { call, SERVICE } from './luna';
 
 const LIFE = 3 * 60 * 60 * 1000;
 
-export const ROWS: { name: string; query: ExploreQuery }[] = [
+/** `watched` are the titles watched last. */
+export const rows = (watched: Title[]): { name: string; query: ExploreQuery }[] => [
   { name: 'Movies people are watching', query: { list: 'trending', kind: 'movie' } },
   { name: 'TV shows people are watching', query: { list: 'trending', kind: 'show' } },
+  ...watched.map(({ id, kind, name }) => ({
+    name: `Because you watched ${name}`,
+    query: { list: 'like' as const, kind: kind as ExploreQuery['kind'], like: Number(id.split(':')[1]) },
+  })),
   { name: 'In cinemas', query: { list: 'cinemas', kind: 'movie' } },
+  { name: 'New to watch at home', query: { list: 'home', kind: 'movie' } },
+  { name: 'Coming soon', query: { list: 'soon', kind: 'movie' } },
+  { name: 'New episodes this week', query: { list: 'episodes', kind: 'show' } },
   { name: 'Highest rated movies', query: { list: 'rated', kind: 'movie' } },
   { name: 'Highest rated TV shows', query: { list: 'rated', kind: 'show' } },
+  { name: 'Hidden gems: movies', query: { list: 'gems', kind: 'movie' } },
+  { name: 'Hidden gems: TV shows', query: { list: 'gems', kind: 'show' } },
 ];
 
 /** Newest first, back to the 1920s. */

@@ -17,6 +17,12 @@ final class PlayerSession: Identifiable {
     /// A separate SRT file that has been switched on.
     private(set) var subtitleFile: Library.Subtitle?
 
+    /// The intro, recap or credits playing now, when it can be skipped.
+    private(set) var skippable: SkipPart?
+
+    @ObservationIgnored private var skipParts: [SkipPart] = []
+    /// The video whose times have been asked for.
+    @ObservationIgnored private var skipsAsked: FileID?
     @ObservationIgnored private let app = AppModel.shared
     @ObservationIgnored private let player = PlayerModel.shared
     @ObservationIgnored private var openedAt = Date.now
@@ -54,7 +60,8 @@ final class PlayerSession: Identifiable {
         Viewing(isWatched: TitleStore.shared.catalogue.isWatched(video, AppModel.shared.positions))
     }
 
-    var next: Video? { app.library.following(video).first }
+    var next: Video? { TitleStore.shared.following(video, limit: 1).first }
+    var nextKind: SkipPart.Next { TitleStore.shared.next(after: video) }
     var subtitleFiles: [Library.Subtitle] { app.library.subtitles(for: video) }
     /// Where the video is, or will be once it has opened.
     var position: Double { phase == .opening ? resumeAt : player.state.position }
@@ -110,6 +117,16 @@ final class PlayerSession: Identifiable {
         subtitleFile = nil
         viewing = Self.viewing(next)
         open(at: app.positions.start(of: next.id))
+    }
+
+    /// Goes to the end of the part that plays now, or to the next video when nothing comes after it.
+    func skip(_ part: SkipPart) {
+        guard phase == .playing else { return }
+        guard part.leads(to: nextKind) else { return seek(to: part.end) }
+        // Credits can start before the part of the video from which it counts as watched.
+        viewing.finish()
+        app.save(video, position: position, duration: duration, watched: true)
+        playNext()
     }
 
     private func open(at position: Double, renew: Bool = false, paused: Bool = false) {
@@ -221,7 +238,7 @@ final class PlayerSession: Identifiable {
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
             audio: plan.audio, subtitle: subtitleFile.map { "srt:\($0.id)" } ?? plan.subtitle.map { "text:\($0)" } ?? "off",
             srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
-            next: app.library.following(video).prefix(50).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
+            next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
             deviceName: UIDevice.current.name
         )
@@ -283,11 +300,25 @@ final class PlayerSession: Identifiable {
         let state = player.state
         if !isRecovering { follow(state) }
         showWaiting(state)
+        followSkips(state)
         if phase == .playing || phase == .ended, state.duration > 0 {
             nowPlaying.update(
                 video, position: state.position, duration: state.duration, isPlaying: player.isPlaying && !state.buffering
             )
         }
+    }
+
+    private func followSkips(_ state: PlayerSnapshot) {
+        if phase == .playing, state.duration > 0, skipsAsked != video.id {
+            (skipsAsked, skipParts) = (video.id, [])
+            Task { [video] in
+                let parts = await SkipTimes.shared.parts(of: video, duration: state.duration)
+                if self.video == video { skipParts = parts }
+            }
+        }
+        let part = phase == .playing && skipsAsked == video.id ? SkipPart.current(skipParts, at: state.position) : nil
+        let shown = part?.label(before: nextKind) == nil ? nil : part
+        if skippable != shown { skippable = shown }
     }
 
     private func follow(_ state: PlayerSnapshot) {

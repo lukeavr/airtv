@@ -1,6 +1,6 @@
 import type { About, Card, ExploreQuery } from '../../../shared/internal';
 import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
-import { Explore, ROWS, type Shelf } from './explore';
+import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
 import { type Place, type Range, Titles } from './titles';
@@ -242,8 +242,8 @@ export class LibraryScreens {
         browse('movie', 'Browse movies'),
         browse('show', 'Browse TV shows'),
       ]),
-      ...ROWS.map(({ name, query }) => {
-        const id = `${query.list}-${query.kind}`;
+      ...rows(this.titles.watchedLast(2)).map(({ name, query }) => {
+        const id = `${query.list}-${query.kind}${query.like ?? ''}`;
         const viewAll = () => this.open({ name: 'list', heading: name, query });
         const section = this.row(name, [], viewAll);
         this.fill(section.querySelector<HTMLElement>('.line:not(.heading)')!, this.explore.shelf(query), ROW, (shelf) => [

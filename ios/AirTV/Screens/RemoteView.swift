@@ -7,6 +7,7 @@ struct RemoteView: View {
     @State private var dragged: Double?
     /// How far the screen has been pulled down.
     @State private var pull = 0.0
+    @State private var skipParts: [SkipPart] = []
     private let tv = TVModel.shared
 
     var body: some View {
@@ -31,6 +32,7 @@ struct RemoteView: View {
             }
             // The TV reports once a second. In between, the position moves by itself.
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress }
+            TimelineView(.periodic(from: .now, by: 1)) { _ in skipButton }
             buttons
             if let volume = tv.volume {
                 HStack(spacing: 14) {
@@ -70,6 +72,12 @@ struct RemoteView: View {
         .accessibilityAction(.escape) { dismiss() }
         .presentationBackground(.clear)
         .task { await tv.loadVolume() }
+        .task(id: skipKey) {
+            skipParts = []
+            guard let video = tv.video, let duration = tv.state?.duration else { return }
+            let parts = await SkipTimes.shared.parts(of: video, duration: duration)
+            if !Task.isCancelled { skipParts = parts }
+        }
     }
 
     /// Pulling the screen down closes it. The video plays on, and the bars for position and volume keep their own drags.
@@ -87,6 +95,21 @@ struct RemoteView: View {
                     withAnimation(.snappy) { pull = 0 }
                 }
             }
+    }
+
+    /// Changes with the video, and when its length becomes known.
+    private var skipKey: String { "\(tv.state?.file ?? "") \(Int(tv.state?.duration ?? 0))" }
+
+    @ViewBuilder
+    private var skipButton: some View {
+        let next = tv.video.map { TitleStore.shared.next(after: $0) } ?? .nothing
+        if let part = SkipPart.current(skipParts, at: tv.livePosition), let label = part.label(before: next) {
+            Button(label, systemImage: "forward.end.fill") {
+                if part.leads(to: next) { tv.control("next") } else { tv.seek(to: part.end) }
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+        }
     }
 
     private var progress: some View {

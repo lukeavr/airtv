@@ -35,7 +35,7 @@ struct TraktSettings: View {
         } header: {
             Text("Trakt")
         } footer: {
-            Text("Keeps your watch history and the places where you stopped in step with Trakt. Only movies and shows found in The Movie Database are sent, never your files or links.")
+            Text("Keeps your watch history and the places where you stopped in step with Trakt. It also looks up names that The Movie Database does not know. Your files and links are never sent.")
         }
     }
 }

@@ -68,6 +68,18 @@ enum TitleMatch {
         return scored.max { $0.score < $1.score }?.result
     }
 
+    /// The result that a search for the exact name gave. Its own name can be another one, so something else has to agree: the year, or
+    /// that nothing else has this name.
+    static func byOtherName(for guess: Guess, in results: [TitleSummary]) -> TitleSummary? {
+        if let same = best(for: guess, in: results) { return same }
+        guard !guess.isDated, !guess.isStrict, short(guess.name).count > 1 else { return nil }
+        if let year = guess.releaseYear {
+            let sameYear = results.filter { $0.year == year }
+            return sameYear.count == 1 ? sameYear[0] : nil
+        }
+        return results.count == 1 ? results[0] : nil
+    }
+
     /// Everything that shares a word with the name, closest first, for choosing by hand.
     static func ranked(_ results: [TitleSummary], for name: String) -> [TitleSummary] {
         let wanted = short(name)
@@ -134,6 +146,8 @@ struct Matches: Codable, Equatable, Sendable {
         var time: Date
         /// Chosen by hand, so it is never looked up again.
         var isChosen = false
+        /// Trakt has been asked as well.
+        var askedTrakt: Bool?
     }
 
     var entries: [String: Entry] = [:]
@@ -154,6 +168,12 @@ struct Matches: Codable, Equatable, Sendable {
     func needsLookup(_ key: String, now: Date = .now) -> Bool {
         guard let entry = entries[key] else { return true }
         return entry.title == nil && !entry.isChosen && now.timeIntervalSince(entry.time) > Self.retryAfter
+    }
+
+    /// The Movie Database has been asked without a match, and Trakt has not.
+    func needsTrakt(_ key: String) -> Bool {
+        guard let entry = entries[key] else { return false }
+        return entry.title == nil && !entry.isChosen && entry.askedTrakt != true
     }
 
     func summary(for key: String) -> TitleSummary? { entries[key]?.title.flatMap { titles[$0] } }
@@ -249,6 +269,24 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     func following(_ place: Place) -> Place? {
         let all = places
         return all.firstIndex(of: place).flatMap { $0 + 1 < all.count ? all[$0 + 1] : nil }
+    }
+
+    /// The files of the episodes after this one, in the order of the show. The TV has the same rules in titles.ts. Another version in
+    /// the same folder comes first, because it has the same quality and languages. Nil when the video is not an episode.
+    func episodes(after video: Video, limit: Int, _ positions: Positions) -> [Video]? {
+        guard kind == .show, !isCollection, let entry = entries.first(where: { $0.video.id == video.id }), let season = entry.season,
+              let last = entry.episodes.last, let index = places.firstIndex(of: Place(season: season, episode: last)) else { return nil }
+        var found: [Video] = []
+        for place in places[(index + 1)...] {
+            if found.count == limit { break }
+            // Specials are listed last, but do not come after the other seasons.
+            guard (place.season == 0) == (season == 0) else { continue }
+            let all = versions(season: place.season, episode: place.episode)
+            guard let next = all.first(where: { $0.folder == video.folder }) ?? version(season: place.season, episode: place.episode, positions),
+                  next.id != video.id, !found.contains(where: { $0.id == next.id }) else { continue }
+            found.append(next)
+        }
+        return found
     }
 
     // MARK: Marking as watched

@@ -14,6 +14,7 @@ const STUB_PORT = 9100;
 const BOX_PORT = 9200;
 const MOVIE_PORT = 9201;
 const TRAKT_PORT = 9202;
+const SKIP_PORT = 9203;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -96,6 +97,7 @@ export function startMovieDatabase() {
       const reply = {
         '/3/genre/movie/list': { genres: [{ id: 18, name: 'Drama' }, { id: 35, name: 'Comedy' }] },
         '/3/genre/tv/list': { genres: [{ id: 16, name: 'Animation' }] },
+        '/3/tv/7/recommendations': list('Similar', 1),
         '/3/trending/movie/week': list('Popular', 3),
         '/3/discover/movie': list('Old', 3),
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
@@ -122,6 +124,19 @@ export function startMovieDatabase() {
     })
     .listen(MOVIE_PORT);
   return movies;
+}
+
+/** TheIntroDB. Videos in the tests are 300 seconds long. */
+export function startSkips() {
+  const skips = { asked: [], reply: null };
+  skips.server = http
+    .createServer((request, response) => {
+      skips.asked.push(request.url);
+      response.writeHead(skips.reply ? 200 : 404);
+      response.end(JSON.stringify(skips.reply ?? { error: 'Not found' }));
+    })
+    .listen(SKIP_PORT);
+  return skips;
 }
 
 /** Trakt, for one account. A refresh token works once. */
@@ -192,6 +207,7 @@ export class SimulatedTV {
         STUB_DATABASE: this.database,
         AIRTV_TORBOX: torbox,
         AIRTV_TRAKT: `http://localhost:${TRAKT_PORT}`,
+        AIRTV_SKIPS: `http://localhost:${SKIP_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });
@@ -224,6 +240,11 @@ export class SimulatedTV {
       if (!uri.includes('app.airtv.tv.service')) {
         this.luna.push([name, JSON.parse(params)]);
         return '{"returnValue":true}';
+      }
+      if (name === 'report') {
+        // The TV delivers messages in order. Separate requests on a busy computer can overtake each other.
+        this.reports = (this.reports ?? Promise.resolve()).then(() => this.call(name, JSON.parse(params))).catch(() => ({ returnValue: false }));
+        return JSON.stringify(await this.reports);
       }
       if (!JSON.parse(params).subscribe) return JSON.stringify(await this.call(name, JSON.parse(params)));
       const request = http.request({ port: STUB_PORT, path: `/${name}`, method: 'POST' }, (response) => {

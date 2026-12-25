@@ -1,4 +1,4 @@
-import type { AppEvent, AppReport, Card } from '../../../shared/internal';
+import type { AppEvent, AppReport, Card, SkipPart } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
 import { languageName } from './filters';
 import { LibraryScreens, type PlayRequest } from './library';
@@ -11,6 +11,10 @@ type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error';
 const SKIP = 10;
 const LONG_SKIP = 30;
 const PANEL_TIME = 5000;
+/** The skip button shows this long when nothing else does. */
+const OFFER_TIME = 10000;
+/** Seconds. The skip button goes away just before the part ends by itself. */
+const OFFER_TAIL = 2;
 const NEXT_TIME = 5 * 60 * 1000;
 /** How long OK is held before it means something else than a press. */
 const HOLD_TIME = 700;
@@ -52,6 +56,14 @@ let nextTimer = 0;
 let skipTarget: number | null = null;
 let skipTimer = 0;
 
+/** The intro, recap and credits of this video. */
+let parts: SkipPart[] = [];
+let partsAskedFor = '';
+/** The part that plays now, when it can be skipped. */
+let offer: SkipPart | undefined;
+let offerUntil = 0;
+let offerShown = false;
+
 const library = new LibraryScreens(
   stage,
   (request) => void openFile(request),
@@ -75,6 +87,7 @@ const player = new Player(document.getElementById('video')!, {
   },
   started(position, loadTime) {
     if (player.job) report({ started: { file: player.job.file, position, loadTime } });
+    void askForParts();
     showPanel();
   },
   failed(reason) {
@@ -96,6 +109,7 @@ const player = new Player(document.getElementById('video')!, {
 setInterval(() => {
   if (player.status === 'playing' || player.status === 'buffering') report();
   if (screen === 'player') drawTimes();
+  updateOffer();
 }, 1000);
 
 // Actions
@@ -104,6 +118,7 @@ function begin(handoff: Handoff): void {
   panelOpen = false;
   menu = null;
   skipTarget = null;
+  forgetParts();
   show('player');
   player.open(handoff);
 }
@@ -111,6 +126,7 @@ function begin(handoff: Handoff): void {
 /** Starts a video with a link that the TV asks TorBox for. */
 async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> {
   player.stop();
+  forgetParts();
   show('player');
   const reply = await call(`${SERVICE}/open`, { folder: '', ...request });
   if (screen !== 'player' || player.job) return;
@@ -122,6 +138,8 @@ async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> 
 
 function playNext(): void {
   const [following, ...rest] = player.job?.next ?? [];
+  // Credits can start before the part of the video from which it counts as watched.
+  if (following && offer && leadsOn(offer)) player.endEarly();
   if (following) void openFile({ ...following, next: rest });
 }
 
@@ -143,7 +161,11 @@ function control({ action, value }: Control): void {
 function skip(seconds: number): void {
   if (player.status === 'loading' || player.status === 'idle') return;
   skipTarget = Math.max(0, Math.min((skipTarget ?? player.position) + seconds, player.duration || Infinity));
-  if (!panelOpen) showPanel(false);
+  if (!panelOpen) {
+    // The arrows go on skipping, and do not start from the skip button.
+    (document.activeElement as HTMLElement | null)?.blur();
+    showPanel(false);
+  }
   drawTimes();
   // Some remotes do not report letting go, so the skip also happens after a short pause.
   clearTimeout(skipTimer);
@@ -156,6 +178,55 @@ function finishSkip(): void {
   player.seek(skipTarget);
   skipTarget = null;
   hidePanelSoon();
+}
+
+// Skipping an intro, a recap or the credits
+
+const OFFERS: Record<SkipPart['kind'], string> = { recap: 'Skip recap', intro: 'Skip intro', preview: 'Skip preview', credits: 'Skip credits' };
+
+function forgetParts(): void {
+  parts = [];
+  partsAskedFor = '';
+  offer = undefined;
+  offerShown = false;
+}
+
+async function askForParts(): Promise<void> {
+  const file = player.job?.file;
+  if (!file || file === partsAskedFor) return;
+  partsAskedFor = file;
+  const reply = await call(`${SERVICE}/skips`, { file, duration: player.duration });
+  if (player.job?.file !== file || partsAskedFor !== file) return;
+  parts = reply.parts ?? [];
+  updateOffer();
+}
+
+function updateOffer(): void {
+  const { position } = player;
+  const isPlaying = screen === 'player' && (player.status === 'playing' || player.status === 'paused');
+  const now = isPlaying ? parts.filter(({ start, end }) => start <= position && position < end - OFFER_TAIL).pop() : undefined;
+  // At the very end there is only the next video to go to.
+  const next = now?.isLast && !leadsOn(now) ? undefined : now;
+  if (next !== offer) {
+    offer = next;
+    offerUntil = Date.now() + OFFER_TIME;
+  }
+  if (isOffering() !== offerShown && screen === 'player') drawPlayer();
+}
+
+const isEpisode = () => !!player.job && library.titles.isEpisode(player.job.file);
+
+/** The credits of an episode lead to the next one. Otherwise the next video comes only when nothing is left of this one. */
+const leadsOn = (part: SkipPart) => !!player.job?.next.length && (part.isLast || (part.kind === 'credits' && isEpisode()));
+
+const isOffering = () => !!offer && !menu && (panelOpen || Date.now() < offerUntil);
+
+function takeOffer(): void {
+  if (!offer) return;
+  if (leadsOn(offer)) return playNext();
+  player.seek(offer.end);
+  updateOffer();
+  if (panelOpen) stage.querySelector<HTMLElement>('[data-id="pause"]')?.focus();
 }
 
 // Screens
@@ -248,7 +319,7 @@ function drawNext(): void {
     el(
       'main',
       'page centred',
-      el('div', 'headline', el('p', '', 'Next in this folder'), el('h1', '', following?.title ?? '')),
+      el('div', 'headline', el('p', '', isEpisode() ? 'Next episode' : 'Next in this folder'), el('h1', '', following?.title ?? '')),
       el('div', 'row', first(button('pill', playNext, 'Play next')), button('pill', stop, 'Back')),
     ),
   );
@@ -277,17 +348,25 @@ function drawPlayer(): void {
   const { job } = player;
   const waiting = !job || player.status === 'loading' || player.status === 'buffering';
   const focus = (document.activeElement as HTMLElement | null)?.dataset.id;
-  const parts: Node[] = [];
+  const nodes: Node[] = [];
   if (waiting) {
     const loading = player.status !== 'buffering';
     // A pause in the middle of a video keeps its picture, so only the start shows the icon.
-    parts.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
+    nodes.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
   }
-  if (panelOpen && job && !(player.status === 'loading')) parts.push(drawPanel(job));
-  stage.replaceChildren(...parts);
+  if (panelOpen && job && !(player.status === 'loading')) nodes.push(drawPanel(job));
+  offerShown = isOffering();
+  if (offerShown) {
+    const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, leadsOn(offer!) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer!.kind]);
+    node.dataset.id = 'offer';
+    nodes.push(node);
+  }
+  stage.replaceChildren(...nodes);
   drawTimes();
   const again = focus && stage.querySelector<HTMLElement>(`[data-id="${focus}"]`);
   if (again) again.focus();
+  // Without the panel, OK belongs to the button.
+  else if (offerShown && !panelOpen) stage.querySelector<HTMLElement>('[data-id="offer"]')?.focus();
 }
 
 function drawPanel(job: Handoff): HTMLElement {
@@ -427,7 +506,7 @@ function playerKey(key: string): void {
       else hidePanel();
       break;
     case 'ok':
-      if (focused) (document.activeElement as HTMLElement).click();
+      if (focused || (offerShown && id === 'offer')) (document.activeElement as HTMLElement).click();
       else {
         player.toggle();
         showPanel();
@@ -435,7 +514,10 @@ function playerKey(key: string): void {
       break;
     case 'back':
       if (panelOpen) hidePanel();
-      else stop();
+      else if (offerShown) {
+        offerUntil = 0;
+        drawPlayer();
+      } else stop();
       return;
     case 'play':
       player.play();

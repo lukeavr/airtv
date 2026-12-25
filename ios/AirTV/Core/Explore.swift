@@ -29,11 +29,30 @@ enum ExploreList: Hashable, Sendable {
     case trending(Guess.Kind)
     case inCinemas
     case topRated(Guess.Kind)
+    case atHome, comingSoon, newEpisodes
+    /// Well rated, and seen by few.
+    case gems(Guess.Kind)
+    /// Titles that people liked together with this one.
+    case like(TitleID, name: String)
     case browse(Filter)
     case search(String)
 
     /// The rows on the Explore page.
-    static let rows: [ExploreList] = [.trending(.movie), .trending(.show), .inCinemas, .topRated(.movie), .topRated(.show)]
+    static func rows(watched: [TitleSummary]) -> [ExploreList] {
+        [.trending(.movie), .trending(.show)] + watched.map { .like($0.id, name: $0.name) }
+            + [.inCinemas, .atHome, .comingSoon, .newEpisodes, .topRated(.movie), .topRated(.show), .gems(.movie), .gems(.show)]
+    }
+
+    /// The titles watched last, which other titles can be like.
+    static func watched(_ catalogue: Catalogue, _ positions: Positions, count: Int = 2) -> [TitleSummary] {
+        let last = catalogue.cards.compactMap { card -> (title: TitleSummary, time: Double)? in
+            guard let title = card.summary, !card.isCollection else { return nil }
+            let records = card.entries.compactMap { positions[$0.video.id] }.filter { $0.watched || $0.position >= 60 }
+            return records.map(\.changed).max().map { (title, $0) }
+        }
+        var seen: Set<TitleID> = []
+        return Array(last.sorted { $0.time > $1.time }.map(\.title).filter { seen.insert($0.id).inserted }.prefix(count))
+    }
 
     var title: String {
         switch self {
@@ -42,6 +61,12 @@ enum ExploreList: Hashable, Sendable {
         case .inCinemas: "In cinemas"
         case .topRated(.movie): "Highest rated movies"
         case .topRated(.show): "Highest rated TV shows"
+        case .atHome: "New to watch at home"
+        case .comingSoon: "Coming soon"
+        case .newEpisodes: "New episodes this week"
+        case .gems(.movie): "Hidden gems: movies"
+        case .gems(.show): "Hidden gems: TV shows"
+        case .like(_, let name): "Because you watched \(name)"
         case .browse(let filter): filter.kind == .movie ? "Browse movies" : "Browse TV shows"
         case .search: "Search"
         }
@@ -50,20 +75,46 @@ enum ExploreList: Hashable, Sendable {
     /// Nil when movies and shows come mixed, each marked with its own kind.
     var kind: Guess.Kind? {
         switch self {
-        case .trending(let kind), .topRated(let kind): kind
-        case .inCinemas: .movie
+        case .trending(let kind), .topRated(let kind), .gems(let kind): kind
+        case .inCinemas, .atHome, .comingSoon: .movie
+        case .newEpisodes: .show
+        case .like(let title, _): title.kind
         case .browse(let filter): filter.kind
         case .search: nil
         }
     }
 
     /// The address and options of a request. The TV has the same list in moviedb.ts. `theme` is the number of the chosen theme.
-    func request(page: Int, theme: Int? = nil) -> (path: String, items: [String: String]) {
+    func request(page: Int, theme: Int? = nil, now: Date = .now) -> (path: String, items: [String: String]) {
         var items = ["page": String(page)]
         switch self {
         case .trending(let kind): return ("trending/\(kind.path)/week", items)
         case .inCinemas: return ("movie/now_playing", items)
         case .topRated(let kind): return ("\(kind.path)/top_rated", items)
+        case .newEpisodes: return ("tv/on_the_air", items)
+        case .like(let title, _): return ("\(title.kind.path)/\(title.number)/recommendations", items)
+        case .atHome:
+            items["sort_by"] = "popularity.desc"
+            items["include_adult"] = "false"
+            // Digital releases and discs. Dates are for one country, and the United States has the most.
+            items["with_release_type"] = "4|5"
+            items["region"] = "US"
+            items["release_date.gte"] = Self.day(now, after: -90)
+            items["release_date.lte"] = Self.day(now, after: 0)
+            return ("discover/movie", items)
+        case .comingSoon:
+            items["sort_by"] = "popularity.desc"
+            items["include_adult"] = "false"
+            items["primary_release_date.gte"] = Self.day(now, after: 1)
+            items["primary_release_date.lte"] = Self.day(now, after: 120)
+            return ("discover/movie", items)
+        case .gems(let kind):
+            items["sort_by"] = "vote_average.desc"
+            items["include_adult"] = "false"
+            items["vote_average.gte"] = "7.3"
+            items["vote_count.gte"] = "150"
+            items["vote_count.lte"] = "900"
+            return ("discover/\(kind.path)", items)
         case .search(let text):
             items["query"] = text
             items["include_adult"] = "false"
@@ -86,6 +137,11 @@ enum ExploreList: Hashable, Sendable {
             }
             return ("discover/\(filter.kind.path)", items)
         }
+    }
+
+    /// A date such as 2026-12-25.
+    private static func day(_ now: Date, after days: Int) -> String {
+        (now + Double(days) * 24 * 60 * 60).formatted(.iso8601.year().month().day())
     }
 
     /// Newest first, back to the 1920s.

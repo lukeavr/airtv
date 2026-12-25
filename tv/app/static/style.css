@@ -56,12 +56,15 @@ header { display: flex; justify-content: space-between; align-items: center; }
 .panel { position: absolute; left: 84px; right: 84px; bottom: 72px; border-radius: 51px; padding: 42px 51px; background: rgba(20, 21, 26, .86); border: 1px solid rgba(255, 255, 255, .14); }
 .panel .top { display: flex; align-items: center; justify-content: space-between; }
 .panel .title { font-size: 48px; font-weight: 700; max-width: 1250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer { position: absolute; right: 84px; bottom: 96px; min-height: 96px; padding: 0 54px; border-radius: 48px; font-size: 36px; font-weight: 600; background: rgba(20, 21, 26, .86); border: 1px solid rgba(255, 255, 255, .14); }
+.offer.above { bottom: 380px; }
+.offer:focus { background: #F5F5F7; }
 .round { width: 102px; height: 102px; border-radius: 51px; background: #33363F; display: flex; align-items: center; justify-content: center; }
 .icon { width: 46px; height: 46px; }
 .icon svg { display: block; width: 46px; height: 46px; }
 .times { display: flex; align-items: center; margin-top: 30px; font-size: 32px; font-variant-numeric: tabular-nums; }
 .scrub, .scrub:focus { flex: 1; height: 44px; margin: 0 30px; background: none; box-shadow: none; display: flex; align-items: center; }
-.scrub .line { position: relative; display: block; width: 100%; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .3); }
+.scrub .line { position: relative; display: block; width: 100%; height: 12px; padding: 0; overflow: visible; border-radius: 6px; background: rgba(255, 255, 255, .3); }
 .scrub .fill { display: block; height: 12px; border-radius: 6px; background: #FFB020; }
 .scrub .knob { position: absolute; top: 50%; width: 27px; height: 27px; margin: -13px 0 0 -13px; border-radius: 50%; background: #FFF; }
 .scrub:focus .knob { box-shadow: 0 0 0 7px #FFB020; }

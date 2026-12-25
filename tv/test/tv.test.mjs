@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -10,11 +10,13 @@ const iphone = new Remote('iphone', 'Sample iPhone');
 let box;
 let movies;
 let trakt;
+let skips;
 
 before(async () => {
   box = startTorBox();
   movies = startMovieDatabase();
   trakt = startTrakt();
+  skips = startSkips();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -28,6 +30,8 @@ after(async () => {
   movies.server.close();
   trakt.server.closeAllConnections();
   trakt.server.close();
+  skips.server.closeAllConnections();
+  skips.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -331,6 +335,8 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await open('explore');
   await until('a list', async () => (await tv.text()).includes('Popular 100'));
   await until('a list that failed', async () => (await tv.text()).includes('The Movie Database is not responding.'));
+  await until('titles like the one watched last', async () => /Because you watched Sea Life/.test(await tv.text()) && /Similar 100/.test(await tv.text()));
+  assert.ok(movies.asked.some((path) => /discover.movie.*with_release_type=4%7C5&region=US&release_date.gte=\d{4}-\d\d-\d\d/.test(path)));
   await open('browse:movie');
   await until('the titles', async () => /Old 100/.test(await tv.text()));
   const choose = async (filter, name) => {
@@ -417,6 +423,41 @@ test('searching marks what is in TorBox, and shows the seasons of what is not', 
   await until('the page of the show in TorBox', async () => /Resume S2 E1/.test(await tv.text()));
   for (let press = 0; press < 2; press += 1) await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('an intro can be skipped, and the credits lead to the next video', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  skips.reply = { intro: [{ start_ms: 90000, end_ms: 150000 }], credits: [{ start_ms: 240000, end_ms: 280000 }], recap: [{ start_ms: null, end_ms: null }], preview: 'odd' };
+  ipad.received.length = 0;
+  ipad.send('handoff', video({ file: 'torrent:7:1', next: [{ file: 'torrent:7:2', title: 'Sea Life, S1 E2' }] }));
+  await until('the button', async () => (await tv.text()).includes('Skip intro'), 15000);
+  assert.match(skips.asked.pop(), /^\/v4\/media\?tmdb_id=7&season=1&episode=1&duration_ms=\d{6}$/);
+  assert.equal(await focused(), 'pause', 'the panel comes first');
+  await tv.key('ArrowUp');
+  assert.equal(await focused(), 'offer', 'and Up reaches the button');
+  await tv.key('Escape');
+  assert.equal(await focused(), 'offer', 'which has the focus without the panel');
+  await tv.key('Enter');
+  await until('the end of the intro', async () => (await tv.video()).time >= 150);
+  assert.doesNotMatch(await tv.text(), /Skip intro/);
+  // Back puts the button away and does not stop the video.
+  ipad.send('control', { action: 'seek', value: 245 });
+  await until('the other button', async () => (await focused()) === 'offer' && (await tv.text()).includes('Next episode'));
+  await tv.key('Escape');
+  assert.doesNotMatch(await tv.text(), /Next episode/);
+  assert.equal((await tv.video()).count, 1);
+  // It is there again with the panel.
+  await tv.key('ArrowUp');
+  await tv.key('ArrowUp');
+  assert.equal(await focused(), 'offer');
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  const { records } = await ipad.next('positions', (body) => body.records[0].file === 'torrent:7:1' && body.records[0].watched);
+  assert.ok(records[0].position < 270, 'watched, although it was not at 90% yet');
+  await ipad.next('state', (body) => body.file === 'torrent:7:2' && playing(body), 20000);
+  skips.reply = null;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
 });
 
 /** Plays the last seconds of a file until it ends, then goes back to the library. */

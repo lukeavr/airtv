@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Movies and shows from The Movie Database. The ones in TorBox are marked, and play from their page.
 struct ExploreView: View {
+    @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     @Environment(\.horizontalSizeClass) private var width
     @State private var search = ""
@@ -54,7 +55,7 @@ struct ExploreView: View {
                 }
             }
             .padding(.horizontal, margin)
-            ForEach(ExploreList.rows, id: \.self) { ExploreRow(list: $0, margin: margin) }
+            ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
         }
         .padding(.vertical, 12)
     }

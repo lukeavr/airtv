@@ -27,6 +27,9 @@ struct Viewing: Equatable, Sendable {
         }
     }
 
+    /// The credits were left for the next video.
+    mutating func finish() { (isWatched, replayed) = (true, 0) }
+
     /// While a watched video is only looked at again, its record stays as it is.
     func keepsRecord(at position: Double, duration: Double) -> Bool {
         isWatched && duration > 0 && position / duration < Positions.watchedShare

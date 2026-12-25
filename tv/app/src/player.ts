@@ -141,6 +141,11 @@ export class Player {
     this.events.changed();
   }
 
+  /** Leaves the video during its credits, which counts as having watched it. */
+  endEarly(): void {
+    if (this.started) this.setStatus('ended');
+  }
+
   // State
 
   get position(): number {

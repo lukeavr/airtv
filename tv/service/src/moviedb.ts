@@ -110,14 +110,28 @@ export class MovieDatabase {
   }
 }
 
+/** A date such as 2026-12-25. */
+const day = (after: number) => new Date(Date.now() + after * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 /** The address and options of a list. */
-function request({ list, kind, genre, decade, rating, language, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
+function request({ list, kind, like, genre, decade, rating, language, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
   const type = PATHS[kind];
   if (list === 'trending') return { path: `trending/${type}/week`, items: {} };
   if (list === 'cinemas') return { path: 'movie/now_playing', items: {} };
   if (list === 'rated') return { path: `${type}/top_rated`, items: {} };
   if (list === 'search') return { path: 'search/multi', items: { query: String(text ?? ''), include_adult: 'false' } };
+  if (list === 'episodes') return { path: 'tv/on_the_air', items: {} };
+  if (list === 'like') return { path: `${type}/${Number(like)}/recommendations`, items: {} };
   const items: Record<string, string> = { sort_by: 'popularity.desc', include_adult: 'false' };
+  if (list === 'home') {
+    // Digital releases and discs. Dates are for one country, and the United States has the most.
+    Object.assign(items, { with_release_type: '4|5', region: 'US', 'release_date.gte': day(-90), 'release_date.lte': day(0) });
+  } else if (list === 'soon') {
+    Object.assign(items, { 'primary_release_date.gte': day(1), 'primary_release_date.lte': day(120) });
+  } else if (list === 'gems') {
+    // Well rated, and seen by few.
+    Object.assign(items, { sort_by: 'vote_average.desc', 'vote_average.gte': '7.3', 'vote_count.gte': '150', 'vote_count.lte': '900' });
+  }
   if (genre) items.with_genres = String(genre);
   if (decade) {
     const date = kind === 'movie' ? 'primary_release_date' : 'first_air_date';
