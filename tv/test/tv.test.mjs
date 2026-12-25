@@ -146,8 +146,8 @@ test('a refused link is replaced once', async () => {
   box.refused.add('stale');
   ipad.received.length = 0;
   ipad.send('handoff', video({ link: link('stale'), position: 50 }));
-  const started = await ipad.next('started');
-  assert.ok(Math.abs(started.position - 50) < 1.5);
+  // The video from the test before can still report its own start, from another place.
+  await ipad.next('started', ({ position }) => Math.abs(position - 50) < 1.5);
 });
 
 test('a file that cannot be played is reported, and the reason shown', async () => {
