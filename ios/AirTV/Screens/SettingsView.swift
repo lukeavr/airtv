@@ -1,4 +1,5 @@
 import SwiftUI
+import Translation
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
@@ -7,6 +8,8 @@ struct SettingsView: View {
     @State private var addsMovieKey = false
     @State private var asksRemove = false
     @State private var asksClear = false
+    /// The language being downloaded.
+    @State private var translation: TranslationSession.Configuration?
 
     private let titles = TitleStore.shared
 
@@ -29,6 +32,11 @@ struct SettingsView: View {
                     } else {
                         LabeledContent("Key", value: "Ends in \(titles.key.suffix(4))")
                         if titles.waiting > 0 { LabeledContent("Titles to look up", value: titles.waiting.formatted()) }
+                        ForEach(titles.missingLanguages.sorted(), id: \.self) { language in
+                            Button("Download \(TrackChoice.name(of: language) ?? language) to find more titles") {
+                                translation = .init(source: Locale.Language(identifier: language), target: Locale.Language(identifier: "en"))
+                            }
+                        }
                         if let problem = titles.problem { Text(problem).foregroundStyle(.secondary) }
                         Button("Change") { addsMovieKey = true }
                         Button("Remove", role: .destructive) { titles.removeKey() }
@@ -66,6 +74,12 @@ struct SettingsView: View {
                     LabeledContent("MPVKit", value: "1.1.1-av1")
                     Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.footnote).foregroundStyle(.secondary)
                 }
+            }
+            .translationTask(translation) { session in
+                // iOS asks before it downloads anything.
+                guard let language = translation?.source?.languageCode?.identifier, (try? await session.prepareTranslation()) != nil else { return }
+                translation = nil
+                await titles.canTranslate(language)
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

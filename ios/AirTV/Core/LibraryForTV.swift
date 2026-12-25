@@ -75,7 +75,7 @@ struct LibraryForTV: Sendable {
     private static func title(_ card: TitleCard, _ library: Library) -> Title {
         let summary = card.summary
         return Title(
-            id: card.id, kind: card.folder == nil ? card.kind.rawValue : "folder", name: card.name, year: card.year, genres: summary?.genres,
+            id: card.id, kind: card.isCollection ? "folder" : card.kind.rawValue, name: card.name, year: card.year, genres: summary?.genres,
             overview: summary?.overview, rating: summary?.rating, poster: summary?.poster, backdrop: summary?.backdrop,
             added: (card.added.timeIntervalSince1970 * 1000).rounded(),
             files: card.entries.sorted { $0.video.size > $1.video.size }.map { entry in

@@ -201,7 +201,7 @@ struct LibraryView: View {
 
     private var shown: [TitleCard] {
         app.settings.sort.sorted(titles.catalogue.cards.filter { card in
-            (kind == nil || card.kind == kind && card.folder == nil) && (genre == nil || card.summary?.genres.contains(genre!) == true)
+            (kind == nil || card.kind == kind && !card.isCollection) && (genre == nil || card.summary?.genres.contains(genre!) == true)
         })
     }
 
@@ -240,6 +240,23 @@ struct FolderView: View {
                 .refreshable { await app.pullToRefresh() }
         } else {
             ContentUnavailableView("This folder is no longer in TorBox", systemImage: "folder")
+        }
+    }
+}
+
+/// Videos with similar names, wherever they are in TorBox.
+struct CollectionView: View {
+    @Environment(AppModel.self) private var app
+    var id: String
+
+    var body: some View {
+        if let card = TitleStore.shared.catalogue.card(id) {
+            List(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }
+                .navigationTitle(card.name)
+                .toolbar { Menu("More", systemImage: "ellipsis") { MatchButton(card: card) } }
+                .refreshable { await app.pullToRefresh() }
+        } else {
+            ContentUnavailableView("These videos have moved to another title", systemImage: "folder")
         }
     }
 }
@@ -349,6 +366,7 @@ private struct VideoMenu: ViewModifier {
                     Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }
                 if VersionButtons.hasChoice(video) { VersionButtons(video: video) }
+                if let card = TitleStore.shared.catalogue.card(for: video.id) { MatchButton(card: card) }
                 Button("Show original file name", systemImage: "doc") { showsFileName = true }
             }
             .alert("Original file name", isPresented: $showsFileName) {

@@ -218,7 +218,7 @@ final class AppModel {
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
     func removeFromContinueWatching(_ video: Video) {
         let card = TitleStore.shared.catalogue.card(for: video.id)
-        let all = card.map { $0.folder == nil ? $0.entries.map(\.video) : [video] } ?? [video]
+        let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
         for video in all where positions[video.id].map({ !$0.watched && $0.position > 0 }) ?? false { mark(video, watched: false) }
     }
 

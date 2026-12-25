@@ -392,3 +392,78 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(!MovieDatabaseReply.page(Data(#"{"page":3,"total_pages":3,"results":[]}"#.utf8), kind: .movie, genres: [:]).hasMore)
     }
 }
+
+@Suite struct MatchingTests {
+    private func summary(_ kind: Guess.Kind, _ number: Int, _ name: String, _ year: Int?) -> TitleSummary {
+        .init(id: .init(kind, number), name: name, originalName: name, year: year, overview: "", genres: [], popularity: 5)
+    }
+
+    private func guess(_ file: String) throws -> Guess { try #require(Guess(file: file, path: ["x"], companions: 1)) }
+
+    @Test(arguments: [
+        ("Spring Concert 2019-05-12.mp4", "Spring Concert", 2019, true),
+        ("12.05.2019 Spring Concert.mp4", "Spring Concert", 2019, true),
+        ("20190512_Spring_Concert.mp4", "Spring Concert", 2019, true),
+        ("Spring Concert - 12 May 2019.mp4", "Spring Concert", 2019, true),
+        ("Sea | Life ~ The Return 2019 1080p.mkv", "Sea Life The Return", 2019, false),
+        ("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049", 2017, false),
+    ] as [(String, String, Int?, Bool)])
+    func names(file: String, name: String, year: Int?, isDated: Bool) throws {
+        let found = try guess(file)
+        #expect(found.name == name && found.year == year && found.isDated == isDated)
+    }
+
+    @Test func yearsAfterEpisodes() throws {
+        #expect(try guess("Sea.Life.S01E02.2019.1080p.mkv").year == 2019)
+        #expect(try guess("Sea Life S01E02 Low Tide (2020).mkv").year == 2020)
+        #expect(try guess("Sea Life S01E02 Summer of 1969.mkv").year == nil)
+    }
+
+    @Test func partialNames() throws {
+        let long = try guess("Sea Life The Return Behind Glass.mkv")
+        #expect(TitleMatch.best(for: long, in: [summary(.movie, 1, "Sea Life The Return", 2019)])?.id.number == 1)
+        #expect(TitleMatch.best(for: try guess("Garden Route.mkv"), in: [summary(.movie, 2, "The Garden Route Mystery", 2019)])?.id.number == 2)
+        #expect(TitleMatch.best(for: try guess("Garden Route 2.mkv"), in: [summary(.movie, 3, "Garden Route", 2019)]) == nil)
+        #expect(TitleMatch.best(for: try guess("Garden Route Mystery 2011.mkv"), in: [summary(.movie, 4, "Garden Route", 2019)]) == nil)
+        #expect(Title.queries(for: "Sea Life Extended [Group] The Long Way Home") == [
+            "Sea Life Extended [Group] The Long Way Home", "Sea Life The Long Way Home", "Sea Life The Long Way", "Sea Life The Long", "Sea Life The",
+        ])
+    }
+
+    @Test func differentYearsStayApart() throws {
+        let library = Library([
+            download(1, "Sea.Life.2019.S01E01", [file(1, "Sea.Life.2019.S01E01.mkv")]),
+            download(2, "Sea.Life.2021.S01E01", [file(1, "Sea.Life.2021.S01E01.mkv")]),
+            download(3, "Sea.Life.S01E02", [file(1, "Sea.Life.S01E02.mkv")]),
+        ])
+        #expect(Catalogue(library, Matches()).cards.count == 2)
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = summary(.show, 7, "Sea Life", 2021)
+        for key in ["show:sea life:2019", "show:sea life:2021", "show:sea life:"] { matches.entries[key] = .init(title: .init(.show, 7), time: .now) }
+        let catalogue = Catalogue(library, matches)
+        #expect(catalogue.cards.count == 2)
+        #expect(Set(try #require(catalogue.card("show:7")).entries.map(\.video.id.download)) == [2, 3])
+        #expect(catalogue.card("show:7@2019")?.year == 2019)
+    }
+
+    @Test func similarNames() throws {
+        let library = Library([
+            download(1, "Tapes", [file(1, "Tapes/Story 1 Introduction.mkv"), file(2, "Tapes/Story 2 Practice.mkv"), file(3, "Tapes/The beach.mkv"), file(4, "Tapes/At home.mkv")]),
+            download(2, "Story 3 Ending", [file(1, "Story 3 Ending.mkv")]),
+            download(3, "Clips", [file(1, "Clips/Clip 1.mkv"), file(2, "Clips/Clip 2.mkv")]),
+        ])
+        let catalogue = Catalogue(library, Matches())
+        #expect(catalogue.cards.map(\.name) == ["Clips", "Story", "Tapes"])
+        #expect(catalogue.cards.allSatisfy { $0.isCollection } && catalogue.cards[1].entries.count == 3 && catalogue.cards[1].folder == nil)
+
+        // Linked by hand, the numbers become episodes. A folder without numbers follows the names.
+        var matches = Matches()
+        matches.titles[.init(.show, 9)] = summary(.show, 9, "Story Time", 2010)
+        matches.titles[.init(.show, 8)] = summary(.show, 8, "Tapes", 2010)
+        for key in catalogue.cards[1].keys { matches.entries[key] = .init(title: .init(.show, 9), time: .now, isChosen: true) }
+        for key in catalogue.cards[2].keys { matches.entries[key] = .init(title: .init(.show, 8), time: .now, isChosen: true) }
+        let linked = Catalogue(library, matches)
+        #expect(linked.card("show:9")?.episodes(in: 1) == [1, 2, 3])
+        #expect(linked.card("show:8")?.version(season: 1, episode: 1, Positions())?.title == "At home")
+    }
+}

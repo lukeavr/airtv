@@ -13,6 +13,10 @@ final class TitleStore {
     private(set) var waiting = 0
     private(set) var key = Keychain.text("tmdb") ?? ""
     private(set) var problem: String?
+    /// Languages of names that iOS could translate after downloading them.
+    private(set) var missingLanguages = Set(UserDefaults.standard.stringArray(forKey: "missingLanguages") ?? []) {
+        didSet { UserDefaults.standard.set(missingLanguages.sorted(), forKey: "missingLanguages") }
+    }
 
     @ObservationIgnored private var library = Library()
     @ObservationIgnored private var matches = SavedFile<Matches>("matches").load() ?? Matches()
@@ -28,7 +32,7 @@ final class TitleStore {
     private static let showEvery = 40
     private static let detailLife: TimeInterval = 7 * 24 * 60 * 60
 
-    private init() {}
+    private init() { matches.useNewestRules() }
 
     // MARK: The key
 
@@ -52,7 +56,7 @@ final class TitleStore {
         removeKey()
         arranging?.cancel()
         (matches, library, catalogue, isReady) = (Matches(), Library(), Catalogue(), false)
-        (details, episodes, seen) = ([:], [:], [:])
+        (details, episodes, seen, missingLanguages) = ([:], [:], [:], [])
         SavedFile<Matches>("matches").delete()
         try? FileManager.default.removeItem(at: Self.folder)
         Pictures.clear()
@@ -99,7 +103,7 @@ final class TitleStore {
                         guard next < wanted.count else { return }
                         let guess = wanted[next]
                         next += 1
-                        group.addTask { Found(key: guess.key, title: try await Self.find(guess, database, genres[guess.kind] ?? [:])) }
+                        group.addTask { try await Self.find(guess, database, genres[guess.kind] ?? [:]) }
                     }
                     for _ in 0..<Self.atOnce { addOne() }
                     while let one = try await group.next() {
@@ -109,6 +113,7 @@ final class TitleStore {
                             matches.titles[title.id] = title
                             found += 1
                         }
+                        if let language = one.missingLanguage { missingLanguages.insert(language) }
                         waiting -= 1
                         if waiting > 0, waiting % Self.showEvery == 0 {
                             save()
@@ -135,25 +140,70 @@ final class TitleStore {
     private struct Found: Sendable {
         var key: String
         var title: TitleSummary?
+        var missingLanguage: String?
     }
 
-    private nonisolated static func find(_ guess: Guess, _ database: MovieDatabase, _ genres: [Int: String]) async throws -> TitleSummary? {
+    private nonisolated static func find(_ guess: Guess, _ database: MovieDatabase, _ genres: [Int: String]) async throws -> Found {
+        var found = Found(key: guess.key)
         do {
-            if guess.kind == .movie, let year = guess.year,
-               let match = TitleMatch.best(for: guess, in: try await database.search(guess.name, .movie, year: year, genres: genres)) { return match }
-            return TitleMatch.best(for: guess, in: try await database.search(guess.name, guess.kind, genres: genres))
+            if guess.kind == .movie, let year = guess.releaseYear,
+               let match = TitleMatch.best(for: guess, in: try await database.search(guess.name, .movie, year: year, genres: genres)) {
+                found.title = match
+                return found
+            }
+            for text in Title.queries(for: guess.name) {
+                if let match = TitleMatch.best(for: guess, in: try await database.search(text, guess.kind, genres: genres)) {
+                    found.title = match
+                    return found
+                }
+            }
+            let name = Title.undivided(Title.bare(guess.name))
+            guard let language = Translator.language(of: name) else { return found }
+            // The Movie Database knows many titles in other languages. Its answer is then fetched again in English.
+            if let match = TitleMatch.best(for: guess, in: try await database.search(name, guess.kind, language: language, genres: genres)) {
+                found.title = try await database.details(match.id).summary
+                return found
+            }
+            let (english, isMissing) = await Translator.translate(name, from: language)
+            if isMissing { found.missingLanguage = language }
+            guard let english else { return found }
+            var translated = guess
+            translated.name = english
+            for text in Title.queries(for: english).prefix(2) where found.title == nil {
+                found.title = TitleMatch.best(for: translated, in: try await database.search(text, guess.kind, genres: genres))
+            }
         } catch MovieDatabase.Failure.unknown {
             // One odd name does not stop the others.
-            return nil
         }
+        return found
+    }
+
+    /// A language has been downloaded, so names in it can be tried again.
+    func canTranslate(_ language: String) async {
+        missingLanguages.remove(language)
+        for (key, guess) in catalogue.guesses where matches.entries[key]?.title == nil && matches.entries[key]?.isChosen != true
+            && Translator.language(of: Title.undivided(Title.bare(guess.name))) == language {
+            matches.entries[key] = nil
+        }
+        lookUp()
     }
 
     private func save() { SavedFile<Matches>("matches").save(matches) }
 
-    /// Titles to choose from by hand.
-    func search(_ text: String, _ kind: Guess.Kind) async throws -> [TitleSummary] {
-        let database = MovieDatabase(key: key)
-        return try await database.search(text, kind, genres: try await allGenres(database)[kind] ?? [:])
+    /// Movies and shows whose names share words with the card, or with one of its files. The closest come first.
+    func suggestions(for card: TitleCard) async throws -> [TitleSummary] {
+        let file = card.entries.first.map { Title.undated(Title.spaced(($0.video.fileName as NSString).deletingPathExtension)).text } ?? ""
+        let names = [card.name, Title.undivided(Title.bare(file))]
+        var texts = names.flatMap { Title.queries(for: $0) }
+        if let language = Translator.language(of: names[0]), let english = await Translator.translate(names[0], from: language).name { texts.insert(english, at: 0) }
+        // Single words come last, the longest first, because they say most.
+        texts += Set(names.flatMap { Guess.plain($0).split(separator: " ") }).filter { $0.count > 3 && !$0.allSatisfy(\.isNumber) }
+            .sorted { ($0.count, $1) > ($1.count, $0) }.prefix(4).map(String.init)
+        var (tried, found): (Set<String>, [TitleID: TitleSummary]) = ([], [:])
+        for text in texts where found.count < 20 && tried.insert(text.lowercased()).inserted {
+            for title in try await explore(.search(text), page: 1).titles { found[title.id] = title }
+        }
+        return Array(TitleMatch.ranked(Array(found.values), for: card.name).prefix(20))
     }
 
     private func allGenres(_ database: MovieDatabase) async throws -> [Guess.Kind: [Int: String]] {

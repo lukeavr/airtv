@@ -39,6 +39,8 @@ struct PlayerSnapshot: Equatable {
     /// How many skips there were, and the total time until the picture moved again.
     var seeks = 0
     var seekTime = 0.0
+    /// How often the video chip was asked for again.
+    var chipReturns = 0
     /// How fast the video arrives, in megabits a second, and how much is ready to play, in seconds.
     var speed = 0.0
     var ahead = 0.0
@@ -77,8 +79,11 @@ final class MPVCore {
     private var seekStart: Double?
     /// The video chip has decoded this video, so it can again.
     private var hasUsedChip = false
-    /// Until when to go back to the video chip, if iOS has taken it away.
-    private var chipWantedUntil = 0.0
+    /// How often to try to go back to the video chip after iOS has taken it away, and when to try next.
+    private var chipTries = 0
+    private var chipTryAt = 0.0
+    /// Until when a paused picture may need the chip too, because it has just come back on the screen.
+    private var isSeenUntil = 0.0
     private let onChange: (PlayerSnapshot) -> Void
 
     init(layer: AVSampleBufferDisplayLayer, onChange: @escaping (PlayerSnapshot) -> Void) {
@@ -144,6 +149,8 @@ final class MPVCore {
         queue.async {
             self.lastSample = nil
             self.set("pause", paused ? "yes" : "no")
+            // Locking takes the video chip away. Without it, HDR colours are washed out, so it comes back before the picture moves.
+            if !paused { self.wantChip() }
         }
     }
 
@@ -158,14 +165,22 @@ final class MPVCore {
     /// Call this when the picture can be seen again. iOS may have taken the video chip away, and a paused picture has to be drawn again.
     func refresh() {
         queue.async {
-            self.chipWantedUntil = Self.now + 3
-            if !self.regainChip() { self.redrawIfPaused() }
+            self.isSeenUntil = Self.now + 3
+            if !self.wantChip() { self.redrawIfPaused() }
         }
     }
 
+    @discardableResult
+    private func wantChip() -> Bool {
+        (chipTries, chipTryAt) = (6, 0)
+        return regainChip()
+    }
+
     private func regainChip() -> Bool {
-        guard hasUsedChip, Self.now < chipWantedUntil, string("hwdec-current") == "no" else { return false }
-        chipWantedUntil = 0
+        guard hasUsedChip, chipTries > 0, Self.now >= chipTryAt, string("hwdec-current") == "no" else { return false }
+        chipTries -= 1
+        chipTryAt = Self.now + 1.5
+        snapshot.chipReturns += 1
         set("hwdec", "no")
         set("hwdec", Self.decoder)
         return true
@@ -267,11 +282,12 @@ final class MPVCore {
             snapshot.height = Int(number("video-params/h") ?? 0)
             snapshot.decoder = string("hwdec-current") ?? ""
             if snapshot.decoder.hasPrefix("videotoolbox") { hasUsedChip = true }
-            _ = regainChip()
             snapshot.tracks = readTracks()
             snapshot.speed = (number("cache-speed") ?? 0) * 8 / 1_000_000
             snapshot.ahead = number("demuxer-cache-duration") ?? 0
         }
+        // While the device is locked the video is paused, and asking would be in vain.
+        if snapshot.loaded, !snapshot.paused || Self.now < isSeenUntil { _ = regainChip() }
         measureStall()
         onChange(snapshot)
     }

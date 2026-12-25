@@ -7,13 +7,27 @@ struct Guess: Equatable, Sendable {
     var kind: Kind
     var name: String
     var year: Int?
+    /// The year is when the video was made or shown, so it keeps videos apart but says nothing about the release.
+    var isDated = false
     /// Only for shows. Season 0 holds specials.
     var season: Int?
     /// More than one when a file holds several episodes.
     var episodes: [Int] = []
 
     /// The same for every file that belongs to the same movie or show, so that each is looked up once.
-    var key: String { "\(kind.rawValue):\(Self.plain(name)):\(kind == .movie ? year.map(String.init) ?? "" : "")" }
+    var key: String { "\(base):\(year.map(String.init) ?? "")" }
+    var base: String { "\(kind.rawValue):\(Self.plain(name))" }
+
+    /// For comparing with The Movie Database.
+    var releaseYear: Int? { isDated ? nil : year }
+
+    /// The series that a video named like "Story 1 Introduction" could belong to.
+    var series: Guess? {
+        guard kind == .movie, let found = Title.series(name) else { return nil }
+        var guess = Guess(.show, found.name, year)
+        (guess.isDated, guess.season, guess.episodes) = (isDated, 1, [found.number])
+        return guess
+    }
 
     /// `path` holds the download's name and the folders inside it. `companions` is how many videos the folder has.
     /// Returns nil for extras, such as trailers.
@@ -21,11 +35,12 @@ struct Guess: Equatable, Sendable {
         let stem = (file as NSString).deletingPathExtension
         let folders = path.reversed()
         guard !Self.isExtra(stem), !path.dropFirst().contains(where: Self.isExtra) else { return nil }
-        let text = Title.spaced(stem)
+        let (text, date) = Title.undated(Title.spaced(stem))
         let folderSeason = folders.lazy.compactMap(Self.season).first
 
         if let found = Title.episode(in: text) {
             self.init(show: found.show, folders: Array(folders), season: found.season, episodes: found.episodes)
+            if year == nil, date == nil, let shown = Title.yearAfterEpisode(found.rest) { (year, isDated) = (shown, true) }
         } else if let folderSeason, let number = Self.looseEpisode(text) {
             self.init(show: "", folders: Array(folders), season: folderSeason, episodes: [number])
         } else if companions > 1, let found = Self.numbered(text) {
@@ -33,14 +48,15 @@ struct Guess: Equatable, Sendable {
         } else {
             let own = Title.split(text)
             // A short name such as "movie.mkv" says less than the folder it is in.
-            let around = companions == 1 && own.year == nil ? folders.lazy.map { Title.split(Title.spaced($0)) }.first { $0.year != nil } : nil
+            let around = companions == 1 && own.year == nil && date == nil ? folders.lazy.map { Title.split(Title.spaced($0)) }.first { $0.year != nil } : nil
             let best = around ?? own
             guard !best.name.isEmpty else { return nil }
             self.init(.movie, best.name, best.year)
         }
+        if year == nil, let date { (year, isDated) = (date, true) }
     }
 
-    private init(_ kind: Kind, _ name: String, _ year: Int?) { (self.kind, self.name, self.year) = (kind, name, year) }
+    private init(_ kind: Kind, _ name: String, _ year: Int?) { (self.kind, self.name, self.year) = (kind, Title.undivided(name), year) }
 
     private init?(show: String, folders: [String], season: Int, episodes: [Int]) {
         var named = Title.split(show)

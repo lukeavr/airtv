@@ -30,6 +30,8 @@ enum Route: Hashable {
     /// A movie or show, by the ID of its card.
     case title(String)
     case folder(String)
+    /// Videos with similar names, by the ID of their card.
+    case collection(String)
     case section(LibrarySection)
     case explore(ExploreList)
 }
@@ -53,6 +55,8 @@ final class Navigation {
     /// A video waiting for the answer about mobile data.
     var asking: (video: Video, position: Double)?
     var showsMobileDataOff = false
+    /// The card whose title is being changed.
+    var matching: TitleCard?
 
     func play(_ video: Video, from position: Double? = nil) {
         let app = AppModel.shared
@@ -104,6 +108,7 @@ struct RootView: View {
         .tint(.amberLine)
         .task(id: app.key) { await app.refreshIfOld() }
         .sheet(isPresented: $navigation.showsSettings) { SettingsView() }
+        .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in } }
         .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
             switch watching {
             case .player(let session): PlayerView(session: session).id(ObjectIdentifier(session))
@@ -173,6 +178,7 @@ struct RootView: View {
                     switch route {
                     case .title(let id): TitleView(id: id).id(id)
                     case .folder(let id): FolderView(id: id)
+                    case .collection(let id): CollectionView(id: id)
                     case .section(let section): page(section)
                     case .explore(let list): ExploreListView(list: list)
                     }

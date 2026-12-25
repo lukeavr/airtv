@@ -56,31 +56,52 @@ enum TitleMatch {
         return scored.max { $0.score < $1.score }?.result
     }
 
+    /// Everything that shares a word with the name, closest first, for choosing by hand.
+    static func ranked(_ results: [TitleSummary], for name: String) -> [TitleSummary] {
+        let wanted = short(name)
+        return results.map { ($0, max(likeness(wanted, short($0.name)).value, likeness(wanted, short($0.originalName)).value)) }
+            .sorted { ($0.1, $0.0.popularity) > ($1.1, $1.0.popularity) }.map(\.0)
+    }
+
     private static func score(_ guess: Guess, _ result: TitleSummary) -> Double? {
         let wanted = short(guess.name)
-        let likeness = max(likeness(wanted, short(result.name)), likeness(wanted, short(result.originalName)))
-        guard likeness >= 0.6 else { return nil }
-        var score = likeness
-        if let year = guess.year, let found = result.year {
+        let (first, second) = (likeness(wanted, short(result.name)), likeness(wanted, short(result.originalName)))
+        let best = first.value >= second.value ? first : second
+        guard best.value >= 0.6 else { return nil }
+        // A date says that this is a recording, and one word is too little to go by then.
+        if guess.isDated, wanted.count < 2 { return nil }
+        var score = best.value
+        if let year = guess.releaseYear, let found = result.year {
             switch abs(year - found) {
             case 0: score += 0.3
             case 1: score += 0.2
             // Release dates differ between countries, but not by this much. A show's name can hold the year of a season.
-            default: guard guess.kind == .show || likeness == 1 && abs(year - found) <= 2 else { return nil }
+            default: guard guess.kind == .show || best.value == 1 && abs(year - found) <= 2 else { return nil }
             }
-        } else if likeness < 0.85 {
-            // Without a year, only a close name counts.
+        } else if best.value < 0.85, !best.isPart {
+            // Without a year, only a close name counts, or one name that holds the other.
             return nil
         }
-        return score
+        // The rest of a long file name can mention what the title is about.
+        let about = Set(short("\(result.name) \(result.originalName) \(result.overview) \(result.genres.joined(separator: " "))"))
+        let known = wanted.filter { $0.count > 3 && about.contains($0) }.count
+        return score + 0.05 * Double(known) / Double(max(1, wanted.count))
     }
 
-    /// The share of words that two names have in common, from 0 to 1.
-    private static func likeness(_ first: [Substring], _ second: [Substring]) -> Double {
-        guard !first.isEmpty, !second.isEmpty else { return 0 }
-        if first.joined() == second.joined() { return 1 }
+    /// How much two names have in common, from 0 to 1, and whether one of them holds the other.
+    private static func likeness(_ first: [Substring], _ second: [Substring]) -> (value: Double, isPart: Bool) {
+        guard !first.isEmpty, !second.isEmpty else { return (0, false) }
+        if first.joined() == second.joined() { return (1, false) }
+        // "Story 2" is never "Story 3", or "Story".
+        let numbers = { (words: [Substring]) in Set(words.filter { $0.allSatisfy(\.isNumber) }) }
+        guard numbers(first) == numbers(second) else { return (0, false) }
         let shared = Set(first).intersection(second).count
-        return Double(2 * shared) / Double(Set(first).count + Set(second).count) * 0.95
+        let same = Double(2 * shared) / Double(Set(first).count + Set(second).count) * 0.95
+        let (short, long) = first.count < second.count ? (first, second) : (second, first)
+        let share = Double(short.count) / Double(long.count)
+        let isPart = short.count >= 2 && share >= 0.4
+            && (0...(long.count - short.count)).contains { long[$0..<($0 + short.count)].elementsEqual(short) }
+        return isPart ? (max(same, 0.6 + share * 0.3), true) : (same, false)
     }
 
     private static func short(_ name: String) -> [Substring] {
@@ -101,6 +122,15 @@ struct Matches: Codable, Equatable, Sendable {
 
     var entries: [String: Entry] = [:]
     var titles: [TitleID: TitleSummary] = [:]
+    /// Which rules for matching found them. Better rules try everything again that nothing fitted.
+    private var rules: Int?
+    private static let newestRules = 2
+
+    mutating func useNewestRules() {
+        guard rules != Self.newestRules else { return }
+        rules = Self.newestRules
+        entries = entries.filter { $0.value.title != nil || $0.value.isChosen }
+    }
 
     /// Titles without a match are tried again after this long, because The Movie Database grows.
     private static let retryAfter: TimeInterval = 7 * 24 * 60 * 60
@@ -127,7 +157,9 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     var name: String
     var year: Int?
     var summary: TitleSummary?
-    /// Set for a folder of videos that are not movies or episodes, such as home videos.
+    /// Videos that are not versions or episodes of one title: a folder of home videos, or videos with similar names.
+    var isCollection = false
+    /// Set when the card holds everything in this folder.
     var folder: String?
     /// The guesses that led here. Usually one, but files can spell a name in different ways.
     var keys: Set<String> = []
@@ -159,6 +191,21 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
         let all = versions(season: season, episode: episode)
         let watched = all.compactMap { video in positions[video.id].map { (video, $0.changed) } }
         return watched.max { $0.1 < $1.1 }?.0 ?? all.first
+    }
+
+    /// Gives every file of a show an episode, and no file of anything else.
+    fileprivate mutating func arrange() {
+        guard kind == .show, !isCollection else {
+            for index in entries.indices { (entries[index].season, entries[index].episodes) = (nil, []) }
+            return
+        }
+        // A folder that was linked to a show by hand has no numbers, so its files follow each other by name.
+        let loose = entries.indices.filter { entries[$0].season == nil }.sorted { Library.inOrder(entries[$0].video.title, entries[$1].video.title) }
+        var next = (entries.filter { $0.season == 1 }.flatMap(\.episodes).max() ?? 0) + 1
+        for index in loose {
+            (entries[index].season, entries[index].episodes) = (1, [next])
+            next += 1
+        }
     }
 
     struct Place: Equatable, Hashable, Sendable {
@@ -197,51 +244,85 @@ struct Catalogue: Equatable, Sendable {
 
     init() {}
 
+    /// A file on its way to a card.
+    private struct Part {
+        var entry: TitleCard.Entry
+        var year: Int?
+        var key: String
+        var name: String
+        var kind = Guess.Kind.movie
+        var summary: TitleSummary?
+        var isCollection = false
+        var folder: String?
+    }
+
     init(_ library: Library, _ matches: Matches) {
         let companions = library.videos.values.reduce(into: [String: Int]()) { $0[$1.folder, default: 0] += 1 }
-        var made: [String: TitleCard] = [:]
-        func add(_ video: Video, _ guess: Guess, _ key: String, to id: String, name: String, folder: String?) {
-            var card = made[id] ?? TitleCard(id: id, kind: .movie, name: name, folder: folder)
-            card.keys.insert(key)
-            card.entries.append(.init(video: video, season: nil, episodes: []))
-            made[id] = card
+        let all = library.videos.values.compactMap { video in
+            Guess(file: video.fileName, path: video.path, companions: companions[video.folder] ?? 1).map { (video: video, guess: $0, series: $0.series) }
         }
-        for video in library.videos.values {
-            guard let guess = Guess(file: video.fileName, path: video.path, companions: companions[video.folder] ?? 1) else { continue }
-            let key = guess.key
-            let hasCompany = (companions[video.folder] ?? 1) > 1
-            if guess.kind == .movie, guess.year == nil, matches.entries[key]?.isChosen != true {
-                // "Part 1" says too little to look up. Such videos stay together in their folder.
-                if hasCompany {
-                    add(video, guess, key, to: "folder:\(video.folder)", name: video.folderName, folder: video.folder)
-                    continue
-                }
-                if matches.summary(for: key) == nil {
+        let series = all.reduce(into: [String: Int]()) { counts, one in
+            if let key = one.series?.key { counts[key, default: 0] += 1 }
+        }
+        var parts: [String: [Part]] = [:]
+        for (video, guess, similar) in all {
+            let (key, hasCompany) = (guess.key, (companions[video.folder] ?? 1) > 1)
+            var part = Part(entry: .init(video: video, season: guess.season, episodes: guess.episodes), year: guess.year, key: key, name: guess.name, kind: guess.kind)
+            part.summary = matches.summary(for: key)
+            var id = part.summary?.id.description ?? guess.base
+            if guess.kind == .movie, part.summary == nil, matches.entries[key]?.isChosen != true {
+                let saysLittle = guess.releaseYear == nil
+                if let similar, series[similar.key, default: 0] > 1 {
+                    if !saysLittle || !hasCompany { guesses[key] = guess }
+                    // One word is too little to look a group up by. It can still be chosen by hand.
+                    if similar.name.contains(" ") { guesses[similar.key] = similar }
+                    (part.key, part.name) = (similar.key, similar.name)
+                    part.summary = matches.summary(for: similar.key)
+                    part.isCollection = part.summary == nil
+                    if part.summary != nil { (part.entry.season, part.entry.episodes) = (similar.season, similar.episodes) }
+                    id = part.summary?.id.description ?? "series:\(similar.base)"
+                } else if saysLittle, hasCompany {
+                    // "The beach" says too little to look up. Such videos stay together in their folder.
+                    (part.key, part.name, part.folder) = ("folder:\(video.folder)", video.folderName, video.folder)
+                    part.summary = matches.summary(for: part.key)
+                    part.isCollection = part.summary == nil
+                    id = part.summary?.id.description ?? part.key
+                } else {
                     guesses[key] = guess
-                    add(video, guess, key, to: "file:\(video.id)", name: guess.name, folder: nil)
-                    continue
+                    if saysLittle { id = "file:\(video.id)" }
                 }
+            } else {
+                guesses[key] = guess
             }
-            if guesses[key] == nil || guesses[key]!.year == nil { guesses[key] = guess }
-            let summary = matches.summary(for: key)
-            let id = summary?.id.description ?? key
-            var card = made[id] ?? TitleCard(
-                id: id, kind: summary?.id.kind ?? guess.kind, name: summary?.name ?? guess.name, year: summary?.year ?? guess.year, summary: summary
-            )
-            card.keys.insert(key)
-            // A file that was named like an episode can turn out to be a movie.
-            card.entries.append(.init(video: video, season: card.kind == .show ? guess.season : nil, episodes: card.kind == .show ? guess.episodes : []))
-            made[id] = card
+            parts[id, default: []].append(part)
         }
-        cards = made.values.map { card in
-            var card = card
-            // Files arrive in no particular order.
-            card.entries.sort { $0.video.id.description < $1.video.id.description }
-            return card
-        }.sorted { Library.inOrder($0.name, $1.name) }
+        cards = parts.flatMap(Self.cards).sorted { Library.inOrder($0.name, $1.name) }
         known = Set(cards.compactMap { $0.summary?.id })
         for (index, card) in cards.enumerated() {
             for entry in card.entries { places[entry.video.id] = (index, entry) }
+        }
+    }
+
+    /// One card, or one for each year when the names of the files hold different years. Files without a year join the most likely one.
+    private static func cards(_ id: String, _ parts: [Part]) -> [TitleCard] {
+        let years = Set(parts.compactMap(\.year)).sorted()
+        let release = parts.lazy.compactMap { $0.summary?.year }.first
+        let main = years.first { $0 == release } ?? years.first
+        return Dictionary(grouping: parts) { $0.year ?? main }.map { year, parts in
+            // Files arrive in no particular order.
+            let parts = parts.sorted { $0.entry.video.id.description < $1.entry.video.id.description }
+            let (first, isSplit) = (parts[0], years.count > 1)
+            let summary = first.summary
+            var card = TitleCard(
+                id: year == main ? id : "\(id)@\(year ?? 0)", kind: summary?.id.kind ?? first.kind, name: summary?.name ?? first.name,
+                year: isSplit ? year : summary?.year ?? (first.isCollection ? nil : year), summary: summary,
+                isCollection: first.isCollection, folder: isSplit || !first.isCollection ? nil : first.folder
+            )
+            if card.isCollection, isSplit, let year { card.name += ", \(year)" }
+            card.keys = Set(parts.map(\.key))
+            card.entries = parts.map(\.entry)
+            card.arrange()
+            return card
         }
     }
 
@@ -270,7 +351,7 @@ struct Catalogue: Equatable, Sendable {
         return videos.filter { video in
             guard let place = places[video.id] else { return true }
             let card = cards[place.card]
-            if card.folder != nil { return true }
+            if card.isCollection { return true }
             let newest = card.record(season: place.entry.season, episode: place.entry.episodes.first, positions)
             return newest?.file == video.id.description && seen.insert(card.id).inserted
         }

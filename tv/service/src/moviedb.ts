@@ -19,7 +19,8 @@ export class MovieDatabase {
   constructor(private base = 'https://api.themoviedb.org') {}
 
   async about(id: unknown, season: unknown, key: string): Promise<About> {
-    const [, kind, number] = /^(movie|show):(\d+)$/.exec(String(id)) ?? [];
+    // A year after the number tells two cards of one title apart.
+    const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id)) ?? [];
     if (!key || !kind) return { cast: [], seasons: [], episodes: [] };
     const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}`;
     const [details, episodes] = await Promise.all([

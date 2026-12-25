@@ -350,7 +350,7 @@ final class PlayerSession: Identifiable {
         let state = player.state
         guard state.startTime != nil else { return }
         let tracks = state.tracks.map { "\($0.kind.rawValue) \($0.codec)\($0.selected ? " (on)" : "")" }.joined(separator: ", ")
-        log("Played: \(state.height) lines, decoder \(state.decoder), \(tracks)")
+        log("Played: \(state.height) lines, decoder \(state.decoder), asked for again \(state.chipReturns) times, \(tracks)")
         log("Stalled \(seconds(state.stalled)), of which \(seconds(state.waited)) waiting for the network. "
             + "Skips: \(state.seeks), \(seconds(state.seeks > 0 ? state.seekTime / Double(state.seeks) : 0)) each. "
             + "Speed \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready")

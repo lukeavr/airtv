@@ -39,7 +39,7 @@ struct TitleView: View {
                 FixTitleView(card: card) { chosen in
                     // The page now belongs to another title.
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
-                    navigation.path.append(.title(chosen))
+                    if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
             }
             .task(id: id) {
@@ -164,7 +164,7 @@ struct TitleView: View {
                     app.mark(video, watched: !isWatched)
                 }
             }
-            if !titles.key.isEmpty { Button("Choose another title", systemImage: "magnifyingglass") { fixes = true } }
+            if !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
         }
     }
 
@@ -357,58 +357,68 @@ private struct EpisodeCard: View {
     }
 }
 
-/// Finds the right title by hand.
+/// Finds the right title by hand. It starts with titles that share words with the card.
 struct FixTitleView: View {
     @Environment(\.dismiss) private var dismiss
     var card: TitleCard
     /// The ID of the card after the change.
     var done: (String) -> Void
     @State private var text = ""
-    @State private var kind = Guess.Kind.movie
     @State private var results: [TitleSummary] = []
+    @State private var isLooking = true
     @State private var problem: String?
 
     var body: some View {
         NavigationStack {
             List {
-                Picker("Kind", selection: $kind) {
-                    Text("Movies").tag(Guess.Kind.movie)
-                    Text("TV shows").tag(Guess.Kind.show)
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                if let problem { Text(problem).foregroundStyle(.secondary) }
-                ForEach(results, id: \.id) { result in
-                    Button { choose(result) } label: {
-                        HStack(spacing: 14) {
-                            Picture(url: result.poster.flatMap { MovieDatabase.picture($0, .person) }) { Color(.secondarySystemFill) }
-                                .frame(width: 54, height: 81)
-                                .clipShape(.rect(cornerRadius: 6))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(result.name).font(.headline)
-                                if let year = result.year { Text(String(year)).foregroundStyle(.secondary) }
-                                Text(result.overview).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                        }
+                Section(text.isEmpty ? "Suggestions" : "Results") {
+                    if isLooking { ProgressView().frame(maxWidth: .infinity) }
+                    if let problem { Text(problem).foregroundStyle(.secondary) }
+                    ForEach(results, id: \.id) { result in
+                        Button { choose(result) } label: { row(result) }.foregroundStyle(.primary)
                     }
-                    .foregroundStyle(.primary)
                 }
-                if card.summary != nil { Button("Use the TorBox name instead") { choose(nil) } }
+                if card.summary != nil {
+                    Section { Button("Use the TorBox name instead") { choose(nil) } }
+                }
             }
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search The Movie Database")
-            .navigationTitle("Choose the title")
+            .autocorrectionDisabled()
+            .navigationTitle(card.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
         }
-        .onAppear { (text, kind) = (card.name, card.kind) }
-        .task(id: "\(kind.rawValue) \(text)") {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, !text.isEmpty else { return }
+        .task(id: text) {
+            isLooking = true
+            if !text.isEmpty { try? await Task.sleep(for: .milliseconds(350)) }
+            guard !Task.isCancelled else { return }
             do {
-                results = try await TitleStore.shared.search(text, kind)
-                problem = results.isEmpty ? "Nothing found" : nil
+                let store = TitleStore.shared
+                let found = text.isEmpty ? try await store.suggestions(for: card) : try await store.explore(.search(text), page: 1).titles
+                guard !Task.isCancelled else { return }
+                results = found
+                problem = found.isEmpty ? "Nothing found. Try other words in the search bar." : nil
             } catch {
-                if !Task.isCancelled { problem = error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                problem = error.localizedDescription
+            }
+            isLooking = false
+        }
+    }
+
+    private func row(_ result: TitleSummary) -> some View {
+        HStack(spacing: 14) {
+            Picture(url: result.poster.flatMap { MovieDatabase.picture($0, .person) }) { Color(.secondarySystemFill) }
+                .frame(width: 54, height: 81)
+                .clipShape(.rect(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(result.name).font(.headline)
+                    if result.id == card.summary?.id { Image(systemName: "checkmark").foregroundStyle(Color.amberLine).accessibilityLabel("In use now") }
+                }
+                Text([result.id.kind == .show ? "TV show" : "Movie", result.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
+                    .foregroundStyle(.secondary)
+                Text(result.overview).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             }
         }
     }

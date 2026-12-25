@@ -46,13 +46,58 @@ enum Title {
         replace(group, in: replace(dot, in: name.replacingOccurrences(of: "_", with: " "), with: " "), with: "")
     }
 
-    /// The show, season and episodes in names such as "Sea Life S01E02".
-    static func episode(in text: String) -> (show: String, season: Int, episodes: [Int])? {
+    /// The name without full dates, such as 2019-05-12, 12 May 2019 or 20190512, and the year of the first one.
+    static func undated(_ text: String) -> (text: String, year: Int?) {
+        let whole = text as NSString
+        guard let match = first(date, in: whole) else { return (text, nil) }
+        let found = whole.substring(with: match.range) as NSString
+        let number = first(year, in: found).flatMap { Int(found.substring(with: $0.range)) } ?? Int(found.substring(to: 4))
+        return (replace(date, in: text, with: " "), number)
+    }
+
+    /// Without signs that only keep words apart, such as `|`, `~` or a dash between spaces.
+    static func undivided(_ text: String) -> String { clean(replace(divider, in: text, with: " ")) }
+
+    /// Without words that are about the file and not the movie or show. They can also be part of a real name, so the full name is tried first.
+    static func bare(_ text: String) -> String {
+        clean(replace(aboutFile, in: replace(brackets, in: beforeTechnicalWords(text as NSString), with: " "), with: " "))
+    }
+
+    /// What to search for, best first: the name, the name without extras, then fewer and fewer of its words.
+    static func queries(for name: String) -> [String] {
+        let bare = undivided(bare(name))
+        let words = bare.split(separator: " ")
+        var all = [undivided(name), bare]
+        let fewest = max(2, (words.count + 1) / 2)
+        if words.count > fewest { all += (fewest..<words.count).reversed().prefix(3).map { words.prefix($0).joined(separator: " ") } }
+        var seen: Set<String> = []
+        return all.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
+    /// The part before the number in names such as "Story 1 Introduction", and that number. Names that say nothing, such as "Clip 3", do not count.
+    static func series(_ name: String) -> (name: String, number: Int)? {
+        let text = name as NSString
+        guard let match = first(numbered, in: text), let number = number(2, match, text) else { return nil }
+        let stem = clean(replace(lastCount, in: text.substring(with: match.range(at: 1)), with: ""))
+        guard !stem.isEmpty, first(general, in: stem as NSString) == nil else { return nil }
+        return (stem, number)
+    }
+
+    /// A year after the season and episode counts when it stands alone or in brackets. "Summer of 1969" is only a name.
+    static func yearAfterEpisode(_ rest: String) -> Int? {
+        let start = beforeTechnicalWords(rest as NSString) as NSString
+        guard let match = first(loneYear, in: start) else { return nil }
+        return (number(1, match, start) ?? number(2, match, start)).flatMap { $0 <= latestYear ? $0 : nil }
+    }
+
+    /// The show, season and episodes in names such as "Sea Life S01E02", and what comes after.
+    static func episode(in text: String) -> (show: String, season: Int, episodes: [Int], rest: String)? {
         let text = text as NSString
         guard let match = first(episode, in: text), let season = number(1, match, text) ?? number(4, match, text),
               let start = number(2, match, text) ?? number(5, match, text) else { return nil }
         let end = number(3, match, text) ?? start
-        return (text.substring(to: match.range.location), season, end > start && end - start < 30 ? Array(start...end) : [start])
+        return (text.substring(to: match.range.location), season, end > start && end - start < 30 ? Array(start...end) : [start],
+                text.substring(from: NSMaxRange(match.range)))
     }
 
     /// The name and year before the first technical word.
@@ -83,6 +128,24 @@ enum Title {
             + #"|[xh] ?26[45]|hevc|avc|av1|aac|e?ac-?3|ddp|dts|truehd|atmos|10-?bit|repack)|WEB|DV|PROPER|DDP?\d|AAC\d)(?!\w)"#
     )
 
+    private static let month = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"
+    private static let date = pattern(
+        #"(?i)\b(?:(?:19|20)\d{2}([ .\-]?)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([ .\-])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}"#
+            + #"|\d{1,2}(?:st|nd|rd|th)? "# + month + #",? (?:19|20)\d{2}|"# + month + #" \d{1,2}(?:st|nd|rd|th)?,? (?:19|20)\d{2})\b"#
+    )
+    private static let divider = pattern(#"[|~=+•·#;*<>_]+|(?<=\s)[-–—]+(?=\s)|-{2,}|[–—]+"#)
+    private static let brackets = pattern(#"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}"#)
+    private static let aboutFile = pattern(
+        #"(?i)\b(?:extended|unrated|uncut|remastered|theatrical(?: cut)?|director'?s cut|final cut|special edition|imax|internal|limited|multi|dual audio|"#
+            + #"subbed|dubbed|subs?|subtitles|complete|xvid|divx|hd-?rip|hd-?cam|full ?hd|hd|sd|nf|amzn|dsnp|hmax|atvp|mp4|mkv|avi|"#
+            + #"www [\w-]+ (?:com|org|net|to)|\d+ ?(?:mb|gb|kbps|fps))\b"#
+    )
+    private static let count = "(?:part|pt|episode|ep|chapter|lesson|volume|vol|number|no|nr|day|act)"
+    private static let numbered = pattern(#"^(.*?\p{L}.*?)[ \-]*(?<!\d)(\d{1,3})(?![\d\p{L}])"#)
+    private static let lastCount = pattern(#"(?i)(?:^|[ ,\-]+)"# + count + #"\.?$"#)
+    private static let general = pattern(#"(?i)^(?:video|clip|movie|film|file|disc|disk|cd|dvd|img|image|vid|mvi|dsc|track|title|scene|recording|home video|new video|untitled)s?$"#)
+    private static let loneYear = pattern(#"[(\[]((?:19|20)\d{2})[)\]]|^[ \-.,]*((?:19|20)\d{2})[ \-.,]*$"#)
+
     private static let latestYear = Calendar(identifier: .gregorian).component(.year, from: .now) + 1
 
     static func pattern(_ text: String) -> NSRegularExpression {
@@ -111,7 +174,7 @@ enum Title {
         return nil
     }
 
-    private static let edges = CharacterSet(charactersIn: " -–.,([{")
+    private static let edges = CharacterSet(charactersIn: " -–—.,([{|~=+•·;_")
 
     private static func clean(_ text: String) -> String {
         replace(spaces, in: replace(emptyBrackets, in: text, with: " "), with: " ").trimmingCharacters(in: edges)

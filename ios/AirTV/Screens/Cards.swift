@@ -17,7 +17,7 @@ struct PosterCard: View {
     var card: TitleCard
 
     var body: some View {
-        NavigationLink(value: card.folder.map(Route.folder) ?? .title(card.id)) {
+        NavigationLink(value: card.route) {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .poster) }) { NameTile(card: card) }
                     .aspectRatio(2 / 3, contentMode: .fit)
@@ -40,7 +40,7 @@ struct PosterCard: View {
     }
 
     private var detail: String {
-        if card.folder != nil { return card.entries.count == 1 ? "1 video" : "\(card.entries.count) videos" }
+        if card.isCollection { return card.entries.count == 1 ? "1 video" : "\(card.entries.count) videos" }
         let year = card.year.map(String.init)
         guard card.kind == .show else { return year ?? "Movie" }
         let count = card.seasons.count
@@ -54,7 +54,7 @@ private struct NameTile: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: card.folder != nil ? "folder" : card.kind == .show ? "tv" : "film").font(.title).foregroundStyle(.secondary)
+            Image(systemName: card.isCollection ? "folder" : card.kind == .show ? "tv" : "film").font(.title).foregroundStyle(.secondary)
             Text(card.name).font(.headline).multilineTextAlignment(.center).lineLimit(5)
         }
         .padding(12)
@@ -70,12 +70,30 @@ private struct CardMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            if card.folder == nil {
+            if !card.isCollection {
                 let place = card.current(app.positions)
                 VersionButtons(card: card, season: place?.season, episode: place?.episode)
             }
+            MatchButton(card: card)
         }
     }
+}
+
+/// Opens the search for the right title.
+struct MatchButton: View {
+    @Environment(Navigation.self) private var navigation
+    var card: TitleCard
+
+    var body: some View {
+        if !TitleStore.shared.key.isEmpty {
+            Button(card.summary == nil ? "Find this title" : "Change this title", systemImage: "magnifyingglass") { navigation.matching = card }
+        }
+    }
+}
+
+extension TitleCard {
+    /// The page that a card opens.
+    var route: Route { folder.map(Route.folder) ?? (isCollection ? .collection(id) : .title(id)) }
 }
 
 /// One button for each file of a movie or an episode. The one that plays by default has a tick.
@@ -94,7 +112,7 @@ struct VersionButtons: View {
     init(video: Video, choose: ((Video) -> Void)? = nil) {
         let titles = TitleStore.shared.catalogue
         let (card, entry) = (titles.card(for: video.id), titles.entry(for: video.id))
-        self.init(card: card?.folder == nil ? card : nil, season: entry?.season, episode: entry?.episodes.first, usual: video, choose: choose)
+        self.init(card: card?.isCollection == false ? card : nil, season: entry?.season, episode: entry?.episodes.first, usual: video, choose: choose)
     }
 
     private init(card: TitleCard?, season: Int?, episode: Int?, usual: Video, choose: ((Video) -> Void)?) {
@@ -120,7 +138,7 @@ struct VersionButtons: View {
 
     static func hasChoice(_ video: Video) -> Bool {
         let titles = TitleStore.shared.catalogue
-        guard let card = titles.card(for: video.id), card.folder == nil, let entry = titles.entry(for: video.id) else { return false }
+        guard let card = titles.card(for: video.id), !card.isCollection, let entry = titles.entry(for: video.id) else { return false }
         return card.versions(season: entry.season, episode: entry.episodes.first).count > 1
     }
 }
@@ -176,7 +194,7 @@ struct CardRow: View {
     var card: TitleCard
 
     var body: some View {
-        NavigationLink(value: card.folder.map(Route.folder) ?? .title(card.id)) {
+        NavigationLink(value: card.route) {
             HStack(spacing: 14) {
                 Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .person) }) {
                     Image(systemName: card.kind == .show ? "tv" : "film").foregroundStyle(.secondary)
@@ -186,10 +204,11 @@ struct CardRow: View {
                 .clipShape(.rect(cornerRadius: 6))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(card.name)
-                    Text([card.kind == .show ? "TV show" : "Movie", card.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
+                    Text([card.isCollection ? "Videos" : card.kind == .show ? "TV show" : "Movie", card.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
+        .modifier(CardMenu(card: card))
     }
 }

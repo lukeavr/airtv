@@ -106,7 +106,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        log("closed, decoder \(player.state.decoder), stalled \(String(format: "%.1f", player.state.stalled)) s since the start")
+        log("closed, decoder \(player.state.decoder), asked for again \(player.state.chipReturns) times, stalled \(String(format: "%.1f", player.state.stalled)) s since the start")
         finish()
     }
 

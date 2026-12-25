@@ -49,9 +49,11 @@ struct MovieDatabase: Sendable {
 
     func genres(_ kind: Guess.Kind) async throws -> [Int: String] { MovieDatabaseReply.genres(try await call("genre/\(kind.path)/list")) }
 
-    func search(_ text: String, _ kind: Guess.Kind, year: Int? = nil, genres: [Int: String]) async throws -> [TitleSummary] {
+    func search(_ text: String, _ kind: Guess.Kind, year: Int? = nil, language: String? = nil, genres: [Int: String]) async throws -> [TitleSummary] {
         var items = ["query": text, "include_adult": "false"]
         if let year { items["year"] = String(year) }
+        // Names come back in this language.
+        if let language { items["language"] = language }
         return MovieDatabaseReply.results(try await call("search/\(kind.path)", items), kind: kind, genres: genres)
     }
 
