@@ -43,7 +43,7 @@ struct Picture<Empty: View>: View {
     var body: some View {
         Color.clear
             .overlay {
-                if let shown = image ?? url.flatMap(Pictures.ready) {
+                if let shown = image ?? url.flatMap({ Pictures.ready($0) }) {
                     Image(uiImage: shown).resizable().scaledToFill()
                 } else {
                     empty
