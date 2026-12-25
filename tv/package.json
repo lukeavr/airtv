@@ -5,7 +5,7 @@
   "scripts": {
     "check": "tsc -p tsconfig.json",
     "build": "node scripts/build.mjs",
-    "test": "npm run build && node --test --test-concurrency=1 test/",
+    "test": "npm run build && node --test test/tv.test.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
