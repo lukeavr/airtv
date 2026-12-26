@@ -148,6 +148,8 @@ final class TVModel {
         remember { ($0.name, $0.trakt) = (welcome.tvName, welcome.trakt) }
         sendPositions()
         if !welcome.hasKey { sendKey() }
+        // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
+        if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
         libraryOnTV = welcome.library
         libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
@@ -189,6 +191,19 @@ final class TVModel {
     }
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }
+
+    /// Whether the TV has the same addons, in the same order, with the same names.
+    private static func sameAddons(_ onTV: [Message.StremioEntry], _ here: [(address: String, name: String)]) -> Bool {
+        guard onTV.count == here.count else { return false }
+        return zip(onTV, here).allSatisfy { pair in pair.0.address == pair.1.address && pair.0.name == pair.1.name }
+    }
+
+    /// Sends the Stremio addons, so that the TV can look titles up by itself. An empty list makes the TV forget them.
+    func addonsChanged() {
+        guard isRecognised else { return }
+        let addons = StremioStore.shared.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) }
+        connection.send("stremio.set", Message.StremioSet(addons: addons))
+    }
 
     /// Signs the TV in to Trakt, or out without tokens.
     func setTrakt(_ tokens: TraktTokens?, clientID: String) {

@@ -1,12 +1,12 @@
 import type { AppEvent, AppReport, Card, SkipPart } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
 import { languageName } from './filters';
-import { LibraryScreens, type PlayRequest } from './library';
+import { LibraryScreens, type PlayRequest, type StreamRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
 import { button, clock, type Direction, el, icon, moveFocus, timeLeft } from './ui';
 
-type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error';
+type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error' | 'adding';
 
 const SKIP = 10;
 const LONG_SKIP = 30;
@@ -33,6 +33,9 @@ const PROBLEMS: Record<FailReason, string> = {
   noKey: 'Connect your iPad or iPhone once more, so the TV can use TorBox.',
   torbox: 'TorBox is not responding.',
   appClosed: 'The TV could not play this video.',
+  noCache: 'This torrent is not cached in TorBox.',
+  refused: 'TorBox did not take this torrent.',
+  cancelled: 'Adding to Torbox was cancelled.',
 };
 
 const stage = document.getElementById('stage')!;
@@ -45,6 +48,8 @@ let code: string | null = null;
 let retry: () => void = () => {};
 let problem: FailReason = 'format';
 let serviceFailed = false;
+/** What is being added to TorBox, for the adding screen. */
+let addingTitle = '';
 /** Until the library is here, or it is certain that there is none, the screen shows only the app's icon. */
 let isStarting = true;
 
@@ -71,6 +76,7 @@ const library = new LibraryScreens(
     isStarting = false;
     if (screen === 'ready' && !code) draw();
   },
+  (request) => void addStream(request),
 );
 
 // Telling the service
@@ -141,6 +147,20 @@ function playNext(): void {
   // Credits can start before the part of the video from which it counts as watched.
   if (following && offer && leadsOn(offer)) player.endEarly();
   if (following) void openFile({ ...following, next: rest });
+}
+
+/** Adds a stream from a Stremio addon to TorBox and starts it when the TV has its video. */
+async function addStream(request: StreamRequest): Promise<void> {
+  player.stop();
+  forgetParts();
+  addingTitle = request.title;
+  show('adding');
+  const reply = await call(`${SERVICE}/playStream`, request);
+  if (screen !== 'adding') return;
+  if (reply.returnValue && reply.handoff) return begin(reply.handoff);
+  problem = reply.reason ?? 'torbox';
+  retry = () => void addStream(request);
+  show('error');
 }
 
 function stop(): void {
@@ -246,6 +266,18 @@ function draw(): void {
   if (screen === 'player') drawPlayer();
   if (screen === 'next') drawNext();
   if (screen === 'error') drawError();
+  if (screen === 'adding') drawAdding();
+}
+
+/** The wait while a chosen stream is added to TorBox. */
+function drawAdding(): void {
+  replace(
+    el(
+      'main',
+      'page centred',
+      el('div', 'headline', el('span', 'spinner'), el('h1', '', 'Adding to Torbox, please wait.'), el('p', '', addingTitle)),
+    ),
+  );
 }
 
 function replace(...children: (Node | string)[]): void {
@@ -620,6 +652,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
     case 'snapshot':
       ({ tvName, cards } = message);
       Object.assign(library, { cards, tvName });
+      library.setAddons(message.stremio ?? []);
       if (screen === 'ready' && !code) draw();
       void library.refresh(message.library);
       break;

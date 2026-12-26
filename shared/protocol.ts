@@ -80,7 +80,7 @@ export type ErrorCode =
   | 'codeExpired'
   | 'badMessage';
 
-export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed';
+export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled';
 
 export interface Envelope {
   v: number;
@@ -146,4 +146,31 @@ export interface LibraryPart {
   /** The key for The Movie Database, or empty. */
   movieKey: string;
   titles: Title[];
+}
+
+/** One Stremio addon as the TV gets it. Its address is kept in the TV's database and never logged. */
+export interface StremioAddon {
+  address: string;
+  /** The name from its manifest, or empty until it has answered. */
+  name: string;
+}
+
+/** One stream a Stremio addon offers for a title. A torrent, by its hash. */
+export interface StreamOffer {
+  /** The addon's own name. */
+  addon: string;
+  /** What the addon calls the stream. */
+  title: string;
+  /** Such as "4K, HDR". */
+  quality: string;
+  seeders?: number;
+  /** In bytes. */
+  size?: number;
+  /** The torrent's hash, in lowercase hex. */
+  hash: string;
+  /** The magnet link to give to TorBox. */
+  magnet: string;
+  /** The video file inside the torrent, when the addon says which one. */
+  fileIndex?: number;
+  fileName?: string;
 }

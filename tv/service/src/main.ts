@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import Service, { type Message } from 'webos-service';
 import type { AppEvent } from '../../../shared/internal';
-import { type Handoff, NO_TRACKS } from '../../../shared/protocol';
+import { type Handoff, NO_TRACKS, type StreamOffer } from '../../../shared/protocol';
 import { version } from '../../app/static/appinfo.json';
 import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
@@ -12,6 +12,7 @@ import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
 import { Skips } from './skips';
 import { type Config, DatabaseStore } from './store';
+import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
 
@@ -33,6 +34,8 @@ interface Running {
   config: Config;
   positions: Positions;
   library: Library;
+  /** Saves the config after something outside the hub changed it. */
+  saveConfig: () => void;
 }
 
 let running: Promise<Running> | undefined;
@@ -47,11 +50,14 @@ async function start(): Promise<Running> {
       tvName: 'Living room TV',
       devices: [],
       torboxKey: '',
+      stremio: [],
       ...(await createCertificate()),
     };
     await store.save('config', config);
   }
   const settings = config;
+  // A configuration from before addons existed has none yet.
+  settings.stremio ??= [];
   const positions = new Positions(store, saved);
   const library = new Library(store, saved);
   let discovery: Discovery | undefined;
@@ -71,7 +77,7 @@ async function start(): Promise<Running> {
   discovery.start();
   // Without this, the TV stops the service soon after the app closes.
   service.activityManager.create('airtv', () => {});
-  return { hub, config: settings, positions, library };
+  return { hub, config: settings, positions, library, saveConfig: () => void store.save('config', settings) };
 }
 
 /** Starts the service once. A failed start can be tried again. */
@@ -95,7 +101,8 @@ function method(name: string, work: (parts: Running, payload: any) => Promise<ob
     } catch (error) {
       log(`${name} failed: ${errorName(error)}`);
       const reason = error instanceof TorBoxError ? error.reason : undefined;
-      message.respond({ returnValue: false, errorCode: errorName(error), reason });
+      const code = error instanceof StremioError ? error.code : errorName(error);
+      message.respond({ returnValue: false, errorCode: code, reason });
     }
   });
 }
@@ -159,6 +166,88 @@ method('about', async ({ library }, { id, season }) => ({ about: await movies.ab
 
 /** The parts of a video that can be skipped. */
 method('skips', async ({ library }, { file, duration }) => ({ parts: await skips.parts(library.item(String(file)), Number(duration)) }));
+
+// Stremio addons
+
+/** The addons kept on the TV. */
+method('addons', ({ config }) => ({ addons: config.stremio ?? [] }));
+
+/** Checks a new addon's address and name, and keeps it. Returns the addon's name. */
+method('addAddon', async ({ config, saveConfig }, { address }) => {
+  const normalized = normalizeAddon(String(address ?? ''));
+  if (!normalized) throw new StremioError('badUrl');
+  const existing = (config.stremio ?? []).find((addon) => addon.address === normalized);
+  if (existing?.name) return { address: normalized, name: existing.name };
+  const name = await manifestName(normalized);
+  config.stremio = [...(config.stremio ?? []).filter((addon) => addon.address !== normalized), { address: normalized, name }];
+  saveConfig();
+  return { address: normalized, name };
+});
+
+/** Forgets an addon. */
+method('removeAddon', ({ config, saveConfig }, { address }) => {
+  const normalized = normalizeAddon(String(address ?? ''));
+  config.stremio = (config.stremio ?? []).filter((addon) => addon.address !== normalized);
+  saveConfig();
+});
+
+/** Asks an addon for its manifest again, to show its name or why it did not answer. */
+method('testAddon', async ({ config, saveConfig }, { address }) => {
+  const normalized = normalizeAddon(String(address ?? ''));
+  if (!normalized) throw new StremioError('badUrl');
+  const name = await manifestName(normalized);
+  const found = (config.stremio ?? []).find((addon) => addon.address === normalized);
+  if (found) found.name = name;
+  saveConfig();
+  return { name };
+});
+
+/** The streams the addons offer for one title, with what went wrong for each. */
+method('streams', async ({ config, library }, { id, season, episode }) => {
+  const addons = config.stremio ?? [];
+  if (!addons.length) return { streams: [], problems: [] };
+  const imdb = await movies.imdb(String(id ?? ''), library.movieKey);
+  const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id ?? '')) ?? [];
+  if (!number) return { streams: [], problems: [] };
+  const { streams, problems } = await allStreams(
+    addons,
+    number,
+    kind === 'show' ? 'show' : 'movie',
+    Number.isInteger(season) ? Number(season) : undefined,
+    Number.isInteger(episode) ? Number(episode) : undefined,
+    imdb,
+  );
+  return { streams, problems };
+});
+
+/** Adds a chosen stream to TorBox, waits for its video, and starts it with a link the TV asks for. */
+method('playStream', async ({ config, hub, positions }, { stream, title }: { stream: StreamOffer; id?: string; title?: string }) => {
+  if (!stream || typeof stream.magnet !== 'string' || typeof stream.hash !== 'string' || !/^[a-f0-9]{40}$/i.test(stream.hash)) {
+    throw Object.assign(new Error('bad stream'), { code: 'BAD_STREAM' });
+  }
+  if (!config.torboxKey) throw new TorBoxError('noKey', 'NO_KEY');
+  const playable = await addStream(torbox, stream, config.torboxKey);
+  const file = `torrent:${playable.torrent.id}:${playable.file.id}`;
+  const link = await torbox.link(file, config.torboxKey);
+  // A video that was played before carries on from where it was left.
+  const known = positions.get(file);
+  const handoff: Handoff = {
+    file,
+    link,
+    title: title || playable.file.name.split('/').pop() || stream.title,
+    folder: playable.torrent.name,
+    position: known && !known.watched ? known.position : 0,
+    duration: known?.duration ?? 0,
+    audio: known?.extras?.audio ?? 0,
+    subtitle: known?.extras?.subtitle ?? 'off',
+    srt: known?.extras?.srt ?? [],
+    next: [],
+    tracks: known?.extras?.tracks ?? NO_TRACKS,
+    deviceName: known?.device ?? '',
+  };
+  hub.playing(handoff);
+  return { handoff };
+});
 
 /** Titles to look around in, whether or not they are in TorBox. */
 method('explore', ({ library }, { query, page }) => movies.explore(query, Number(page) || 1, library.movieKey));

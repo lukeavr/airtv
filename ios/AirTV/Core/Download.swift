@@ -18,6 +18,8 @@ struct Download: Codable, Equatable, Sendable {
     var added: Date
     var ready: Bool
     var files: [File]
+    /// The torrent's hash, in lowercase hex, when TorBox gives one.
+    var hash: String? = nil
 }
 
 /// Reads TorBox's replies. Every field except the IDs can be missing, so one odd item never stops the library loading.
@@ -65,8 +67,70 @@ enum TorBoxReply {
             name: item["name"] as? String ?? "Untitled",
             added: date(item["created_at"]) ?? date(item["updated_at"]) ?? .distantPast,
             ready: item["download_present"] as? Bool ?? false,
-            files: files
+            files: files,
+            hash: (item["hash"] as? String)?.lowercased()
         )
+    }
+
+    /// What TorBox says after a torrent was added: its ID, its queued ID when queued, and, when asked for, its downloads.
+    struct Created: Equatable, Sendable {
+        var id: Int?
+        var queuedId: Int?
+        var hash: String?
+        var name: String?
+        var ready: Bool?
+        var files: [RawFile]
+    }
+
+    /// A file as TorBox lists it, before it is put in the library.
+    struct RawFile: Equatable, Sendable {
+        var id: Int
+        var path: String
+        var size: Int64
+        var infected: Bool
+        var zipped: Bool
+    }
+
+    /// Reads the `data` of `createtorrent`. It holds the torrent, or the torrent in `details` when asked for.
+    static func created(_ data: Any) -> Created? {
+        guard let item = data as? [String: Any] else { return nil }
+        return created(item)
+    }
+
+    private static func created(_ item: [String: Any]) -> Created {
+        let details = item["details"] as? [String: Any]
+        let object = details ?? item
+        let id = whole(object["id"]) ?? whole(object["torrent_id"]) ?? whole(item["torrent_id"])
+        let files = (object["files"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.compactMap { file -> RawFile? in
+            guard let fileId = whole(file["id"]) else { return nil }
+            let path = file["name"] as? String ?? file["short_name"] as? String ?? ""
+            guard !path.isEmpty else { return nil }
+            return RawFile(id: fileId, path: path, size: Int64(whole(file["size"]) ?? 0), infected: file["infected"] as? Bool ?? false, zipped: file["zipped"] as? Bool ?? false)
+        }
+        let hash = (object["hash"] as? String)?.lowercased() ?? (item["hash"] as? String)?.lowercased()
+        let name = object["name"] as? String ?? item["name"] as? String
+        let ready = object["download_present"] as? Bool
+        let queuedId = whole(item["queued_id"])
+        return Created(id: id, queuedId: queuedId, hash: hash, name: name, ready: ready, files: files)
+    }
+
+    /// The hashes that TorBox has cached. `format=list` answers with a list, `format=object` with a dictionary keyed by hash.
+    static func cached(_ data: Any) -> Set<String> {
+        var found: Set<String> = []
+        if let list = data as? [Any] {
+            for item in list {
+                if let text = item as? String { found.insert(text.lowercased()) }
+                else if let object = item as? [String: Any], let hash = object["hash"] as? String { found.insert(hash.lowercased()) }
+            }
+        } else if let object = data as? [String: Any] {
+            for (hash, value) in object {
+                // Some answers hold null or an empty object for a hash that is not cached.
+                if value is NSNull { continue }
+                if let dictionary = value as? [String: Any], dictionary.isEmpty { continue }
+                found.insert(hash.lowercased())
+            }
+        }
+        return found
     }
 
     private static func whole(_ value: Any?) -> Int? {

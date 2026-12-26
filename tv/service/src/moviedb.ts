@@ -79,6 +79,17 @@ export class MovieDatabase {
     return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
   }
 
+  /** The title's IMDb ID, such as `tt0133093`, for addons that do not take The Movie Database's ID. */
+  async imdb(id: string, key: string): Promise<string | undefined> {
+    const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id)) ?? [];
+    if (!key || !kind) return undefined;
+    const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}/external_ids`;
+    const reply = await this.get(path, key);
+    const found = typeof reply?.imdb_id === 'string' ? reply.imdb_id.trim() : '';
+    if (!found) return undefined;
+    return /^tt/i.test(found) ? found : `tt${found}`;
+  }
+
   /** The number of a theme. */
   private async keyword(name: string, key: string): Promise<number | undefined> {
     const reply = await this.get('search/keyword', key, { query: name });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -11,12 +11,14 @@ let box;
 let movies;
 let trakt;
 let skips;
+let addon;
 
 before(async () => {
   box = startTorBox();
   movies = startMovieDatabase();
   trakt = startTrakt();
   skips = startSkips();
+  addon = startStremio();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -32,6 +34,8 @@ after(async () => {
   trakt.server.close();
   skips.server.closeAllConnections();
   skips.server.close();
+  addon.server.closeAllConnections();
+  addon.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -541,6 +545,129 @@ test('the service carries on when the app closes, and everything survives a rest
   await until('the library', async () => (await tv.text()).includes('View all 70'));
 });
 
+test('Stremio addons are kept from the iPad, shown on the TV, and play a title that is not in TorBox', async () => {
+  const address = `http://localhost:${addon.port}`;
+  addon.streams.tt0133093 = [
+    {
+      name: 'Sample Addon\n4k HDR',
+      title: 'Sample Matrix 1999 2160p HDR\n👤 120 💾 18.45 GB',
+      infoHash: '61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9',
+      fileIdx: 1,
+      behaviorHints: { filename: 'Sample.Matrix.2160p.mkv' },
+    },
+    {
+      name: 'Sample Addon\n1080p',
+      title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB',
+      infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458',
+      fileIdx: 1,
+      behaviorHints: { filename: 'Sample.Matrix.1080p.mkv' },
+    },
+  ];
+  box.cached.add('61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9');
+  box.added.length = 0;
+
+  // The TV keeps the addons the iPad sends, and tells it what it has.
+  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }] });
+  await until('the addons to be kept', async () => (await ipad.hello()).body.stremio?.length === 1);
+  assert.equal((await ipad.hello()).body.stremio[0].name, 'Sample Addon');
+
+  // The addons page lists it, and Test asks its manifest again.
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Stremio addons') && (await tv.text()).includes('Sample Addon'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:test:${address}`);
+  await until('the answer', async () => (await tv.text()).includes('Sample Addon is answering.'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+
+  // Search finds a movie that is not in TorBox. Its page offers Play through the addons.
+  await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="found:movie:603"]').click());
+  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Via Stremio addons'));
+  assert.doesNotMatch(await tv.text(), /Not in TorBox/);
+
+  // Play asks the addons. The addon answers for IMDb's ID, not TMDB's.
+  movies.asked.length = 0;
+  addon.asked.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR') && (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  const list = await tv.text();
+  assert.match(list, /👤 120/);
+  assert.match(list, /18 GB/);
+  assert.match(list, /4K, HDR/);
+  assert.match(list, /Sample Addon/);
+  assert.ok(addon.asked.includes('/stream/movie/tmdb:603.json'), 'TMDB ID is tried first');
+  assert.ok(addon.asked.includes('/stream/movie/tt0133093.json'), 'then IMDb ID');
+  assert.ok(movies.asked.some((path) => path.includes('/3/movie/603/external_ids')));
+
+  // The cached stream is added with add_only_if_cached, and the TV plays it.
+  box.slow = 800;
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:0"]').click());
+  await until('the wait', async () => (await tv.text()).includes('Adding to Torbox, please wait.'));
+  const started = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:100:1', 20000);
+  assert.equal(started.title, 'Sample Matrix');
+  assert.equal(box.added[0].cachedOnly, true);
+  assert.equal(box.added[0].queued, false);
+  box.slow = 0;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // Back to the movie, then the stream that is not cached: queued, started, and played when TorBox has it.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  box.added.length = 0;
+  box.slow = 800;
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:1"]').click());
+  await until('the wait', async () => (await tv.text()).includes('Adding to Torbox, please wait.'));
+  const queued = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:101:1', 20000);
+  assert.equal(queued.title, 'Sample Matrix');
+  assert.equal(box.added[0].cachedOnly, false);
+  assert.equal(box.added[0].queued, true);
+  box.slow = 0;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The same cached stream again: TorBox says it is already there, and it is found by its hash.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR'));
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:0"]').click());
+  const again = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:100:1', 20000);
+  assert.equal(again.title, 'Sample Matrix');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The addons page can add and remove one here too.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await tv.key('Escape');
+  await until('the search', async () => (await tv.text()).includes('Search'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  await until('the addon to go', async () => (await tv.text()).includes('No addons added yet'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), 'addon:address');
+  await tv.page.keyboard.type(address);
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon:add"]').click());
+  await until('the addon to be added', async () => (await tv.text()).includes('Sample Addon was added.'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('a bad addon address is refused, and an unknown one does not answer with its name', async () => {
+  const bad = await tv.call('addAddon', { address: 'not an address' });
+  assert.equal(bad.returnValue, false);
+  assert.equal(bad.errorCode, 'badUrl');
+  const unknown = await tv.call('testAddon', { address: 'http://localhost:1' });
+  assert.equal(unknown.returnValue, false);
+});
+
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
   ipad.send('tv.rename', { tvName: 'Bedroom TV' });
   await until('the new name', async () => (await tv.text()).includes('Bedroom TV'));
@@ -555,10 +682,11 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
   await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
+  await until('the addons to be cleared', () => !readFileSync(tv.database, 'utf8').includes(`localhost:${addon.port}`));
 });
 
 test('nothing went wrong in the app, and the log holds no private details', async () => {
   assert.deepEqual(tv.errors, []);
   const log = JSON.stringify((await tv.call('log')).events);
-  assert.ok(!/sample-box-pass|sample-movie-pass|sample-client|access-|refresh-|http|holiday|sea life|localhost/i.test(log), log);
+  assert.ok(!/sample-box-pass|sample-movie-pass|sample-client|access-|refresh-|http|holiday|sea life|localhost|sample addon|matrix/i.test(log), log);
 });

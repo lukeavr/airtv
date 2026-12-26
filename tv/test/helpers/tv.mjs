@@ -30,9 +30,9 @@ export async function until(what, check, limit = 10000) {
 
 /** TorBox and its file server. Links holding a word in `refused` answer 403. */
 export function startTorBox() {
-  const box = { refused: new Set(), asked: [], count: 0, delay: 0 };
+  const box = { refused: new Set(), asked: [], count: 0, delay: 0, slow: 0, cached: new Set(), added: [], torrents: new Map(), queued: new Map() };
   box.server = http
-    .createServer((request, response) => {
+    .createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname.includes('/requestdl')) {
         box.asked.push(url.search);
@@ -47,6 +47,70 @@ export function startTorBox() {
           ),
         );
         return;
+      }
+      if (url.pathname.startsWith('/v1/api/')) {
+        let text = '';
+        for await (const part of request) text += part;
+        // A slow TorBox, so that the wait can be seen.
+        if (box.slow) await new Promise((resolve) => setTimeout(resolve, box.slow));
+        const given = url.searchParams.get('token') ?? request.headers.authorization?.replace('Bearer ', '');
+        const reply = (body, status = 200) => {
+          response.writeHead(status, { 'Content-Type': 'application/json' });
+          response.end(JSON.stringify(body));
+        };
+        if (given !== 'sample-box-pass') return reply({ success: false, error: 'BAD_TOKEN', detail: '', data: null });
+        const path = url.pathname;
+        if (path === '/v1/api/torrents/checkcached') {
+          // Hashes not in `box.cached` are not cached, answered as an empty object (format=object) or left out (format=list).
+          const hashes = url.searchParams.getAll('hash').flatMap((value) => value.split(','));
+          if (url.searchParams.get('format') === 'list') return reply({ success: true, data: hashes.filter((hash) => box.cached.has(hash.toLowerCase())) });
+          const data = {};
+          for (const hash of hashes) if (box.cached.has(hash.toLowerCase())) data[hash.toLowerCase()] = { hash: hash.toLowerCase() };
+          return reply({ success: true, data });
+        }
+        if (path === '/v1/api/torrents/createtorrent') {
+          const field = (name) => {
+            const match = new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(text);
+            return match?.[1];
+          };
+          const magnet = field('magnet') ?? '';
+          const hash = /btih:([a-zA-Z0-9]+)/.exec(magnet)?.[1]?.toLowerCase();
+          const cached = box.cached.has(hash);
+          box.added.push({ magnet, cachedOnly: field('add_only_if_cached') === 'true', queued: field('as_queued') === 'true' });
+          if (field('add_only_if_cached') === 'true' && !cached) return reply({ success: false, error: 'DOWNLOAD_NOT_CACHED', detail: '', data: null }, 404);
+          if ([...box.torrents.values()].some((torrent) => torrent.hash === hash)) return reply({ success: false, error: 'DUPLICATE_ITEM', detail: '', data: null }, 409);
+          const id = 100 + box.torrents.size + box.queued.size;
+          if (field('as_queued') === 'true') {
+            box.queued.set(id, { hash, magnet });
+            return reply({ success: true, data: { queued_id: id, hash } });
+          }
+          // A cached torrent is ready at once, with its files.
+          const torrent = { id, name: 'Sample torrent', hash, created_at: '2025-01-01T10:00:00Z', download_present: true, files: cachedFiles(hash) };
+          box.torrents.set(id, { ...torrent, queued: false });
+          return reply({ success: true, data: { torrent_id: id, hash, name: torrent.name, details: torrent } });
+        }
+        if (path === '/v1/api/queued/controlqueued') {
+          const body = JSON.parse(text || '{}');
+          if (body.operation !== 'start') return reply({ success: false, error: 'INVALID_OPTION', detail: '', data: null }, 400);
+          const id = body.queued_id;
+          const pending = box.queued.get(id);
+          box.queued.delete(id);
+          if (!box.torrents.has(id)) {
+            box.torrents.set(id, { id, name: 'Sample torrent', hash: pending?.hash, created_at: '2025-01-01T10:00:00Z', download_present: true, files: cachedFiles(id), queued: false });
+          }
+          return reply({ success: true, data: null });
+        }
+        if (path === '/v1/api/torrents/mylist') {
+          const all = Array.from(box.torrents.values());
+          return reply({ success: true, data: all });
+        }
+        if (path === '/v1/api/torrents/myitem') {
+          const id = Number(url.searchParams.get('id'));
+          const found = box.torrents.get(id);
+          if (!found) return reply({ success: true, data: null }, 404);
+          return reply({ success: true, data: found });
+        }
+        return reply({ success: false, error: 'ENDPOINT_NOT_FOUND', detail: '', data: null }, 404);
       }
       if ([...box.refused].some((word) => url.pathname.includes(word))) {
         response.writeHead(403);
@@ -80,6 +144,37 @@ export function startTorBox() {
   return box;
 }
 
+/** Two video files and a sample, so that the video picker has something to choose from. */
+function cachedFiles(seed) {
+  return [
+    { id: 0, name: 'Sample.torrent/Read me.txt', size: 100, infected: false, zipped: false },
+    { id: 1, name: 'Sample.torrent/Video.2160p.HDR.mkv', size: 9e9, infected: false, zipped: false },
+    { id: 2, name: 'Sample.torrent/Video.1080p.mkv', size: 3e9, infected: false, zipped: false },
+  ];
+}
+
+/** A Stremio addon: its manifest and the streams it offers for `tt` IDs. */
+export function startStremio() {
+  const addon = { asked: [], streams: {}, port: 9204 };
+  addon.server = http
+    .createServer((request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      addon.asked.push(url.pathname);
+      const send = (body, status = 200) => {
+        response.writeHead(status, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify(body));
+      };
+      if (url.pathname === '/manifest.json') return send({ id: 'org.sample.addon', name: 'Sample Addon', version: '1.0.0', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt'] });
+      const match = /^\/stream\/(movie|series)\/([^/]+)\.json$/.exec(url.pathname);
+      if (!match) return send({}, 404);
+      const streams = addon.streams[match[2]];
+      if (!streams) return send({ streams: [] });
+      return send({ streams });
+    })
+    .listen(addon.port);
+  return addon;
+}
+
 /** The Movie Database, for one show and a few lists. */
 export function startMovieDatabase() {
   const movies = { asked: [] };
@@ -108,6 +203,7 @@ export function startMovieDatabase() {
             { id: 7, media_type: 'tv', name: 'Sea Life', first_air_date: '2020-01-01' },
             { id: 1, media_type: 'person', name: 'Sample Actor' },
             { id: 9, media_type: 'tv', name: 'Sea Shore', first_air_date: '1978-01-01', overview: 'A quiet beach.' },
+            { id: 603, media_type: 'movie', title: 'Sample Matrix', release_date: '1999-03-31' },
           ],
         },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },
@@ -118,6 +214,8 @@ export function startMovieDatabase() {
           content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-G' }] },
         },
         '/3/tv/7/season/2': { episodes: [{ episode_number: 1, name: 'High tide', overview: 'The water comes up.', runtime: 41 }] },
+        '/3/movie/603/external_ids': { imdb_id: 'tt0133093' },
+        '/3/tv/7/external_ids': { imdb_id: 'tt0000007' },
       }[url.pathname];
       response.writeHead(isKnown && reply ? 200 : 404);
       response.end(JSON.stringify(reply ?? {}));

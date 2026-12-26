@@ -1,8 +1,8 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState, Title } from './protocol';
+import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Title } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[] }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff }
   | { event: 'control'; control: Control };

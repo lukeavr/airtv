@@ -198,40 +198,62 @@ struct ExploreListView: View {
 
 private struct ExploreCard: View {
     @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
     var title: TitleSummary
+    @State private var showsAddons = false
+    private let stremio = StremioStore.shared
 
     var body: some View {
         let catalogue = TitleStore.shared.catalogue
         let isInTorBox = catalogue.known.contains(title.id)
         let isWatched = isInTorBox && catalogue.card(title.id.description)?.isDone(app.positions) == true
-        NavigationLink(value: Route.title(title.id.description)) {
-            VStack(alignment: .leading, spacing: 8) {
-                Picture(url: title.poster.flatMap { MovieDatabase.picture($0, .poster) }) {
-                    VStack(spacing: 14) {
-                        Image(systemName: title.id.kind == .show ? "tv" : "film").font(.title).foregroundStyle(.secondary)
-                        Text(title.name).font(.headline).multilineTextAlignment(.center).lineLimit(5)
+        let canAddon = !isInTorBox && stremio.isReady
+        ZStack(alignment: .bottomTrailing) {
+            NavigationLink(value: Route.title(title.id.description)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picture(url: title.poster.flatMap { MovieDatabase.picture($0, .poster) }) {
+                        VStack(spacing: 14) {
+                            Image(systemName: title.id.kind == .show ? "tv" : "film").font(.title).foregroundStyle(.secondary)
+                            Text(title.name).font(.headline).multilineTextAlignment(.center).lineLimit(5)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.quaternary)
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
-                }
-                .aspectRatio(2 / 3, contentMode: .fit)
-                .watchedMark(isWatched)
-                .clipShape(.rect(cornerRadius: 12))
-                .overlay(alignment: .topTrailing) {
-                    if isInTorBox, !isWatched {
-                        Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAmber, Color.amber).padding(8).accessibilityHidden(true)
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .watchedMark(isWatched)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay(alignment: .topTrailing) {
+                        if (isInTorBox || canAddon), !isWatched {
+                            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAmber, Color.amber).padding(8).accessibilityHidden(true)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                        Text([title.year.map(String.init), isInTorBox ? "In TorBox" : canAddon ? "Play with addons" : nil].compactMap { $0 }.joined(separator: ", "))
+                            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                    Text([title.year.map(String.init), isInTorBox ? "In TorBox" : nil].compactMap { $0 }.joined(separator: ", "))
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            if canAddon {
+                Button {
+                    showsAddons = true
+                } label: {
+                    Image(systemName: "play.fill").font(.headline)
+                        .frame(width: 44, height: 44)
+                        .background(Color.amber, in: .circle)
+                        .foregroundStyle(Color.onAmber)
+                }
+                .buttonStyle(.plain)
+                .padding(8)
+                .accessibilityLabel("Play \(title.name)")
+                .stremioSheet(isPresented: $showsAddons, id: title.id, name: title.name, season: nil, episode: nil) { video in
+                    navigation.play(video)
                 }
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
     }
 }

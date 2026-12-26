@@ -1,5 +1,5 @@
 import type { About, Card, ExploreQuery } from '../../../shared/internal';
-import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
+import type { FileRef, StremioAddon, StreamOffer, Title, TitleFile } from '../../../shared/protocol';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
@@ -15,6 +15,7 @@ type Page =
   | { name: 'explore'; focus?: string }
   | { name: 'list'; heading: string; query: ExploreQuery; focus?: string }
   | { name: 'search'; text: string; focus?: string }
+  | { name: 'addons'; focus?: string }
   | { name: 'title'; id: string; season?: number; focus?: string };
 
 export interface PlayRequest extends FileRef {
@@ -22,6 +23,15 @@ export interface PlayRequest extends FileRef {
   position?: number;
   srt?: FileRef[];
   next: FileRef[];
+}
+
+/** What the TV app asks the service to add to TorBox and start. */
+export interface StreamRequest {
+  stream: StreamOffer;
+  id: string;
+  title: string;
+  season?: number;
+  episode?: number;
 }
 
 const PICTURES = 'https://image.tmdb.org/t/p';
@@ -41,13 +51,31 @@ export class LibraryScreens {
   private more?: () => void;
   cards: Card[] = [];
   tvName = '';
+  addons: StremioAddon[] = [];
+  /** What the addons page says about an addon that just answered or failed. */
+  addonNote = '';
+  /** What is being typed into the addon address field. */
+  private addonAddress = '';
   private version = '';
   private pages: Page[] = [{ name: 'home' }];
   private about = new Map<string, About>();
   /** A list over the page: what can be done with a title, or its files. */
   private choosing?: { heading: string; items: () => HTMLElement[] };
+  /** The streams the addons offer for one title or episode, over its page. */
+  private streams?: {
+    title: Title;
+    place?: Place;
+    loading: boolean;
+    offers: StreamOffer[];
+    problems: string[];
+  };
 
-  constructor(private stage: HTMLElement, private play: (request: PlayRequest) => void, private changed: () => void) {}
+  constructor(
+    private stage: HTMLElement,
+    private play: (request: PlayRequest) => void,
+    private changed: () => void,
+    private playStream: (request: StreamRequest) => void = () => {},
+  ) {}
 
   get isEmpty(): boolean {
     return !this.titles.list.length;
@@ -57,6 +85,8 @@ export class LibraryScreens {
   async refresh(version: string): Promise<void> {
     const { watched } = await call(`${SERVICE}/watched`);
     if (watched) this.titles.watched = watched;
+    const addons = await call(`${SERVICE}/addons`);
+    if (addons.returnValue) this.addons = addons.addons ?? [];
     if (version !== this.version || !version) {
       const list: Title[] = [];
       for (;;) {
@@ -92,6 +122,11 @@ export class LibraryScreens {
 
   /** Returns false when there is nothing to go back to. */
   back(): boolean {
+    if (this.streams) {
+      this.streams = undefined;
+      this.draw();
+      return true;
+    }
     if (this.choosing) {
       this.choosing = undefined;
       this.draw();
@@ -105,8 +140,9 @@ export class LibraryScreens {
 
   /** Called before another screen takes over, so that the focus is still in place later. */
   leave(): void {
-    if (!this.choosing) this.remember();
+    if (!this.choosing && !this.streams) this.remember();
     this.choosing = undefined;
+    this.streams = undefined;
   }
 
   // Drawing
@@ -116,7 +152,7 @@ export class LibraryScreens {
     // Drawing the search again would close the TV's keyboard.
     if (page.name === 'search' && document.activeElement?.classList.contains('search')) return;
     this.more = undefined;
-    if (this.stage.querySelector('.library') && !this.choosing) this.keepFocus();
+    if (this.stage.querySelector('.library') && !this.choosing && !this.streams) this.keepFocus();
     let content: HTMLElement;
     if (page.name === 'title') {
       const title = this.titles.get(page.id) ?? this.explore.seen.get(page.id);
@@ -125,14 +161,174 @@ export class LibraryScreens {
         return this.draw();
       }
       content = this.drawTitle(title, page);
-    } else if (page.name === 'explore') content = this.drawExplore();
+    } else if (page.name === 'addons') content = this.drawAddons();
+    else if (page.name === 'explore') content = this.drawExplore();
     else if (page.name === 'list') content = this.drawList(page);
     else if (page.name === 'search') content = this.drawSearch(page);
     else content = page.name === 'all' ? this.drawAll(page) : this.drawHome();
     content.classList.add('library');
-    this.stage.replaceChildren(content, ...(this.choosing ? [this.drawChoice(this.choosing)] : []));
-    if (this.choosing) this.focus(this.stage.querySelector<HTMLElement>('.choice [data-first]') ?? this.stage.querySelector<HTMLElement>('.choice button'));
+    this.stage.replaceChildren(
+      content,
+      ...(this.choosing ? [this.drawChoice(this.choosing)] : []),
+      ...(this.streams ? [this.drawStreams(this.streams)] : []),
+    );
+    const overlay = this.streams ? '.streams' : this.choosing ? '.choice' : null;
+    if (overlay) this.focus(this.stage.querySelector<HTMLElement>(`${overlay} [data-first]`) ?? this.stage.querySelector<HTMLElement>(`${overlay} button`));
     else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector('button, input'));
+  }
+
+  // Stremio addons
+
+  /** Asks the addons for a title's or an episode's streams and shows them over its page. */
+  private findStreams(title: Title, place?: Place, season?: number): void {
+    let wanted: Place | undefined = place;
+    if (title.kind === 'show' && !wanted) {
+      // A show needs an episode. The page is showing one season; its first episode is the usual choice.
+      const chosen = season ?? this.titles.current(title)?.season ?? this.about.get(`${title.id}/`)?.seasons[0] ?? 1;
+      const first = this.about.get(`${title.id}/${chosen}`)?.episodes[0]?.number ?? this.titles.episodes(title, chosen)[0] ?? this.about.get(`${title.id}/`)?.episodes[0]?.number ?? 1;
+      wanted = { season: chosen, episode: first };
+    }
+    const state = { title, place: wanted, loading: true, offers: [] as StreamOffer[], problems: [] as string[] };
+    this.streams = state;
+    this.draw();
+    void call(`${SERVICE}/streams`, { id: title.id, season: wanted?.season, episode: wanted?.episode }).then((reply) => {
+      if (this.streams !== state) return;
+      state.loading = false;
+      if (!reply.returnValue) {
+        state.problems = ['The addons could not be asked.'];
+      } else {
+        // The highest quality first, then the most seeders, then the largest.
+        state.offers = (reply.streams ?? []).slice().sort((a: StreamOffer, b: StreamOffer) => Number(!a.quality) - Number(!b.quality) || (b.seeders ?? -1) - (a.seeders ?? -1) || (b.size ?? 0) - (a.size ?? 0));
+        state.problems = reply.problems ?? [];
+      }
+      this.draw();
+    });
+  }
+
+  private drawStreams(state: NonNullable<LibraryScreens['streams']>): HTMLElement {
+    const size = (bytes?: number) => {
+      if (!bytes) return '';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let value = bytes;
+      let unit = 0;
+      while (value >= 1000 && unit < units.length - 1) {
+        value /= 1000;
+        unit += 1;
+      }
+      return `${value >= 100 || unit === 0 ? Math.round(value) : value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+    };
+    const heading = `${state.title.name}${state.place ? `, S${state.place.season} E${state.place.episode}` : ''}`;
+    let body: HTMLElement[];
+    if (state.loading) {
+      body = [
+        el('div', 'line', el('span', 'quiet', 'Looking for streams…')),
+        this.line([first(this.focusable('streams:back', button('pill', () => this.back(), 'Back')))]),
+      ];
+    } else if (!state.offers.length) {
+      body = [
+        ...state.problems.map((problem) => el('div', 'line', el('span', 'quiet', problem))),
+        el('div', 'line', el('span', 'quiet', state.problems.length ? '' : 'The addons have nothing for this title.')),
+        this.line([first(this.focusable('streams:back', button('pill', () => this.back(), 'Back')))]),
+      ];
+    } else {
+      body = state.offers.map((offer, index) => {
+        const facts = [offer.seeders !== undefined ? `👤 ${offer.seeders}` : '', size(offer.size), offer.quality, offer.addon].filter(Boolean).join('  ·  ');
+        const node = this.focusable(`stream:${index}`, button('stream', () => this.pickStream(offer), el('span', 'detail', offer.title), el('span', 'quiet', facts)));
+        return this.line([index === 0 ? first(node) : node]);
+      });
+      body.push(this.line([this.focusable('streams:back', button('pill', () => this.back(), 'Back'))]));
+    }
+    return el('div', 'choice streams', el('div', 'files', el('h2', '', heading), ...(state.problems.length && state.offers.length && !state.loading ? state.problems.map((problem) => el('p', 'quiet', problem)) : []), ...body));
+  }
+
+  private pickStream(offer: StreamOffer): void {
+    const state = this.streams;
+    if (!state) return;
+    this.streams = undefined;
+    this.draw();
+    const title = state.place ? `${state.title.name}, S${state.place.season} E${state.place.episode}` : state.title.name;
+    this.playStream({ stream: offer, id: state.title.id, title, season: state.place?.season, episode: state.place?.episode });
+  }
+
+  /** The addons page: the ones kept, and what they say. */
+  private openAddons(): void {
+    this.open({ name: 'addons' });
+  }
+
+  private drawAddons(): HTMLElement {
+    const rows: HTMLElement[] = [];
+    for (const addon of this.addons) {
+      const host = addon.address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      const remove = this.focusable(`addon:remove:${addon.address}`, button('pill', () => void this.removeAddon(addon.address), 'Remove'));
+      const test = this.focusable(`addon:test:${addon.address}`, button('pill', () => void this.testAddon(addon.address), 'Test'));
+      rows.push(
+        this.line([
+          el('span', 'addon-name', el('span', 'detail', addon.name || 'Stremio addon'), el('span', 'quiet', host)),
+          test,
+          remove,
+        ]),
+      );
+    }
+    // A field to add an addon here too, as on the iPad or iPhone. The button is on its own line,
+    // so that Down from the field reaches it.
+    const field = this.focusable('addon:address', el('input', 'search'));
+    Object.assign(field, { type: 'text', value: this.addonAddress, placeholder: 'Addon address' });
+    field.addEventListener('input', () => (this.addonAddress = field.value));
+    const add = this.focusable('addon:add', button('pill', () => void this.addAddon(field.value), 'Add addon'));
+    first(field);
+    return this.screen(
+      el('header', '', el('h1', 'small', 'Stremio addons'), el('span', 'quiet', 'Shared with your iPad or iPhone')),
+      el('p', 'nothing quiet', this.addons.length ? 'Addons are read-only. Only the names of titles are sent to them.' : 'No addons added yet. Add one here or in AirTV on your iPad or iPhone.'),
+      this.addonNote && el('p', 'nothing quiet', this.addonNote),
+      this.line([field]),
+      this.line([add]),
+      ...rows,
+      this.line([first(this.focusable('addon:back', button('pill', () => this.back(), 'Back')))]),
+    );
+  }
+
+  private async addAddon(text: string): Promise<void> {
+    const address = text.trim();
+    if (!address) return;
+    this.addonNote = 'Checking the addon…';
+    this.draw();
+    const reply = await call(`${SERVICE}/addAddon`, { address });
+    if (reply.returnValue) {
+      this.addonNote = `${reply.name} was added.`;
+      this.addonAddress = '';
+    } else {
+      this.addonNote = reply.errorCode === 'badUrl' ? 'That is not an addon address.' : 'The addon did not answer with its name.';
+    }
+    await this.refreshAddons();
+    this.draw();
+  }
+
+  private async removeAddon(address: string): Promise<void> {
+    await call(`${SERVICE}/removeAddon`, { address });
+    await this.refreshAddons();
+    this.draw();
+  }
+
+  private async testAddon(address: string): Promise<void> {
+    this.addonNote = 'Testing…';
+    this.draw();
+    const reply = await call(`${SERVICE}/testAddon`, { address });
+    this.addonNote = reply.returnValue ? `${reply.name} is answering.` : `The addon did not answer (${reply.errorCode ?? 'unknown'}).`;
+    await this.refreshAddons();
+    this.draw();
+  }
+
+  /** Fetches the addons only, without the library. */
+  private async refreshAddons(): Promise<void> {
+    const reply = await call(`${SERVICE}/addons`);
+    if (reply.returnValue) this.addons = reply.addons ?? [];
+  }
+
+  /** The addons as the service gave them, the ones added on this or another device. */
+  setAddons(addons: StremioAddon[]): void {
+    const changed = addons.length !== this.addons.length || addons.some((addon, index) => addon.address !== this.addons[index]?.address || addon.name !== this.addons[index]?.name);
+    this.addons = addons;
+    if (changed && this.page.name === 'addons') this.draw();
   }
 
   /** Only when the page is still the one on the screen. */
@@ -160,6 +356,7 @@ export class LibraryScreens {
         this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
         this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
         this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
+        this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
       ]),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((card) => this.continueCard(card))),
       this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),
@@ -362,11 +559,19 @@ export class LibraryScreens {
       ...(title.genres ?? []).slice(0, 3),
     ].filter(Boolean) as string[];
     const label = `${started ? 'Resume' : 'Play'}${current ? ` S${current.season} E${current.episode}` : ''}`;
-    const actions = !isInTorBox ? [first(this.focusable('back', button('pill', () => this.back(), 'Back'))), el('span', 'quiet', 'Not in TorBox')] : title.kind !== 'folder' && [
-      first(this.playButton('play', 'pill', title, current, el('span', 'label', icon('play'), label), started && el('span', 'left', timeLeft(record!.duration - record!.position)))),
-      started && this.focusable('beginning', button('pill', () => this.start(title, titles.version(title, current), 0), 'From the beginning')),
-      titles.versions(title, current).length > 1 && this.focusable('files', button('pill', () => this.choose(title, current), 'Choose a file')),
-    ];
+    const canAddon = this.addons.length > 0 && /^(?:movie|show):\d+(?:@\d+)?$/.test(title.id) && title.kind !== 'folder';
+    const actions = !isInTorBox
+      ? [
+          first(this.focusable('back', button('pill', () => this.back(), 'Back'))),
+          canAddon
+            ? this.focusable('addon-play', button('pill', () => this.findStreams(title, current, season), el('span', 'label', icon('play'), 'Play'), el('span', 'left', 'Via Stremio addons')))
+            : el('span', 'quiet', 'Not in TorBox'),
+        ]
+      : title.kind !== 'folder' && [
+          first(this.playButton('play', 'pill', title, current, el('span', 'label', icon('play'), label), started && el('span', 'left', timeLeft(record!.duration - record!.position)))),
+          started && this.focusable('beginning', button('pill', () => this.start(title, titles.version(title, current), 0), 'From the beginning')),
+          titles.versions(title, current).length > 1 && this.focusable('files', button('pill', () => this.choose(title, current), 'Choose a file')),
+        ];
     const screen = this.screen(
       el(
         'div',
@@ -503,9 +708,13 @@ export class LibraryScreens {
     return node;
   }
 
-  /** Plays the usual file. Holding OK lists every file, or what else can be done with an episode. */
+  /** Plays the usual file. Holding OK lists every file, or what else can be done with an episode.
+   *  For a title or episode that is not in TorBox, it asks the Stremio addons instead. */
   private playButton(id: string, className: string, title: Title, place: Place | undefined, ...children: Child[]): HTMLElement {
-    if (!title.files.length) return this.focusable(id, button(className, () => {}, ...children));
+    if (!title.files.length) {
+      const canAddon = this.addons.length > 0 && /^(?:movie|show):\d+(?:@\d+)?$/.test(title.id);
+      return this.focusable(id, button(className, () => canAddon && this.findStreams(title, place), ...children));
+    }
     const node = this.focusable(id, button(className, () => this.start(title, this.titles.version(title, place), undefined, place), ...children));
     return this.withMenu(node, () => (place && id !== 'play' ? this.showMenu(title, { place }) : this.choose(title, place)));
   }
@@ -628,7 +837,7 @@ export class LibraryScreens {
   // Remote
 
   move(direction: Direction, isHeld: boolean): void {
-    const area = this.choosing ? this.stage.querySelector('.choice')! : this.stage;
+    const area = this.streams || this.choosing ? this.stage.querySelector('.choice')! : this.stage;
     const from = document.activeElement as HTMLElement | null;
     const line = from?.closest<HTMLElement>('.line');
     if (!from || !line) return this.focus(area.querySelector('button, input'));

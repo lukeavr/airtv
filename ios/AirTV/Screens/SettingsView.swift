@@ -10,10 +10,12 @@ struct SettingsView: View {
     @State private var signsInTV = false
     @State private var asksRemove = false
     @State private var asksClear = false
+    @State private var managesStremio = false
     /// The language being downloaded.
     @State private var translation: TranslationSession.Configuration?
 
     private let titles = TitleStore.shared
+    private let stremio = StremioStore.shared
 
     private static let languages = ["en", "af", "ar", "zh", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr", "xh", "zu"]
         .map { (code: $0, name: TrackChoice.name(of: $0) ?? $0) }
@@ -49,6 +51,18 @@ struct SettingsView: View {
                     Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from TheIntroDB.")
                 }
                 TraktSettings(signsIn: $signsIn, signsInTV: $signsInTV)
+                Section {
+                    if stremio.isReady {
+                        LabeledContent("Addons", value: stremio.addons.compactMap { stremio.names[$0] }.joined(separator: ", "))
+                    } else {
+                        Text("None added").foregroundStyle(.secondary)
+                    }
+                    Button("Manage Stremio addons") { managesStremio = true }
+                } header: {
+                    Text("Stremio addons")
+                } footer: {
+                    Text("Addons are read-only. Only the names of titles are sent to them, never your TorBox key.")
+                }
                 Section("Playing") {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
                     Picker("Subtitle language", selection: $settings.subtitleLanguage) {
@@ -91,6 +105,10 @@ struct SettingsView: View {
                 ScrollView { KeyForm(.torbox, button: "Save") { changesKey = false }.padding(24) }
                     .navigationTitle("TorBox key")
                     .background(Color(.systemGroupedBackground))
+            }
+            .navigationDestination(isPresented: $managesStremio) {
+                StremioSettingsView()
+                    .navigationTitle("Stremio addons")
             }
             .navigationDestination(isPresented: $addsMovieKey) {
                 ScrollView { KeyForm(.movieDatabase, button: "Save") { addsMovieKey = false }.padding(24) }

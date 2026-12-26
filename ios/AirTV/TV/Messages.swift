@@ -29,6 +29,7 @@ enum Message {
     struct PairDone: Codable { var tvId: String; var tvName: String; var secret: String }
     struct Hello: Codable { var deviceId: String; var secret: String; var time: Double; var lastSync: Double }
     struct KeySet: Codable { var torboxKey: String }
+    struct StremioSet: Codable { var addons: [StremioEntry] }
     struct Started: Codable { var file: String; var position: Double; var loadTime: Double? }
     struct Failed: Codable { var file: String; var reason: String }
 
@@ -45,6 +46,14 @@ enum Message {
         var library: String?
         /// Whether the TV tells Trakt by itself. Nil when AirTV on the TV is too old to do so.
         var trakt: Bool?
+        /// The Stremio addons the TV has. Nil when AirTV on the TV is too old to keep any.
+        var stremio: [StremioEntry]?
+    }
+
+    /// One Stremio addon, with its address and the name from its manifest.
+    struct StremioEntry: Codable, Equatable {
+        var address: String
+        var name: String = ""
     }
 
     /// The TV's own sign-in to Trakt. Without tokens, the TV signs out.

@@ -83,6 +83,14 @@ struct MovieDatabase: Sendable {
         MovieDatabaseReply.episodes(try await call("tv/\(id.number)/season/\(season)"))
     }
 
+    /// The title's IMDb ID, such as `tt0133093`, for addons that do not take The Movie Database's ID.
+    func imdbID(_ id: TitleID) async throws -> String? {
+        let data = try await call("\(id.kind.path)/\(id.number)/external_ids")
+        guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let imdb = reply["imdb_id"] as? String else { return nil }
+        return StremioRule.imdbID(imdb)
+    }
+
     private func call(_ path: String, _ items: [String: String] = [:]) async throws -> Data {
         var items = items
         var request = URLRequest(url: Self.base)

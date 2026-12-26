@@ -15,6 +15,8 @@ export interface Config {
   cert: string;
   devices: Device[];
   torboxKey: string;
+  /** The Stremio addons the iPad or iPhone added. Kept here so that the TV works without it. */
+  stremio: { address: string; name: string }[];
 }
 
 /** What the TV needs to start a recent video without the iPad. */

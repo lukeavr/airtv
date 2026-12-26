@@ -96,6 +96,7 @@ final class AppModel {
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
         TitleStore.shared.clear()
+        StremioStore.shared.clear()
         TraktStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
@@ -186,6 +187,19 @@ final class AppModel {
     func search(_ text: String) async -> [LibraryItem] {
         let (index, library) = (searchIndex, library)
         return await Task.detached { (index ?? SearchIndex(library)).search(text) }.value
+    }
+
+    // MARK: Adding a torrent from an addon
+
+    /// Puts a torrent that has just been added to TorBox into the library, so that it can be played, handed to the TV, and found again.
+    func addTorrent(_ download: Download) async {
+        var list = downloads[.torrent] ?? []
+        if let index = list.firstIndex(where: { $0.id == download.id }) { list[index] = download } else { list.append(download) }
+        downloads[.torrent] = list
+        let file = Self.file(for: .torrent)
+        Task.detached { file.save(list) }
+        hasLibrary = true
+        await rebuild()
     }
 
     // MARK: Links

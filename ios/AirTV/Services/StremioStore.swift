@@ -1,0 +1,230 @@
+import SwiftUI
+
+/// The Stremio addons the owner has added, and what they offer. Addresses are kept in the Keychain and sent to the TV.
+/// An address is never logged, and neither is anything the addon answers with.
+@MainActor
+@Observable
+final class StremioStore {
+    static let shared = StremioStore()
+
+    /// The addons, in the order they were added, as normalized addresses.
+    private(set) var addons: [String] = []
+    /// The addon's own name once its manifest has answered.
+    private(set) var names: [String: String] = [:]
+    /// Why an addon did not answer, without its address.
+    private(set) var problems: [String: String] = [:]
+    /// Addons whose manifest is being fetched.
+    private(set) var checking = Set<String>()
+
+    /// True when at least one addon is configured.
+    var isReady: Bool { !addons.isEmpty }
+
+    private init() {
+        let saved = Self.load()
+        addons = saved.addons
+        names = saved.names
+    }
+
+    private static let key = "stremio"
+
+    /// What is kept in the Keychain: the addons, in order, and the names their manifests gave.
+    private struct Saved: Codable {
+        var addons: [String]
+        var names: [String: String] = [:]
+    }
+
+    private static func load() -> Saved {
+        guard let text = Keychain.text(key), let data = text.data(using: .utf8) else { return Saved(addons: []) }
+        if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            let addons = saved.addons.compactMap { StremioRule.normalize($0) }.filter { !$0.isEmpty }
+            return Saved(addons: addons, names: saved.names.filter { addons.contains($0.key) })
+        }
+        // A list of addresses on its own, from before names were kept.
+        let list = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        return Saved(addons: list.compactMap { StremioRule.normalize($0) }.filter { !$0.isEmpty })
+    }
+
+    private func save() {
+        let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names))).flatMap { String(data: $0, encoding: .utf8) }
+        Keychain.set(text, for: Self.key)
+    }
+
+    /// Checks the address with the addon, then keeps it. Returns the addon's name.
+    @discardableResult
+    func add(_ text: String) async throws -> String {
+        guard let address = StremioRule.normalize(text) else { throw StremioError.badUrl }
+        if addons.contains(address) { return names[address] ?? "Stremio addon" }
+        guard let addon = StremioAddon(address: address) else { throw StremioError.badUrl }
+        let name = try await addon.manifest()
+        addons.append(address)
+        names[address] = name
+        problems[address] = nil
+        save()
+        sync()
+        return name
+    }
+
+    func remove(_ address: String) {
+        addons.removeAll { $0 == address }
+        names[address] = nil
+        problems[address] = nil
+        checking.remove(address)
+        save()
+        sync()
+    }
+
+    /// Asks the addon for its manifest again, to show its name or why it did not answer.
+    func test(_ address: String) async {
+        guard let addon = StremioAddon(address: address) else { return }
+        checking.insert(address)
+        defer { checking.remove(address) }
+        do {
+            names[address] = try await addon.manifest()
+            problems[address] = nil
+            save()
+            sync()
+        } catch {
+            problems[address] = (error as? StremioError)?.errorDescription ?? "This addon is not responding."
+        }
+    }
+
+    /// Forgets every addon. The TV is told, so that it forgets them too.
+    func clear() {
+        addons = []
+        names = [:]
+        problems = [:]
+        checking = []
+        Keychain.set(nil as String?, for: Self.key)
+        sync()
+    }
+
+    /// Tells the TV, which keeps its own copy so that it works without this device.
+    private func sync() { TVModel.shared.addonsChanged() }
+
+    /// The stream's title without the addon's extra lines, if any.
+    nonisolated static func describe(_ stream: StremioStream) -> String {
+        let parts = stream.title.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.first ?? stream.title
+    }
+
+    /// The addons as the TV gets them: addresses and the names that have been learned.
+    var forTV: [(address: String, name: String)] { addons.map { (address: $0, name: names[$0] ?? "") } }
+
+    // MARK: Asking the addons
+
+    /// What one addon answered, in a form that can cross tasks.
+    private struct AddonAnswer: Sendable {
+        var address: String
+        var streams: [StremioStream]
+        var problem: StremioError?
+    }
+
+    /// The streams of every addon for one title, or for an episode of a show, with what went wrong for each.
+    func streams(of id: TitleID, season: Int? = nil, episode: Int? = nil) async -> (streams: [StremioStream], problems: [String]) {
+        guard !addons.isEmpty else { return ([], []) }
+        let imdb = await imdbID(id)
+        let clients = addons.compactMap { StremioAddon(address: $0, name: names[$0] ?? "") }
+        var streams: [StremioStream] = []
+        var problems: [String] = []
+        var results: [String: AddonAnswer] = [:]
+        await withTaskGroup(of: AddonAnswer.self) { group in
+            for client in clients {
+                group.addTask {
+                    do {
+                        return AddonAnswer(address: client.address, streams: try await client.streams(id, season: season, episode: episode, imdb: imdb))
+                    } catch {
+                        return AddonAnswer(address: client.address, streams: [], problem: (error as? StremioError) ?? .noAnswer)
+                    }
+                }
+            }
+            for await answer in group { results[answer.address] = answer }
+        }
+        // Keep the order the addons were added in.
+        for client in clients {
+            guard let answer = results[client.address] else { continue }
+            let label = client.name.isEmpty ? (URL(string: client.address)?.host ?? "An addon") : client.name
+            streams += answer.streams
+            if let problem = answer.problem, problem != .notFound, let shown = problem.errorDescription {
+                problems.append("\(label): \(shown)")
+            }
+        }
+        return (streams, Array(Set(problems)).sorted())
+    }
+
+    /// The title's IMDb ID for addons that do not know The Movie Database's. Nil without a key or when it has none.
+    private func imdbID(_ id: TitleID) async -> String? {
+        let key = TitleStore.shared.key
+        guard !key.isEmpty else { return nil }
+        return try? await MovieDatabase(key: key).imdbID(id)
+    }
+
+    // MARK: Playing a stream
+
+    /// Adds the stream to TorBox and makes it playable. Returns the video to play.
+    /// A cached torrent is added only if cached and is ready at once. One that is not cached is queued,
+    /// asked to start, and waited for while TorBox downloads it. `progress` is told what to say while waiting.
+    func addPlayable(_ stream: StremioStream, titleName: String, progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> Video {
+        let app = AppModel.shared
+        guard !app.key.isEmpty else { throw TorBoxError.key }
+        let torbox = TorBox(key: app.key)
+        let cached = try await torbox.cached([stream.hash]).contains(stream.hash.lowercased())
+        progress("Adding to Torbox, please wait.")
+        var item: TorBoxReply.Created?
+        do {
+            if cached {
+                // It is in TorBox's cache, so it is added without downloading again.
+                item = try await torbox.add(magnet: stream.magnet, cachedOnly: true, queued: false)
+            } else {
+                let queued = try await torbox.add(magnet: stream.magnet, cachedOnly: false, queued: true)
+                if let queuedId = queued.queuedId {
+                    // A queued torrent gets its ID once TorBox starts it; until then it is found by its hash.
+                    try await torbox.startQueued(queuedId)
+                } else {
+                    item = queued
+                }
+            }
+        } catch TorBoxError.duplicate {
+            // It was added before, maybe by another app. Find it by its hash and use that.
+            item = nil
+        }
+        return try await playable(item, stream: stream, titleName: titleName, torbox: torbox, app: app, progress: progress)
+    }
+
+    private func playable(_ first: TorBoxReply.Created?, stream: StremioStream, titleName: String, torbox: TorBox, app: AppModel, progress: @escaping @MainActor (String) -> Void) async throws -> Video {
+        var item = first
+        var file: TorBoxReply.RawFile?
+        // A cached torrent is ready at once. One that had to be downloaded is waited for, a few seconds at a time.
+        let start = Date.now
+        let limit: TimeInterval = 15 * 60
+        while file == nil {
+            if item?.id == nil { item = try await torbox.torrent(hash: stream.hash, fresh: true) }
+            if let current = item, current.ready == true, !current.files.isEmpty {
+                file = StremioRule.pickVideo(from: current.files, index: stream.fileIndex, fileName: stream.fileName)
+            }
+            if let found = file { break }
+            if Date.now.timeIntervalSince(start) > limit {
+                throw TorBoxError.notResponding
+            }
+            progress("Adding to Torbox, please wait.")
+            try await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { throw CancellationError() }
+            if let id = item?.id {
+                // The list is only updated every ten minutes unless it is asked to be fresh.
+                item = try await torbox.torrent(id: id, fresh: true)
+            }
+        }
+        guard let chosen = file, let id = item?.id else { throw TorBoxError.notResponding }
+        let kind = FileID.Kind.torrent
+        let download = Download(
+            kind: kind, id: id, name: item?.name ?? stream.fileName ?? titleName,
+            added: .now, ready: true,
+            files: (item?.files ?? []).map { Download.File(id: $0.id, path: $0.path, size: $0.size, infected: $0.infected, zipped: $0.zipped) },
+            hash: stream.hash.lowercased()
+        )
+        // The library gets the new video, so that playing, positions and the TV handoff work as for any other file.
+        await app.addTorrent(download)
+        let fileId = FileID(kind: kind, download: id, file: chosen.id)
+        guard let video = app.library.videos[fileId] else { throw TorBoxError.notResponding }
+        return video
+    }
+}

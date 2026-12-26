@@ -128,6 +128,9 @@ struct TitleView: View {
         let record = card.record(season: place?.season, episode: place?.episode, app.positions)
         let hasStarted = record.map { !$0.watched && $0.position >= 1 } ?? false
         let video = card.version(season: place?.season, episode: place?.episode, app.positions)
+        // A show that is not in TorBox has no place yet; the season on screen and its first episode are used.
+        let addonSeason = place?.season ?? (card.kind == .show ? season : nil)
+        let addonEpisode = place?.episode ?? (card.kind == .show ? episodeNumbers(card, addonSeason ?? 0).first : nil)
         return HStack(spacing: 12) {
             if let video {
                 Button { navigation.play(card, video, season: place?.season, episode: place?.episode) } label: {
@@ -142,6 +145,10 @@ struct TitleView: View {
                 .tint(.amber)
                 .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
                 .accessibilityHint("Touch and hold to choose a file")
+            } else if let id = card.summary?.id, StremioStore.shared.isReady {
+                StremioPlayButton(id: id, name: card.name, season: addonSeason, episode: addonEpisode) { video in
+                    navigation.play(video)
+                }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
             }
@@ -303,14 +310,18 @@ private struct EpisodeCard: View {
     var season: Int
     var number: Int
     var details: EpisodeDetails?
+    @State private var showsAddons = false
     private let titles = TitleStore.shared
+    private let stremio = StremioStore.shared
 
     var body: some View {
         let width = size == .regular ? 420.0 : 300.0
         let record = card.record(season: season, episode: number, app.positions)
         let video = card.version(season: season, episode: number, app.positions)
+        let canAddon = video == nil && stremio.isReady && card.summary?.id != nil
         Button {
             if let video { navigation.play(card, video, season: season, episode: number) }
+            else if canAddon { showsAddons = true }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
@@ -337,9 +348,12 @@ private struct EpisodeCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(video != nil)
-        .accessibilityRemoveTraits(video == nil ? .isButton : [])
+        .allowsHitTesting(video != nil || canAddon)
+        .accessibilityRemoveTraits(video == nil && !canAddon ? .isButton : [])
         .foregroundStyle(.white)
+        .stremioSheet(isPresented: $showsAddons, id: card.summary?.id, name: card.name, season: season, episode: number) { added in
+            navigation.play(added)
+        }
         .contextMenu {
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }

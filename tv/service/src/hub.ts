@@ -156,6 +156,8 @@ export class Hub {
         return;
       case 'trakt.set':
         return this.trakt?.signIn(body);
+      case 'stremio.set':
+        return this.setStremio(body.addons);
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
@@ -188,6 +190,7 @@ export class Hub {
         storage: this.storage,
         library: this.library.version,
         trakt: this.trakt?.isSignedIn ?? false,
+        stremio: this.config.stremio ?? [],
       },
       id,
     );
@@ -331,6 +334,7 @@ export class Hub {
     this.config.devices = this.config.devices.filter((device) => device.id !== link.deviceId);
     if (!this.config.devices.length) {
       this.config.torboxKey = '';
+      this.config.stremio = [];
       this.library.clear();
       this.trakt?.signOut();
     }
@@ -338,6 +342,17 @@ export class Hub {
     this.sendSnapshot();
     const { deviceId } = link;
     for (const other of this.links) if (other.deviceId === deviceId) other.socket.close();
+  }
+
+  /** Keeps the Stremio addons the iPad or iPhone sent, so that the TV can look titles up by itself. */
+  private setStremio(addons: unknown): void {
+    if (!Array.isArray(addons)) return;
+    this.config.stremio = addons
+      .filter((addon) => addon && typeof addon.address === 'string' && typeof addon.name === 'string')
+      .slice(0, 20)
+      .map((addon) => ({ address: String(addon.address), name: String(addon.name).slice(0, 80) }));
+    this.saveConfig();
+    this.sendSnapshot();
   }
 
   private rename(name: string): void {
@@ -412,6 +427,7 @@ export class Hub {
       cards: this.positions.continueWatching(),
       hasKey: this.config.torboxKey !== '',
       library: this.library.version,
+      stremio: this.config.stremio ?? [],
     });
   }
 }
