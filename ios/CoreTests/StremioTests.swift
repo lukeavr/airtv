@@ -34,6 +34,11 @@ import Testing
         #expect(StremioRule.base32Hex("MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U") == "6162636465666768696a6b6c6d6e6f7071727374")
         #expect(StremioRule.hash(infoHash: nil, magnet: "magnet:?xt=urn:btih:MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U") == "6162636465666768696a6b6c6d6e6f7071727374")
         #expect(StremioRule.base32Hex("short") == nil)
+        // Torrentio with a TorBox key answers links, with the hash and file index in the address.
+        let link = StremioRule.resolveLink("https://torrentio.strem.fun/resolve/torbox/key/61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9/Film.mkv/2")
+        #expect(link?.hash == "61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9")
+        #expect(link?.fileIndex == 2)
+        #expect(StremioRule.resolveLink("https://example.com/video.mp4") == nil)
     }
 
     @Test func magnet() {
@@ -79,6 +84,12 @@ import Testing
         let tracked = try StremioRule.parse(Data(#"{"streams":[{"title":"Film","infoHash":"03dd34fea0ff15a451c1723062a901aa3a0ad458","sources":["tracker:udp://a.example:1/announce","dht:abc"]}]}"#.utf8))
         #expect(tracked[0].magnet.contains("tr=udp%3A%2F%2Fa.example%3A1%2Fannounce"))
         #expect(!tracked[0].magnet.contains("opentrackr"))
+        // A debrid resolve link is a torrent too; its hash and index come from the address.
+        let linked = try StremioRule.parse(Data(#"{"streams":[{"name":"[TB+] Torrentio\n4k HDR","title":"Film 2160p\n👤 3 💾 9 GB","url":"https://torrentio.strem.fun/resolve/torbox/key/03dd34fea0ff15a451c1723062a901aa3a0ad458/Film.2160p.mkv/1/Film.2160p.mkv"},{"name":"Torrentio\nTB error","title":"Invalid TorBox ApiKey/Token!","url":"https://torrentio.strem.fun/videos/failed_access_v3.mp4"}]}"#.utf8), addon: "Torrentio")
+        #expect(linked.count == 1)
+        #expect(linked[0].hash == "03dd34fea0ff15a451c1723062a901aa3a0ad458")
+        #expect(linked[0].fileIndex == 1)
+        #expect(linked[0].magnet.contains("xt=urn:btih:03dd34fea0ff15a451c1723062a901aa3a0ad458"))
     }
 
     @Test func qualityAndSize() {

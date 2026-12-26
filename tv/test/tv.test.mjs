@@ -549,10 +549,10 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   const address = `http://localhost:${addon.port}`;
   addon.streams.tt0133093 = [
     {
-      name: 'Sample Addon\n4k HDR',
+      name: '[TB+] Sample Addon\n4k HDR',
       title: 'Sample Matrix 1999 2160p HDR\n👤 120 💾 18.45 GB',
-      infoHash: '61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9',
-      fileIdx: 1,
+      // As Torrentio answers when a TorBox key is configured: a resolve link, without an infoHash.
+      url: 'https://torrentio.strem.fun/resolve/torbox/key/61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9/Sample.Matrix.2160p.mkv/1/Sample.Matrix.2160p.mkv',
       behaviorHints: { filename: 'Sample.Matrix.2160p.mkv' },
     },
     {
@@ -584,8 +584,12 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await tv.page.keyboard.type('matrix');
   await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
   await tv.page.evaluate(() => document.querySelector('[data-id="found:movie:603"]').click());
-  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Via Stremio addons'));
+  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Play'));
   assert.doesNotMatch(await tv.text(), /Not in TorBox/);
+  assert.doesNotMatch(await tv.text(), /Via Stremio addons/);
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'addon-play', 'Play comes first');
+  const order = await tv.page.evaluate(() => [...document.querySelectorAll('button')].map((node) => node.dataset.id));
+  assert.ok(order.indexOf('back') > order.indexOf('addon-play'), 'Back is on the right of Play');
 
   // Play asks the addons. The addon answers for IMDb's ID, not TMDB's.
   movies.asked.length = 0;
@@ -615,7 +619,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await ipad.next('state', (body) => body.status === 'idle');
 
   // Back to the movie, then the stream that is not cached: queued, started, and played when TorBox has it.
-  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
   await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
   await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 1080p'));
   box.added.length = 0;
@@ -632,7 +636,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await ipad.next('state', (body) => body.status === 'idle');
 
   // The same cached stream again: TorBox says it is already there, and it is found by its hash.
-  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
   await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
   await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR'));
   ipad.received.length = 0;
@@ -643,7 +647,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await ipad.next('state', (body) => body.status === 'idle');
 
   // The addons page can add and remove one here too.
-  await until('the page of the movie again', async () => (await tv.text()).includes('Via Stremio addons'));
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
   await tv.key('Escape');
   await until('the search', async () => (await tv.text()).includes('Search'));
   await tv.key('Escape');

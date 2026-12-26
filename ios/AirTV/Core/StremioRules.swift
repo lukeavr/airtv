@@ -114,13 +114,15 @@ enum StremioRule {
             let hints = item["behaviorHints"] as? [String: Any] ?? [:]
             let fileName = (hints["filename"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             let magnet = (item["magnet"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            // Only torrents can be added to TorBox. A direct link has nothing to add.
-            guard let hash = hash(infoHash: item["infoHash"] as? String, magnet: magnet) else { return nil }
+            let link = resolveLink(item["url"] as? String ?? "")
+            // Only torrents can be added to TorBox. A direct link has nothing to add, unless it is a debrid resolve link.
+            guard let hash = hash(infoHash: item["infoHash"] as? String, magnet: magnet) ?? link?.hash else { return nil }
             let all = [title, name, fileName ?? ""].joined(separator: " ")
             let first = title.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
             let shown = first.isEmpty ? (fileName ?? name.replacingOccurrences(of: "\n", with: " ")) : first
             guard !shown.isEmpty else { return nil }
-            let index = (item["fileIdx"] as? NSNumber).flatMap { $0.intValue >= 0 ? $0.intValue : nil }
+            var index = (item["fileIdx"] as? NSNumber).flatMap { $0.intValue >= 0 ? $0.intValue : nil }
+            if index == nil { index = link?.fileIndex }
             return StremioStream(
                 addon: addon,
                 title: shown,
@@ -141,6 +143,19 @@ enum StremioRule {
         guard let magnet, let range = magnet.range(of: "btih:([A-Za-z0-9]+)", options: [.regularExpression, .caseInsensitive]) else { return nil }
         let found = String(String(magnet[range]).dropFirst("btih:".count))
         return hexHash(found) ?? base32Hex(found)
+    }
+
+    /// The torrent's hash and file index from a debrid link, such as
+    /// `/resolve/torbox/<key>/<hash>/<name>/<index>/<file>`. Torrentio with a TorBox key answers only links.
+    static func resolveLink(_ url: String) -> (hash: String, fileIndex: Int?)? {
+        guard let path = URLComponents(string: url)?.percentEncodedPath else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        guard let at = parts.firstIndex(of: "resolve"), parts.count > at + 3 else { return nil }
+        let raw = parts[at + 3]
+        let decoded = raw.removingPercentEncoding ?? raw
+        guard let hash = hexHash(decoded) ?? base32Hex(decoded) else { return nil }
+        let index = parts.count > at + 5 ? parts[at + 5] : ""
+        return (hash, Int(index))
     }
 
     /// A 40 character hex hash, in lowercase.

@@ -562,10 +562,10 @@ export class LibraryScreens {
     const canAddon = this.addons.length > 0 && /^(?:movie|show):\d+(?:@\d+)?$/.test(title.id) && title.kind !== 'folder';
     const actions = !isInTorBox
       ? [
-          first(this.focusable('back', button('pill', () => this.back(), 'Back'))),
           canAddon
-            ? this.focusable('addon-play', button('pill', () => this.findStreams(title, current, season), el('span', 'label', icon('play'), 'Play'), el('span', 'left', 'Via Stremio addons')))
+            ? first(this.focusable('addon-play', button('pill', () => this.findStreams(title, current, season), el('span', 'label', icon('play'), 'Play'))))
             : el('span', 'quiet', 'Not in TorBox'),
+          this.focusable('back', button('pill', () => this.back(), 'Back')),
         ]
       : title.kind !== 'folder' && [
           first(this.playButton('play', 'pill', title, current, el('span', 'label', icon('play'), label), started && el('span', 'left', timeLeft(record!.duration - record!.position)))),

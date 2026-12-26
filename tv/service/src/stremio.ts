@@ -97,6 +97,33 @@ export function torrentHash(infoHash: unknown, magnet: unknown): string | undefi
   return hexHash(found[1]) ?? base32Hash(found[1]);
 }
 
+/**
+ * The torrent's hash and file index from a debrid link, such as
+ * `/resolve/torbox/<key>/<hash>/<name>/<index>/<file>`. Torrentio with a TorBox key answers only links.
+ */
+export function resolveLink(url: unknown): { hash: string; fileIndex?: number } | undefined {
+  if (typeof url !== 'string' || !url) return undefined;
+  let parts: string[];
+  try {
+    parts = new URL(url).pathname.split('/').filter(Boolean);
+  } catch {
+    return undefined;
+  }
+  const at = parts.indexOf('resolve');
+  if (at < 0 || parts.length < at + 4) return undefined;
+  let hash: string | undefined;
+  try {
+    const value = decodeURIComponent(parts[at + 3]);
+    hash = hexHash(value) ?? base32Hash(value);
+  } catch {
+    return undefined;
+  }
+  if (!hash) return undefined;
+  const index = parts[at + 5];
+  const fileIndex = index && /^\d+$/.test(index) ? Number(index) : undefined;
+  return fileIndex === undefined ? { hash } : { hash, fileIndex };
+}
+
 export function magnetLink(hash: string, name: string, trackers: string[]): string {
   const parts = [`xt=urn:btih:${hash.toLowerCase()}`];
   const add = (key: string, value: string) => parts.push(`${key}=${encodeURIComponent(value).replace(/%20/g, '+')}`);
@@ -123,7 +150,7 @@ function size(text: string, videoSize: unknown): number | undefined {
   return undefined;
 }
 
-/** Reads an addon's answer to a stream request. Only torrents, with an info hash, are kept. */
+/** Reads an addon's answer to a stream request. Only torrents, with an info hash or a debrid resolve link, are kept. */
 export function parseStreams(body: unknown, addon: string): StreamOffer[] {
   if (!body || typeof body !== 'object' || !Array.isArray((body as any).streams)) throw new StremioError('badReply');
   const streams: StreamOffer[] = [];
@@ -135,7 +162,8 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
     const hints = item.behaviorHints && typeof item.behaviorHints === 'object' ? item.behaviorHints : {};
     const fileName = typeof hints.filename === 'string' && hints.filename ? hints.filename : undefined;
     const magnet = typeof item.magnet === 'string' && item.magnet ? item.magnet : undefined;
-    const hash = torrentHash(item.infoHash, magnet);
+    const link = resolveLink(item.url);
+    const hash = torrentHash(item.infoHash, magnet) ?? link?.hash;
     if (!hash) continue;
     const all = [title, name, fileName ?? ''].join(' ');
     const firstLine = title.split(/\r?\n/)[0].trim();
@@ -145,7 +173,7 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
       .filter((source: unknown): source is string => typeof source === 'string' && source.startsWith('tracker:'))
       .map((source: string) => source.slice('tracker:'.length).trim())
       .filter(Boolean);
-    const fileIndex = Number.isInteger(item.fileIdx) && item.fileIdx >= 0 ? Number(item.fileIdx) : undefined;
+    const fileIndex = Number.isInteger(item.fileIdx) && item.fileIdx >= 0 ? Number(item.fileIdx) : link?.fileIndex;
     const offer: StreamOffer = {
       addon,
       title: title2,

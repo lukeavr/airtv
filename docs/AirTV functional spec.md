@@ -1,0 +1,816 @@
+# AirTV functional spec
+
+25 Dec 2026 · @Luke
+
+**Version 12.1 (1.0 approved)**
+
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+
+## Points to review
+
+These are the places where writing the detail forced a choice about how AirTV behaves. You reviewed all five on 25 Dec 2026: R1 to R4 stand as recommended, and R5 is your change.
+
+| ID | Question | Used in this spec | Why |
+| --- | --- | --- | --- |
+| R1 | What if a video only has image subtitles, like the one you tested? | Hand off anyway, and say on the iPad that its subtitles cannot show on the TV | Stopping the handoff would be worse, and the message explains why they are missing |
+| R2 | Does a video on its own in a download need a folder? | No. It appears directly in the Library list | It saves a tap for every single-file download |
+| R3 | What if the start time stays above 4 seconds with AirTV open? | Release it if it is under 8 seconds, and report the measured time | Your test took 5.3 seconds, and much of the wait may be the TV and TorBox rather than AirTV |
+| R4 | What about Dolby Vision files that rely on Dolby Vision data for their colours? | Ask before handing off: **Play anyway** or **Keep playing here** | The TV ignores that data, so skin and sky can look green or purple |
+| R5 | What happens to the iPad video while the TV wakes? | It keeps playing until the TV’s video starts | Your choice: the move to the TV should be as seamless as possible |
+
+Pairing takes two short steps the first time: the TV asks you to allow the connection, then shows a six-digit code. The first is LG’s own prompt and cannot be skipped.
+
+## Parts and versions
+
+| Part | Identifier | Built with |
+| --- | --- | --- |
+| iOS and iPadOS app | `app.airtv.ios`, link scheme `airtv` | Swift and SwiftUI, Xcode 27, minimum iOS and iPadOS 27.0 |
+| iOS player | Package product `MPVKit` | [Streamyfin’s build of MPVKit](https://github.com/streamyfin/MPVKit), release `1.1.1-av1`, pinned by its checksum. It contains mpv 0.42.0 and FFmpeg 9.1. |
+| TV app | `app.airtv.tv` | TypeScript, no framework, bundled for Chrome 87 |
+| TV service | `app.airtv.tv.service` | TypeScript, bundled for Node.js 12.21 |
+| Repository | `lukeavr/airtv`, public | Folders `ios`, `tv/app`, `tv/service`, `shared` |
+
+The TV service uses three packages, all plain JavaScript as [LG requires](https://webostv.developer.lge.com/develop/guides/js-service-basics): `ws` 8.x for the connection, `multicast-dns` 7.x for discovery, and `node-forge` 1.x to create its certificate. Exact versions are fixed in the lock file.
+
+This build has the same mpv as the original MPVKit 1.1.1, plus an output that draws into Apple’s own video layer, which picture in picture needs. It is made for the Streamyfin app, which uses it for the same purpose. Pinning one version keeps it predictable. If it fails its test, the fallback is the original MPVKit 1.1.1, used up to build 0.5. The player sits behind one internal interface so it can be replaced without touching the screens.
+
+### Early tests
+
+Each item below has not been proven yet. It is tested before the screens that depend on it are built, and the fallback is used without a new decision if it fails.
+
+| ID | What is tested | Passes when | Fallback |
+| --- | --- | --- | --- |
+| T1 | GitHub build installed with Sideloadly | The app opens on the iPad and iPhone, and plays an MKV with MPVKit 1.1.1 | MPVKit 1.0.0, then SideStore |
+| T2 | TorBox lists | Torrents, Usenet and web downloads all load with names, sizes and working links | Hide the type that fails and show a message |
+| T3 | Wake shortcut | With a video playing in AirTV, its notification runs your shortcut 10 times out of 10, counting repeats. Shortcuts does not appear and the video does not stop. It also wakes the TV after 10 minutes and after a night in standby. | Open Shortcuts briefly to run it, with the sound carrying on. If that fails too, ask you to switch the TV on. |
+| T4 | Encrypted connection to the TV service | The iPad connects and recognises the same TV after a restart | None needed for playback tests; without it, the build stops and I bring you options |
+| T5 | Finding the TV by name | The TV appears in the list within 5 seconds while AirTV is open on it | Type in the address |
+| T6 | TV storage | Pairing and positions survive an AirTV update and a TV restart | Store them in a file in the TV’s root home folder |
+| T7 | Choosing audio and subtitle tracks on the TV | The chosen track plays, including in a file that mixes image and text subtitles | See Tracks, under TV app |
+| T8 | AV1, VP9, styled subtitles and Dolby Vision on the TV | Each plays with correct picture and sound | The normal failure rule: the iPad keeps playing and explains |
+| T9 | Reading the TV’s power state | The TV reports off as soon as it is switched off | Decide by whether the TV answers at all |
+| T10 | Holding a loaded video on the TV | The TV loads a video, waits, and starts within 0.3 seconds of the moment asked for | Start as soon as it loads, which can be a few seconds ahead of or behind the iPad |
+| T11 | Picture in picture on the iPad | Leaving AirTV and coming back has no break or pause in the sound or picture, with subtitles and the right HDR colours, 10 times out of 10. Build 0.5 failed: 4 seconds each way and washed-out HDR. Build 0.6 uses the mpv build made for it. | If build 0.6 fails too, leaving the app pauses and saves. |
+| T12 | Controlling the TV from the lock screen | With the iPad locked and the TV playing, pause, skip and the volume buttons all work on the TV after 10 minutes | The remote screen in AirTV controls the TV, as before |
+| T13 | Matching your library | At least 9 in 10 movies and shows find the right title by themselves | Improve the rules with the names that failed. Until then, correct them by hand. |
+
+## TorBox
+
+All calls go to `https://api.torbox.app`. The fields and parameters come from TorBox’s own [JavaScript package](https://www.npmjs.com/package/@torbox/torbox-api), version 9.4. They have not been checked against your account yet (T2).
+
+| Purpose | Call | Notes |
+| --- | --- | --- |
+| Check the key | `GET /v1/api/user/me` | Run once when the key is entered |
+| List torrents | `GET /v1/api/torrents/mylist` | `limit=1000`, then raise `offset` until a page has fewer than 1000 items |
+| List Usenet | `GET /v1/api/usenet/mylist` | Same |
+| List web downloads | `GET /v1/api/webdl/mylist` | Same |
+| Check which torrents are cached | `GET /v1/api/torrents/checkcached` | `hash` repeated, `format=list`; up to 100 hashes at a time |
+| Add a torrent | `POST /v1/api/torrents/createtorrent` | Multipart form: `magnet`, `details=true`, and `add_only_if_cached=true` or `as_queued=true` |
+| Start a queued torrent | `POST /v1/api/queued/controlqueued` | JSON: `operation=start`, `queued_id` |
+| One torrent with its files | `GET /v1/api/torrents/myitem` | `id`; `bypass_cache=true` while waiting for one being added |
+| Link to a torrent file | `GET /v1/api/torrents/requestdl` | `token`, `torrent_id`, `file_id` |
+| Link to a Usenet file | `GET /v1/api/usenet/requestdl` | `token`, `usenet_id`, `file_id` |
+| Link to a web download file | `GET /v1/api/webdl/requestdl` | `token`, `web_id`, `file_id` |
+
+- **Signing in.** The key is sent as `Authorization: Bearer <key>`, except on the link calls, where TorBox requires it in the address as `token`. Those addresses are never logged.
+- **Replies.** Every reply has `success`, `error`, `detail` and `data`. A link call returns the link as text in `data`.
+- **Time limit.** Each call gives up after 15 seconds.
+
+### Fields used
+
+Every field except the IDs is treated as optional, so one odd item never stops the library loading.
+
+| From | Fields | Used for |
+| --- | --- | --- |
+| Download | `id`, `name`, `created_at`, `updated_at`, `download_present`, `files` | Folder, date added, whether it is ready |
+| File | `id`, `name`, `short_name`, `size`, `mimetype`, `infected`, `zipped` | Path, title, size, filtering |
+
+A file’s permanent ID in AirTV is its type, download ID and file ID, for example `torrent:123:4`.
+
+### When the list refreshes
+
+- **On opening the app** and on returning after more than 10 minutes, AirTV shows the saved list at once and then loads a new one.
+- **On pulling down,** it adds `bypass_cache=true` to ask for a fresh copy. This is limited to once every 30 seconds.
+- **The three lists load side by side.** If one fails, its saved items stay visible and a message names the list that failed.
+- **A download that has gone** is removed only after its list loads fully. Its watch position is kept for 90 days.
+
+### Links
+
+- A link is requested when you press play and kept in memory for 2 hours 45 minutes, inside [TorBox’s 3-hour limit](https://api-docs.torbox.app/docs/torrents). It is never saved to disk.
+- If a link is refused (code 401, 403, 404 or 410), AirTV requests one new link and carries on from the same position. A second refusal shows an error.
+
+### TorBox errors
+
+[TorBox’s error codes](https://api-docs.torbox.app/docs/errors) are grouped as follows.
+
+| Code from TorBox | What AirTV does |
+| --- | --- |
+| `BAD_TOKEN`, `NO_AUTH`, `AUTH_ERROR` | Asks for the key again and keeps the saved library |
+| `RATE_LIMIT_EXCEEDED` | Waits 60 seconds, then tries once more |
+| `ITEM_NOT_FOUND` | Says the file is no longer in TorBox, and refreshes the list |
+| `DAILY_BANDWIDTH_LIMIT_EXCEEDED`, `MONTHLY_LIMIT`, `COOLDOWN_LIMIT`, `PLAN_RESTRICTED_FEATURE` | Shows TorBox’s own explanation |
+| Codes 500 to 599, or no answer | Tries again after 2 and 5 seconds, then shows an error |
+| `DUPLICATE_ITEM` | Uses the torrent already in the account, found by its hash, when a stream from an addon is added |
+| `DOWNLOAD_NOT_CACHED` | Says the torrent is not cached in TorBox |
+| `BOZO_TORRENT`, `DOWNLOAD_TOO_LARGE`, `MISSING_REQUIRED_OPTION`, `INVALID_HASH`, `MISSING_DATA`, `INVALID_OPTION`, `TOOMANY_OPTIONS`, `TOO_MANY_OPTIONS`, `URL_NOT_ALLOWED`, `BAD_REQUEST`, `DIFF_ISSUE`, `UNSUPPORTED_SITE` | Says TorBox did not take this torrent |
+
+## Library and saved data
+
+### What appears
+
+- A download appears once `download_present` is true and it has at least one visible file.
+- **Videos** are files ending in mkv, mp4, m4v, mov, webm, avi, ts, m2ts, mpg, mpeg, wmv or flv.
+- **Hidden files** are everything else, files TorBox marks as infected or zipped, and samples. A sample is a video under 300 MB with the separate word “sample” in its name or folder.
+- **Show hidden files** in Settings reveals them, except infected files. Files that are not videos appear greyed out and cannot be opened.
+
+### Folders
+
+1. Each download is one folder in the Library. Two downloads with the same name stay separate. Folder names are tidied in the same way as titles.
+2. Folders inside it come from the file’s `name`, split at each `/`. A first part that repeats the download’s name is dropped.
+3. A download with one visible video and no other visible files appears as that video, not as a folder (R2).
+4. A folder’s count includes the videos in its subfolders.
+
+### Tidy titles
+
+The title is made from the file name in this order:
+
+1. Remove the file extension.
+2. Replace dots and underscores with spaces, unless the dot sits between two single digits, as in 5.1.
+3. If there is a season and episode, such as `S02E05` or `2x05`, show **Show name**, then **S2 E5**, then any episode name before the first technical word.
+4. Otherwise, if there is a year from 1900 to next year after the first word, keep the text before the last such year and add the year in brackets.
+5. Cut the text at the first technical word: 480p, 720p, 1080p, 2160p, 4K, UHD, BluRay, BDRip, BRRip, WEB, WEBRip, WEB-DL, HDTV, DVDRip, REMUX, HDR, HDR10, DV, x264, x265, H264, H265, HEVC, AVC, AV1, AAC, AC3, EAC3, DDP, DTS, TrueHD, Atmos, 10bit, PROPER, REPACK.
+6. Remove empty brackets, a leading group name in square brackets, and spare spaces or dashes at the ends.
+7. If nothing is left, show the original file name.
+
+| File name | Title |
+| --- | --- |
+| `Garden.Route.2019.1080p.BluRay.x265.mkv` | Garden Route (2019) |
+| `Family_Holidays_S02E05_The_Beach_720p.mkv` | Family Holidays, S2 E5, The Beach |
+| `Drakensberg holiday, part 2.mp4` | Drakensberg holiday, part 2 |
+
+### Sorting and search
+
+- Sort by name (the default), date added or size. The choice is remembered. Names sort naturally, so part 2 comes before part 10.
+- Folders come before videos when sorting by name. Otherwise they are mixed.
+- Search looks at tidy titles, original file names and folder names, ignoring capitals and accents. Results appear as you type, a moment after the last letter, so that typing stays smooth. The first 200 are shown.
+- Recently added is described under Movies and shows.
+
+### Watch positions
+
+| Rule | Value |
+| --- | --- |
+| Saved | Every 5 seconds while playing, and on pause, skip, stop, close or handoff |
+| Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
+| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with an amber tick with a black border at the top right. A show’s poster gets this once every episode you have is watched. |
+| Order | Most recently watched first, up to 20 videos |
+| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. |
+
+A position record holds the file ID, title, folder, position, length, watched mark, the time it changed and the device name. When two devices differ, the most recent change wins. Each device compares clocks when it connects, so a wrong clock on the TV does not cause mistakes.
+
+### Where data is kept
+
+| Data | Place |
+| --- | --- |
+| TorBox key, key for The Movie Database, TV pairing secrets, Stremio addon addresses and their names | iOS Keychain, on this device only |
+| File list, positions, settings | Files in the app’s own storage |
+| Links | Memory only |
+
+**Movies and shows.** Matches are kept in one file, and the details of each title in a file of its own, so they never slow down the file list.
+
+**Clear saved data** asks first, then removes everything above and returns to the first screen. Files in TorBox are never changed. AirTV has no delete feature.
+
+## Movies and shows
+
+The library shows one card for each movie or show, however many files belong to it (D17). The iPad or iPhone does the matching. Files are never changed or renamed.
+
+### The Movie Database
+
+You need a free key from [your account there](https://www.themoviedb.org/settings/api). You enter it in Settings, and it is kept in the Keychain. Both kinds of key work: the short one and the read access token. Without a key, titles still appear once each, by name and without pictures.
+
+AirTV sends The Movie Database only the names and years of titles, their numbers there, and what you search for or choose in Explore. File names, links and your TorBox key are never sent.
+
+### From a file to a title
+
+1. **Extras are left out:** trailers, featurettes, deleted scenes and similar files stay in Folders only.
+2. **The name is cleaned first.** Quality words, full dates, text in square brackets at the start, and signs that only keep words apart, such as `|`, `~` or a dash between spaces, are removed.
+3. **A show** is a file with a season and episode in its name, such as `S02E05`, `2x05` or `S01E01E02`. A number alone counts when the folder names the season, or when several files are named like “Sea Life - 05”. If the file does not name the show, the nearest folder does.
+4. **A movie** is any other file with a year in its name or folder, or a file on its own.
+5. **Similar names go together.** Files such as “Story 1 Introduction” and “Story 2 Practice” share one card named Story, wherever they are in TorBox. Names that say nothing, such as “Clip 1”, stay in their folder. Names without a match that differ only in their numbers, or in up to 3 letters, also share a card: one letter for every 7 in the name. Each is still looked up by itself first.
+6. **Other videos,** without a year or with a full date, and with other files beside them, such as home videos, stay together as one card for their folder.
+7. **Different years never share a card,** even with the same name, season and episode. This also holds when both match the same title, and for folders and similar names. The one exception is a show whose seasons carry on as the years go up: 2019 S01 and 2020 S02 share a card, but 2008 S01 and 2018 S01 do not, and 2018 S02 then joins 2018 S01. The year can be in the name, in a date, or alone or in brackets after the episode number. Files without a year join the card whose year fits the title, or else the earliest.
+
+**Searching for the title.** AirTV tries these in order and stops at the first good match:
+
+1. The name with its year. The year of a full date is left out, because it says when a recording was made.
+2. The name without a year.
+3. The name without words about the file, such as Extended, Remastered, a website or a file size, and without anything in brackets.
+4. The first words of the name, dropping one word from the end at a time, down to half of them. Then its first two words, its second half and its first word, because a subtitle can follow a title with nothing in between.
+5. If the name does not seem to be English, the name in its own language, because The Movie Database knows many titles in other languages.
+6. The name translated into English on the device. iOS needs the language for this. If it is missing, Settings offers to download it. If a show is still not found, each episode is looked up as a movie, by the name after its number. Only exactly the same name counts then. A show with a single file is also looked up as a movie by its own name. If you are signed in to Trakt, whatever is left is then looked up there, from build 0.16. Trakt also knows other names of a title. A title found by another name counts only if the whole name is the same and the year agrees, or if nothing else has that name. The details still come from The Movie Database. This runs in the background at less than two questions a second, because Trakt limits them.
+
+**What counts as a match.** The best result wins if the name is close enough and the year is at most 1 year off. A year may be 2 off when the name is exactly the same. Without a year, the name must be very close, or one name must hold the whole of the other, with at least two words and the same numbers. When the year is the same, it is enough that one name begins with the other. Other words in the file name count a little if they appear in the title’s description or genres. Between equals, the more popular title wins. If nothing fits, the card keeps its TorBox name and is looked up again after 7 days.
+
+Six titles are looked up at a time, and the library updates after every 40. Each name is looked up once, and the result is kept. After that, AirTV asks once for each title’s themes and language, for the filters.
+
+**Correcting a match.** Touch and hold any card and choose Change this title, or Find this title if it has none. It opens with up to 20 suggestions that share words with the card or its file name, and a bar to search yourself. On the title’s page, the same choice is under **More**. You can also use the TorBox name. Your choice covers every file on the card and is never replaced by a new match. If you link a folder or similar names to a show, the numbers in the names become the episodes, or else the files follow in name order.
+
+### Which file plays
+
+- **By default,** the file you opened last. If none has been opened, the largest one.
+- Browse TorBox files, in the same menus, lists every file of the title or episode with its quality, size and file name. **Touch and hold any play button,** poster or episode to choose from every file for that movie or episode. Each shows its quality, size and file name, and the usual one has a tick. On the TV, hold OK, or press **Choose a file**.
+- **The position belongs to the title,** so another file carries on from the same place.
+- **Play next** offers the next episode of a show that you have, by its season and episode number, also from another folder or season. If there are several files, one in the same folder comes first, then the one watched last, then the largest. Specials never follow a normal season. For any other video, it offers the next one in the same folder. On the iPad and iPhone, touch and hold it to choose another file of that episode.
+
+### The library screen
+
+- **Continue Watching** shows each movie or show once, with its picture and the time left.
+- **Posters** follow, sorted by name, date added or size, and filtered by movies or TV shows, genre, decade, theme, lowest rating, language, and unwatched, started or watched. Without details shows only what was not found in The Movie Database. Filters work together, and Clear removes them. Themes are The Movie Database’s keywords that at least two of your titles share, up to 60.
+- **Recently added** shows the 60 newest titles. **Folders** shows TorBox as it is.
+- **Search** lists titles first, then files and folders.
+
+### The page of a title
+
+| Part | Contents |
+| --- | --- |
+| Top | Large picture, name, up to 3 genres, year, age rating (US), score, and length or number of seasons |
+| Buttons | **Play** or **Resume** with the time left, from the beginning, and the trailer on YouTube. A title or episode that is not in TorBox has **Play** through the Stremio addons when any are added |
+| Description | 3 lines; tap to read all of it |
+| Episodes | A season menu and a row of episodes, each with a picture, name, description, length and progress. Only episodes you have in TorBox appear. |
+| Cast and crew | Directors and writers, or creators, then up to 20 actors |
+| About | Tagline, original title, release date, status, genres, studio or network, languages, country, and the number and size of your files |
+
+**A show opens at the episode you watched last.** If you finished it, the page opens at the next one you have, even in the next season.
+
+Details are kept on the device for 7 days before they are fetched again. Up to 500 MB of pictures are kept.
+
+### Explore
+
+Explore shows titles from The Movie Database, whether or not you have them. It needs the same key. It never looks for files itself; with Stremio addons added, a title that is not in TorBox can be played through them.
+
+| Part | What it shows |
+| --- | --- |
+| Rows | Movies and TV shows people are watching; Because you watched, for the last two titles; In cinemas; New to watch at home, released in the last 90 days in the United States; Coming soon, in the next 120 days; New episodes this week; Highest rated movies and TV shows; Hidden gems, rated 7.3 or higher by 150 to 900 people. A row opens as a full list. |
+| Movies and TV shows | Every title, most popular first, by genre, decade back to the 1920s, theme from a fixed list of 34, lowest rating with at least 50 votes, and language |
+| Search bar | Movies and TV shows by name, a moment after you stop typing. People are left out. |
+| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card |
+
+- **A title you have** opens its usual page, where it plays.
+- **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
+- **Lists arrive 20 titles at a time** as you scroll. If The Movie Database does not answer, the list says so and offers **Try again**.
+- **On the TV,** Explore and Search are buttons at the top of the library. The TV asks The Movie Database itself. Search opens the TV’s keyboard; OK moves to the results. The TV has no trailers. Both buttons are hidden until the key arrives with the library. Explore has a Library button beside Search, which returns to the library.
+- **Lists are fetched again** each time you open Explore on the iPad and iPhone, and after 3 hours on the TV.
+
+### The library on the TV
+
+1. When the iPad or iPhone connects, the TV says which version of the library it has. If it differs, the whole library is sent, in parts of about 400 KB.
+2. The TV keeps it and then works by itself. It fetches pictures, and the details of a title you open, straight from The Movie Database. The details use the same key, which is sent with the library.
+3. New downloads appear on the TV after the iPad or iPhone next connects.
+4. A device without a key does not replace a library that is already on the TV.
+5. Forgetting the last device also removes the library and this key from the TV.
+6. The Stremio addons are kept in the TV’s database too, and are sent the same way.
+
+## Stremio addons
+
+Stremio addons are a read-only way to find a torrent for a title that is not in TorBox. Addresses are never written to a log, and an addon is sent only the title’s ID and, for a show, the season and episode.
+
+### Adding and removing
+
+- **iPad and iPhone:** Settings has a **Stremio addons** row, with the addons’ names or “None added”, and **Manage Stremio addons**. The page has a field for an addon’s address and **Add addon**. Each addon shows its name, its host, **Test** and **Remove**.
+- **TV:** Ready has a **Stremio addons** button. Its page lists the same addons with **Test** and **Remove**, and has the same field and **Add addon**.
+- **An address** is an `http` or `https` address. `manifest.json` and a trailing slash are removed before it is kept.
+- **Adding** fetches the addon’s manifest and keeps the addon’s own name. **Testing** fetches it again and shows the name, or why it did not answer. **Remove** asks first on the iPad and iPhone.
+- **Where they are kept:** the addresses and names are in the iPad’s Keychain, and in the TV’s database. They go to the TV when it connects and whenever they change, like the key for The Movie Database. Forgetting the last device removes them from the TV, and **Clear saved data** forgets them on the iPad and sends that to the TV.
+
+### Which titles
+
+- On the iPad and iPhone, a title’s page has **Play** in place of “Not in TorBox” when an addon is added. An episode of a show that is not in TorBox has the same button. An Explore card opens the title’s page, where it plays.
+- On the TV, a title’s page has **Play**, with the usual play icon, in place of “Not in TorBox”, and its episodes have it too. Play is first and **Back** is on its right.
+
+### Asking an addon
+
+- AirTV asks `stream/{movie|series}/tmdb:<number>[:S:E].json`. If the addon gives no streams for that ID, AirTV looks up the title’s IMDb ID through The Movie Database and asks `stream/{movie|series}/tt<number>[:S:E].json` as well. Torrentio answers an empty list for `tmdb:` IDs, so this second try is usual.
+- Only torrents are kept: an info hash, a magnet link, or a debrid link such as `resolve/torbox/<key>/<hash>/<name>/<index>/<file>`, whose hash and file index are read from the address. Torrentio answers only such links when it is set up with a TorBox key. Any other direct link is ignored. Each stream shows its title, quality, seeders, size and the addon’s name, sorted by quality, then seeders, then size. If an addon refuses or does not answer, its name and the reason are shown; an addon that does not know the title is not an error.
+- An addon with a magnet that names no trackers gets four public trackers.
+
+### Adding the torrent to TorBox
+
+- The stream’s hash is checked with `checkcached`.
+- **Cached:** it is added with `add_only_if_cached=true`. It is ready at once, and AirTV asks TorBox for its link and plays the video.
+- **Not cached:** it is added with `as_queued=true` and started with `controlqueued`. AirTV waits for the torrent to have its video, asking TorBox with `bypass_cache=true` every 2 seconds for up to 15 minutes, then plays it.
+- **Already in TorBox:** if TorBox answers `DUPLICATE_ITEM`, the torrent is found in the account by its hash and used instead of being added again.
+- **The video** is the addon’s file name when it matches one, else the file at the addon’s index, else the largest real video. Samples, infected and zipped files are left out.
+- **The position belongs to the title,** so a video played before carries on from the same place.
+- **While adding,** both apps show the title and “Adding to Torbox, please wait.” The iPad sheet can be cancelled; after a failure both apps offer **Try again** and a way back.
+
+## iPad and iPhone app
+
+The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set the layout, colours and spacing. This section sets the behaviour. Standard Apple controls supply the Liquid Glass look; only the player controls use custom glass, in its clear form, over a picture that is darkened slightly at the edges. Movies and episodes have their names from The Movie Database wherever they are named, such as “Sea Life, S1 E3 · The reef”. The file’s own name shows only when there is no match, and in the lists of files. Pictures of episodes have one fixed size, as wide as the description below them.
+
+### First run
+
+1. **Welcome** has one field for the TorBox key, a link to the TorBox settings page where it is found, and **Continue**.
+2. Continue checks the key. A wrong key shows the message under the field and keeps what was typed.
+3. The Library opens and loads. TV pairing is offered only when you first tap the TV icon.
+
+### Library and folders
+
+- **iPad:** a sidebar with Library, Explore, Continue Watching, Recently added, Folders and Settings. In portrait the sidebar hides behind a button.
+- **iPhone:** Library first, with search and settings at the top. Folders open one at a time.
+- **Tapping a video** plays it from its saved position. Touch and hold also offers **Play from the beginning** and **Show original file name**.
+- **Empty library:** “No videos in TorBox yet”, with **Refresh**.
+- **No internet:** the saved library stays visible under a line saying “Offline”.
+
+### Player
+
+| Action | Result |
+| --- | --- |
+| Tap the video | Shows or hides the controls. They hide after 3 seconds, but not while paused or while a menu is open. The clock and battery stay hidden the whole time, so nothing on the screen moves. |
+| Double-tap the left or right third | Skips 10 seconds back or forward. Further taps add up. A ripple spreads from each tap, and the total, such as “20 seconds”, shows on that side. |
+| Tap with two fingers | Pauses or resumes, anywhere on the picture |
+| Swipe up or down on the right half | Raises or lowers the device’s volume. 70% of the screen’s height covers the whole range. |
+| Swipe up or down on the left half | Raises or lowers the screen’s brightness in the same way. Closing the player restores the earlier brightness. |
+| Drag the scrub bar | Shows the time while dragging, and moves on release |
+| Audio button | Lists audio tracks by language, then name and format |
+| Subtitles button | Lists Off, tracks in the video, and separate SRT files |
+| TV icon | Opens **Play on**, described below |
+| Close | Saves the position and returns to where you were |
+
+- **Tracks at the start.** Audio uses your default language, then the video’s own default, then the first track. Subtitles use your default language, or stay off if you chose Off, which is the initial setting. A track you choose by hand is remembered for that folder.
+- **Separate SRT files** are offered when they are in the same folder and start with the video’s file name. If the folder has only one video, every SRT file in it is offered.
+- **Buffering** shows a small spinner after half a second. After 20 seconds it adds “Slow connection” and **Try again**.
+- **At the end,** Play next appears if there is another episode, or another video in the same folder in name order. Nothing starts by itself. Without one, the player closes after 5 seconds.
+- **Locking the device or a phone call** pauses and saves, also in the small window. The video stays paused when you return. The one exception is when AirTV itself opens Shortcuts to wake the TV. When you press play again, in the app or in the small window, AirTV first takes back the video chip that iOS removed on locking, so that HDR colours stay right.
+- **Headphones unplugged** pauses the video.
+- **Mobile data.** The iPhone asks once: **Stream over mobile data?** Your answer is saved and can be changed in Settings. If you decline, videos do not start without Wi-Fi.
+
+**Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. The times come from [TheIntroDB](https://theintrodb.org), a free database that people fill in, so not every title has them. AirTV sends it only the title’s number at The Movie Database, the season and episode, and the video’s length.
+
+- **Skip recap, Skip intro, Skip preview and Skip credits** go to the end of that part.
+- **Next episode** takes the place of Skip credits when the next episode of a show is in your library. A tap plays it and marks the current one as watched, even before 90%. Scenes after the credits are then left out.
+- **Play next** shows when nothing comes after the credits of a movie and there is another video in the folder. Without one, there is no button.
+- **When it shows.** For 10 seconds by itself, and after that together with the controls. Parts shorter than 5 seconds have no button.
+- **On the TV,** OK presses the button while the panel is hidden, and Back puts it away. With the panel open, Up reaches it. The remote screen on the iPad and iPhone has the button too.
+
+**Swipes near the edges.** Swipes that start within 40 points of the top or bottom are left to iPadOS and iOS.
+
+**Control Centre and lock screen.** For a movie they show its title, year and poster. For an episode they show its number and name, the series and the poster. Other videos show their own name and folder. They also show the position and length, with play or pause, 10-second skips and a movable position. Starting a video stops sound from other apps. Closing the player clears the entry and lets the other app carry on if it supports that.
+
+**Picture in picture.** This depends on test T11.
+
+- Going to the Home Screen or another app while a video plays continues it in a small window, without a tap. A paused video stays paused in AirTV.
+- The small window has play or pause and 10-second skips, and shows the chosen subtitles and the right HDR colours. A skip never pauses the video.
+- Returning to AirTV, or tapping the window’s return button, puts the video back in the player at the same moment.
+- Closing the small window pauses and saves.
+- A picture-in-picture button in the player starts it by hand, and you can then browse the library while it plays.
+
+The player starts mpv with `vo=avfoundation`, `avfoundation-composite-osd=yes`, `hwdec=videotoolbox`, `keep-open=yes`, `start=<position>` and a 150 MB forward cache. A saved place opens at the whole picture before it, usually a few seconds earlier, because an exact start first has to download and decode everything in between. When a video moves back from the TV, the start is exact. mpv draws into one Apple video layer. The small window takes over that same layer, so moving in or out does not touch the video or its sound, and iOS shows HDR itself. Subtitles are drawn into the picture, so they stay inside it and not in black bars below. mpv does not know which certificates iOS trusts, so Mozilla’s list comes with the app and links are checked against it.
+
+### Play on
+
+The menu lists this device, the paired TV and its status, and **Add a TV**.
+
+| Status | Meaning |
+| --- | --- |
+| Ready | AirTV is open on the TV |
+| On | The TV is on and AirTV will open there |
+| Off | The TV will be woken with your shortcut |
+| Playing | A video is already playing, or paused; tapping replaces it after saving its position. A new video started from the library does this by itself: the iPad opens it without playing it, to read its tracks, and the TV plays the old video until the new one is sent. If it cannot go to the TV, or you tap Cancel, it plays on the iPad. Starting the video that is already on the TV opens the remote screen. |
+
+Before handing off, AirTV checks the tracks that mpv has already read:
+
+| What it finds | What happens |
+| --- | --- |
+| Chosen audio is DTS or TrueHD, and another track is not | Switches to a supported track in the same language, then to any supported track, and says so on the remote screen |
+| Every audio track is DTS or TrueHD | Refuses, with an explanation |
+| Picture is not H.264, HEVC, AV1, VP9, VP8, MPEG-4 or MPEG-2 | Refuses, with an explanation |
+| Chosen subtitles are images | Continues without them, and says so (R1) |
+| Dolby Vision profile 5 | Asks first (R4) |
+
+### TV remote
+
+- It shows the title, folder, position, play or pause, 10-second skips, scrub bar, TV volume, audio, subtitles, Stop and **Play here**.
+- The position moves smoothly between the TV’s updates and corrects itself when it is more than 1 second out.
+- **Play here** starts the video on the iPad at the TV’s position. The iPad opens the video slightly ahead of the TV and starts when the TV gets there. The TV then stops. If the timing is off, a moment repeats rather than being skipped.
+- **Stop** ends playback on the TV, saves the position and returns to the Library.
+- **Going back** with the button or by swiping down anywhere outside the controls keeps the TV playing. The small bar at the bottom shows the title and pause, and opens the remote again.
+- **If the connection drops,** the screen says “Reconnecting” and tries again after 1, 2, 4 and then every 8 seconds. The TV keeps playing.
+
+**Control Centre and volume buttons.** While the TV plays, Control Centre and the lock screen show the TV’s video and control it, with the same title, series and poster as for a video on the iPad. While the TV is paused, a pause from Control Centre resumes it, because iOS sends pause again there. The iPad’s volume buttons change the TV’s volume on every screen of AirTV, in other apps and while the iPad is locked. They change the iPad’s own volume while a video is open on the iPad, or when other sound was already playing there. If the TV has ended the connection for the volume, AirTV opens it again and sends the change. For this, AirTV plays silence in the background, which stops 30 minutes after a pause. If the volume buttons do not work while locked (T12), they work only with AirTV on the screen.
+
+### Settings
+
+| Setting | Details |
+| --- | --- |
+| TorBox key | Hidden except for the last 4 characters. **Change** and **Remove**. |
+| TV | Name, status, **Update TorBox key on TV**, **Forget this TV** |
+| Wake shortcut | Setup steps, the shortcut’s exact name for the backup method, and **Test**. See Waking the TV. |
+| Audio language | English to start with |
+| Subtitle language | Off to start with |
+| Mobile data | iPhone only: Ask, Allow or Never |
+| Show hidden files | Off to start with |
+| Problem report | Opens the share sheet with a text file. See Security. |
+| Clear saved data | Asks first |
+| About | App version, MPVKit version and the credit that The Movie Database asks for |
+| Movie and show details | The key for The Movie Database, how many titles are still to be looked up, Change and Remove |
+| Stremio addons | The addons added, their names, Add, Test and Remove. See Stremio addons. |
+
+### Accessibility
+
+Every control has a spoken label and is at least 44 by 44 points. Text grows with the system setting, and lists reflow rather than cut off. Reduce Motion, Reduce Transparency and Increase Contrast are followed. The scrub bar moves in 10-second steps with VoiceOver.
+
+## Connecting to the TV
+
+The iPad uses two connections. LG’s own remote connection opens AirTV and changes the volume. AirTV’s own encrypted connection carries everything else.
+
+| Connection | Address | Used for |
+| --- | --- | --- |
+| LG remote | `wss://<TV>:3001` | Allowing the device, reading the power state, opening AirTV, volume |
+| AirTV | `wss://<TV>:8766/v1` | Pairing, handoff, control, positions |
+
+### Adding the TV
+
+1. **Add a TV** asks you to open AirTV on the TV, and lists TVs it finds. AirTV on the TV announces itself as `_airtv._tcp`. **Enter address** is always available.
+2. iOS asks for permission to use the local network. If you decline, AirTV explains how to allow it in iOS Settings.
+3. You pick the TV. LG’s prompt appears there, and you choose Allow. The iPad saves the key the TV returns.
+4. The TV shows a six-digit code, and you type it on the iPad. It lasts 2 minutes. Five wrong tries cancel it.
+5. The iPad saves the TV’s certificate fingerprint and a secret for this pairing, then sends the TorBox key.
+6. The TV confirms, and the video you were watching hands off if you started from the player.
+
+The TV’s name is “Living room TV” to start with and can be changed on the iPad. One TV can be paired in the first release. The TV remembers up to 10 devices.
+
+### Is the TV on?
+
+1. The iPad tries port 3001 at the saved address, waiting up to 1.5 seconds.
+2. **No answer:** it looks for the TV by name for 2 seconds, in case its address changed. If that finds nothing, the TV is off.
+3. **An answer:** it asks for the power state (`com.webos.service.tvpower/power/getPowerState`). Active Standby, Suspend, Power Off, or a change towards one of these, means off. Anything else means on.
+4. If the TV will not share its power state, an answer on port 3001 counts as on (T9).
+
+### Waking the TV
+
+AirTV uses the MagicPacket shortcut you already have, and the video keeps playing on the iPad throughout. iOS does not let an app run another app’s shortcut directly. Since iOS 27, though, Shortcuts can [run an automation when a notification arrives](https://www.macstories.net/ios/deflector-turns-ios-27-notification-triggers-into-a-shortcut-launcher/), without opening. AirTV sends that notification to itself.
+
+**Setting it up, once on each device.** Settings shows these steps:
+
+1. Allow notifications from AirTV. It sends no other kind.
+2. In Shortcuts, create an automation for when a notification arrives from AirTV with “AirTV wake” in its title. Its action runs your MagicPacket shortcut.
+3. Leave the automation on, without asking for confirmation.
+4. In AirTV, type the shortcut’s exact name. Only the backup method uses it.
+5. Switch the TV off and tap **Test**. It passes when the TV answers.
+
+**When you tap a TV that is off:**
+
+1. The video keeps playing. A small line over it says “Waking Living room TV”, with **Cancel**.
+2. AirTV sends the “AirTV wake” notification to itself, with no sound or banner. Your automation runs the shortcut, usually about a second later.
+3. AirTV checks for the TV once a second. If there is no answer, it sends the notification again after 3 and 8 seconds, because [iOS can miss one](https://developer.apple.com/forums/thread/852334). A repeated wake signal does no harm.
+4. When the TV answers, the handoff continues by itself. The iPad is still playing.
+5. After 45 seconds, the line says “The TV did not switch on”, with **Try again** and **Keep watching here**. The video has not stopped.
+
+If notifications are blocked while AirTV is on screen, T3 tries again with a visible banner before moving to the backup.
+
+**Backup method.** AirTV uses this if notifications are off, if T3 fails, or when you tap **Try again**. It opens `shortcuts://x-callback-url/run-shortcut` with the shortcut’s name and three return addresses: `airtv://wake/done`, `airtv://wake/cancelled` and `airtv://wake/failed`. This is [Apple’s documented method](https://support.apple.com/guide/shortcuts/use-x-callback-url-apdcd7f20a6f/ios), and it shows Shortcuts for a moment. The sound carries on meanwhile. If iOS stops it, the video resumes as soon as AirTV returns.
+
+On **cancelled** or **failed**, the two choices in step 5 appear at once. If neither method is set up, AirTV asks you to switch the TV on, waits in the same way with the video playing, and links to the setting.
+
+If you leave AirTV while the TV wakes, the video carries on in picture in picture, or pauses if that is not possible. The handoff waits for 3 minutes and continues if you come back in that time.
+
+## Handoff
+
+![Diagram: The iPad keeps playing until the TV starts (handoff · from the tap to the remote)](images/chart-4e7b7a94e3ba80e1.png)
+
++ You tap the TV; tracks checked
++ Is the TV on?
++ Run the MagicPacket shortcut · iPad plays on, for up to 45 seconds
++ Open AirTV on the TV
++ Send link, position and tracks
++ TV playing?
++ iPad simply keeps playing · The reason is shown
++ iPad pauses, becomes remote (highlighted)
++ You tap the TV; tracks checked → Is the TV on?
++ Is the TV on? → Open AirTV on the TV: yes
++ Is the TV on? → Run the MagicPacket shortcut: no
++ Run the MagicPacket shortcut → Open AirTV on the TV: TV answers
++ Open AirTV on the TV → Send link, position and tracks
++ Send link, position and tracks → TV playing?
++ TV playing? → iPad pauses, becomes remote: yes
++ TV playing? → iPad simply keeps playing: no, after 30 seconds
+
+The iPad keeps playing at every step, including while the TV wakes. It pauses only when the TV’s video is moving. If the handoff fails, there is nothing to resume, because the iPad never stopped.
+
+1. **Open.** The iPad connects to AirTV on port 8766. The service can keep running after the TV app closes, so the welcome message says whether the app is on screen. If it is not, or there is no answer, the iPad opens the TV app through LG’s remote connection. It then checks every half second for up to 15 seconds until the app is on screen. No link or key is included when opening the app, because the TV may log it.
+2. **Send.** Once the app is on screen, the iPad reads its own position and sends `handoff`. It asks for a point slightly ahead: the slowest of the last five loading times plus 2.5 seconds, or 7 seconds the first time. It also says when it will reach that point. Loading times just after a wake are kept separately, because the TV may be slower then.
+3. **Load.** The TV shows the title and AirTV’s icon, large, at once, and loads the video at that point.
+4. **Play.** If the TV is ready early, it holds the first picture and starts at the moment the iPad arrives there, allowing for the TV’s own delay. That allowance begins at 0.9 seconds. After each handoff the TV measures how far off it was and adjusts it, up to 3 seconds. If it is late, it starts at once, and that much of the video repeats. It reports `started` once the position is within 5 seconds of the one asked for and moving, with the time it took to load, not counting any wait.
+5. **Finish.** The iPad pauses as soon as `started` arrives, saves and becomes the remote. Both may be heard for a fraction of a second.
+6. **Fail.** After an error, or 30 seconds without `started`, the iPad tells the TV to stop trying and keeps playing, with the reason shown.
+
+If the iPad is already paused when you tap, or you pause it while waiting, the TV starts from that exact position as soon as it is ready. If you skip after the handoff is sent, the iPad sends it again for the new place. If the video ends first, the handoff is cancelled.
+
+A second handoff, from either device, replaces the first. The latest command always wins.
+
+### Messages
+
+Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replies repeat the `id`. Positions and lengths are in seconds, and times are in milliseconds since 1970. Unknown message types are ignored. A different `v` gives the “Update AirTV” error.
+
+| Message | From | Body |
+| --- | --- | --- |
+| `pair.start` | iPad | `deviceId`, `deviceName` |
+| `pair.code` | iPad | `code` |
+| `pair.done` | TV | `tvId`, `tvName`, `secret` |
+| `hello` | iPad | `deviceId`, `secret`, `time`, `lastSync` |
+| `welcome` | TV | `tvName`, `appVersion`, `time`, `state`, appOpen, `hasKey`, `stremio` |
+| `key.set` | iPad | `torboxKey` |
+| `handoff` | iPad | `file`, `link`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `srt`, `next`, tracks, `deviceName`, playAt |
+| `started` | TV | `file`, `position`, `loadTime` |
+| `failed` | TV | `file`, `reason` |
+| `control` | iPad | `action`: `play`, `pause`, `seek`, `audio`, `subtitle`, `next` or `stop`; and `value` |
+| `state` | TV | `status`, `file`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `tracks` |
+| `positions` | Both | Position records changed since the last sync, up to 500 at a time |
+| tv.rename | iPad | The new TV name |
+| device.forget | iPad | Nothing; the TV removes the device that sent it |
+| `error` | Both | `code` |
+| library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
+| `stremio.set` | iPad | addons: each one’s address and name |
+
+- **`file`** is the permanent file ID, such as `torrent:123:4`.
+- **`audio`** is the track’s place among audio tracks, counting from 0.
+- **`subtitle`** is `off`, `text:<place among text tracks>` or `srt:<file ID>`.
+- **`next`** lists up to 50 videos that come next, each with its file ID and title, so that Play next works without the iPad.
+- **`status`** is `idle`, `loading`, `playing`, `paused`, `buffering`, `ended` or `error`.
+- **`state`** is sent to every connected device once a second while playing, and at once after any change.
+- **Any message before `hello` or `pair.start`** closes the connection. A check is sent every 10 seconds, and two missed replies close it.
+- **`tracks`** lists the language, name and format of each audio track and each text subtitle, so the TV can show them in its menus.
+- **`srt`** lists the file ID and name of each separate SRT file.
+- **`playAt`** is the time the iPad will reach `position`, corrected for any difference between the two clocks. It is left out when the iPad is paused, and the TV then starts as soon as it is ready.
+
+### Sharing positions
+
+After `hello`, both sides send the records changed since they last met. The newer change to each file wins. The TV keeps the newest 3,000 records, which is how the iPad and iPhone share positions (D11).
+
+## TV app
+
+The TV app draws the screens and plays the video. The background service handles the network, storage and TorBox. They talk through the TV’s internal message system, and the app starts the service when it opens.
+
+### Screens
+
+| Screen | Contents and behaviour |
+| --- | --- |
+| Ready | Explore, Search and Stremio addons at the top, then rows for Continue Watching, Recently added, TV shows, Movies and Other videos. All titles opens the whole library. Each row shows 24 titles. View all, beside the heading and at the end of the row, opens every title with the same filters as on the iPad. Up reaches the button beside the heading, and Down goes past it. Long names wrap below the picture. Continue Watching leaves out videos that are not in the library. OK opens a title’s page, or plays from Continue Watching with a link the TV requests itself. While AirTV opens, only its icon shows, large. Without a library: “Ready to play”, a hint and the Continue Watching cards. |
+| Pairing | The six-digit code and **Cancel**. It closes when pairing finishes or the code expires. |
+| Player | Full-screen video with a panel showing the title, “Continued from \<device name>”, position, audio, subtitles and pause |
+| Play next | Shown at the end when there is a next video: **Play next** and **Back**. It returns to Ready after 5 minutes. |
+| Error | One sentence with **Try again** and **Back** |
+| Title | Picture, year, age rating, score, genres, description and up to 6 actors. Play or Resume, From the beginning and Choose a file. A title that is not in TorBox has **Play** in place of “Not in TorBox” when addons are added, as do its episodes; Play comes first and Back is on its right. Shows add seasons and episodes, opening at the current one. Back returns to the same place in the library. |
+| Stremio addons | The addons kept on the TV, each with its name, host, Test and Remove. A field and Add addon add one here too. Back returns to Ready. |
+| Adding | The title and “Adding to Torbox, please wait.” while a chosen stream is added to TorBox. |
+
+### Remote buttons
+
+| Button | In the player | Elsewhere |
+| --- | --- | --- |
+| OK | Pauses or plays when the panel is hidden; presses the chosen button when it is shown | Selects. Holding it on a play button or episode lists the files. |
+| Left, right | Skips 10 seconds when the panel is hidden or the progress bar is chosen | Moves |
+| Up | Opens the panel, with audio chosen first | Moves |
+| Down | Closes the panel | Moves |
+| Back | Closes a menu, then the panel, then stops and returns to Ready | Goes back one page, also when it is held; from Ready, closes AirTV |
+| Play, Pause, Stop, Rewind, Fast forward | Do what they say; the last two skip 30 seconds | Nothing |
+
+The panel hides after 5 seconds of playing, and stays while paused. Holding left or right repeats the skip, and the video moves only when you let go.
+
+### Starting a video
+
+This follows the second TV test.
+
+1. Create a video element with one source, labelled `video/mp4` for every file, with the start position passed in LG’s [`mediaOption`](https://webostv.developer.lge.com/develop/guides/mediaoption-parameter) setting in milliseconds. The label `video/x-matroska` is never used, because the TV refuses it.
+2. Ignore a reported position of 0 until it is close to the one asked for, because the TV reports 0 first.
+3. If this fails or takes 15 seconds, load the link once with no label, then skip to the position.
+4. If that also fails or takes another 10 seconds, send `failed`.
+5. If the TV service finds the link was refused, it requests a new one with the stored key and starts again at step 1, once. During a handoff, all of this stays inside the iPad’s 30-second limit.
+
+The same link recovery applies if playback stops midway, for example after a long pause.
+
+### Tracks
+
+- **Audio** is switched with the video element’s `audioTracks` list, [as LG’s forum describes](https://forum.webostv.developer.lge.com/t/video-multi-audio/24156). If that does not work in T7, the TV’s media service (`selectTrack`, type `audio`) is used. If neither works, the TV plays the file’s default audio and hides the audio button.
+- **Embedded text subtitles** are switched with the TV’s media service: `setSubtitleEnable`, then `selectTrack` with type `text`. This worked in the second TV test. If a file mixes image and text subtitles and the wrong one appears in T7, tracks are counted across all subtitles instead of text ones only.
+- **Separate SRT files** are downloaded by the service, up to 5 MB, and drawn by the TV app: white text with a dark outline, centred near the bottom. Files are read as UTF-8, then as Windows-1252 if that fails.
+- **Track names** come from the iPad’s handoff. When the TV starts a video by itself, it uses the tracks saved from last time, or shows “Track 1”, “Track 2”.
+
+### Background service
+
+- It listens on port 8766, announces `_airtv._tcp` with the TV’s name, and stays running after the app closes. After a TV restart it starts when AirTV is next opened.
+- It creates its own certificate the first time it runs, and keeps it. A new certificate means pairing again.
+- It stores its certificate, paired devices, the TorBox key and position records in [the TV’s database](https://webostv.developer.lge.com/develop/guides/db8-basic).
+- It saves the position every 5 seconds, so a power cut loses at most that much.
+- If the port is in use, it tries 8767 to 8770 and announces the one it used. The iPad tries the same range.
+
+### Look
+
+Colours, sizes and focus rings follow the approved mockups, at 1920 by 1080. The app icon is the amber play symbol on a dark background, as on the iPad and iPhone in dark mode. In light mode their background is light. While AirTV opens and while a video loads, the same symbol shows large in the middle of a dark screen. A watched video’s picture is darkened, with the amber tick. Panels are plain and translucent with no live blur. Text is at least 28 pixels tall.
+
+## Trakt
+
+The iPad and iPhone app shares everything with Trakt, in both directions. From build 0.15, the TV app also tells Trakt what is watched on it. The rules below follow [Trakt’s own API description](https://github.com/trakt/trakt-api).
+
+### Signing in to Trakt
+
+1. In Settings, tap **Sign in** under Trakt. The page links to Trakt’s site, where you create an app entry of your own. If Trakt asks for a redirect URI, it is `airtv://trakt`.
+2. Enter the entry’s Client ID. No Client Secret is needed.
+3. AirTV shows a code. **Copy the code and open Trakt** opens Trakt’s site, where you paste it and allow AirTV.
+4. AirTV notices this by itself and starts the first sync.
+
+The Client ID and the sign-in are kept in the Keychain of that device, and each device signs in once. A sign-in lasts 7 days, and AirTV renews it before it ends. If Trakt refuses, Settings asks you to sign in again. Signing out also ends it on Trakt’s side.
+
+### What is shared
+
+| In AirTV | On Trakt |
+| --- | --- |
+| A video is watched to 90% | A play with the time it was watched |
+| The same video is watched again | Another play, if it ends later than the last play by at least half the video’s length, and at least 5 minutes |
+| A video is marked as watched by hand | A play, only if Trakt has none |
+| A video is left between 1 minute and 90% | Its place, as a percentage, once the video is closed |
+| A video is removed from Continue Watching, finished, or marked as unwatched | Its place is removed. Plays stay. |
+
+| On Trakt | In AirTV |
+| --- | --- |
+| A play that is newer than AirTV’s own record | Marked as watched, with Trakt’s date |
+| A place that is newer than AirTV’s own record | In Continue Watching. The place is that share of the video’s length. If AirTV does not know the length yet, it uses Trakt’s, so the place can be a little off. |
+| A play is removed | Nothing changes, and AirTV does not add it again |
+
+- **Only titles found in The Movie Database** are shared, by their number there, with the season and episode. Everything else stays in AirTV.
+- **The newest action wins** for each movie and episode, whichever file it was.
+- **Rewatching.** A video you start again after finishing it is in Continue Watching, because AirTV decides this by itself. Trakt gets the place and later the new play. Its own page shows a finished show as finished, because rewatch progress there is for paying members.
+- **A file with several episodes** counts for all of them when it is finished. Its place is not shared.
+- **From the TV.** If the TV is not signed in to Trakt, what you watch there reaches Trakt when an iPad or iPhone that is signed in next connects to the TV. Plays keep their own date. Places get the time at which they are sent. What comes from Trakt goes to the TV in the same way.
+
+### Playing now
+
+From build 0.14, Trakt shows what is playing on this device, or on the TV while this device is connected to it.
+
+- AirTV looks every 2 seconds and tells Trakt when a video starts, pauses or closes, or when its place is more than 30 seconds from what Trakt expects, such as after a skip. A change counts when it is still there at the next look, so a short pause or the move to the TV sends nothing.
+- Trakt follows the time by itself in between.
+- Pausing or closing leaves the place on Trakt. It never counts as a play. If the video was finished, or a watched video was only looked at for less than a minute, AirTV removes that place again.
+- If Trakt cannot be reached, AirTV tries again after 30 seconds. If AirTV closes unexpectedly, Trakt stops showing the video once it would have ended.
+- Files with several episodes, and videos without a match, are not shown.
+
+### Trakt on the TV
+
+1. In Settings on the iPad or iPhone, under Trakt, tap **Sign the TV in** while the TV is connected. AirTV shows a new code, which you approve on Trakt’s site with the same account. It passes the sign-in to the TV over their own encrypted connection.
+2. The TV needs a sign-in of its own, because Trakt lets each one be renewed by one device only. The Client ID is shared.
+3. The TV then tells Trakt what is playing on it, where it was left, and what was finished on it. This also works while the iPad and iPhone are off.
+4. Everything else still goes through the iPad or iPhone: marks by hand, and what was watched elsewhere.
+5. **Sign the TV out** ends it, and so does forgetting the last device. Signing the iPad out does not sign the TV out.
+
+**No double plays.** The devices follow the same rules:
+
+- The device on which a video ends adds the play. Another device leaves it for 10 minutes, and then adds it only if Trakt still does not have it.
+- Before the TV adds a play, it asks Trakt whether there is one at about the same time: within half the video’s length, and at least 5 minutes.
+- When a video moves to the TV, the iPad says nothing about a pause, and the TV carries on. When it moves back, the iPad tells the TV that it has taken over, and the TV says nothing about the end.
+- If Trakt cannot be reached, the TV keeps the play, also when it is switched off, and tries again every minute while AirTV’s service runs.
+
+### When it syncs
+
+- When the app opens or returns, if the last sync was over 5 minutes ago
+- A second after a video closes, and a few seconds after a mark or after the TV stops
+- When you pull down in the library, or tap **Sync now** in Settings
+
+AirTV first asks Trakt whether anything has changed, and reads only new plays. Everything is read again once a week, which finds plays added with an old date. Changes are sent at most once a second, as Trakt asks. If Trakt is busy or offline, nothing is lost, and the next sync sends it. Syncing waits until **Finding details** has finished.
+
+## Messages you may see
+
+| Situation | Wording | Choices |
+| --- | --- | --- |
+| Wrong TorBox key | TorBox did not accept this key. Check it and try again. | Edit |
+| TorBox not answering | TorBox is not responding. Your saved library is still here. | Try again |
+| File gone | This video is no longer in TorBox. | OK |
+| Video will not play on the iPad | This video could not be played. | Try again, Close |
+| Only DTS or TrueHD audio | This video’s sound only works on this device, not on the TV. | OK |
+| Picture format not supported | The TV cannot play this type of video. | OK |
+| Image subtitles | This video’s subtitles cannot be shown on the TV. | None; hides after 5 seconds |
+| Dolby Vision | Colours may look wrong on the TV. | Play anyway, Keep playing here |
+| TV did not wake | The TV did not switch on. | Try again, Keep watching here |
+| No wake shortcut | Switch the TV on to continue. | Set up waking, Cancel |
+| Handoff failed | The TV could not play this video. | Try again, Keep watching here |
+| TV identity changed | This is not the TV you paired. Pair again if you reinstalled AirTV on it. | Pair again, Cancel |
+| Versions differ | Update AirTV on the TV and on this device. | OK |
+| Adding to TorBox | Adding to Torbox, please wait. | Cancel on the iPad; none on the TV |
+| Torrent not cached | This torrent is not cached in TorBox. | Try again |
+| Torrent refused | TorBox did not take this torrent. | Try again |
+| Stream list empty | The addons have nothing for this title. | Close on the iPad; Back on the TV |
+| Addon did not answer | This addon is not responding. | None on the iPad; Back on the TV |
+| Addon address wrong | That is not an addon address. | None |
+
+## Security
+
+- The TorBox key goes only to TorBox and to the paired TV. Anyone with root access to the TV could read it there (D1).
+- The iPad accepts only the TV certificate it saved at pairing. The TV accepts only devices that hold their pairing secret.
+- LG’s remote connection carries nothing secret.
+- Pairing assumes your home network is safe during those two minutes. After that, other devices on the network cannot read or control AirTV.
+- **Forget this TV** makes the TV delete that device’s secret. When the last device is forgotten, the TV also deletes the TorBox key.
+- **The problem report** holds the last 500 events: app versions, screens opened, error codes, track formats and timings. It also has the last 150 events from before AirTV was last opened, a note when the screen stopped responding for more than 3 seconds, and the place in the code that iOS recorded for a crash or freeze. Titles, file names, links, keys and network addresses are never written to it.
+
+## Builds
+
+| Build | Runs on | Steps | Result |
+| --- | --- | --- | --- |
+| iOS | GitHub’s [`xcode-27` runner](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) | Create the project with XcodeGen, run tests in the simulator, save screenshots, build unsigned for devices | `AirTV.ipa` for Sideloadly |
+| TV | GitHub on Linux | Check types, run tests, package with LG’s `ares-package` | `airtv.ipk` and an install script for SSH |
+
+- Both run on every change to the main branch and on request. Results are kept for 30 days, and tagged versions are kept as GitHub releases.
+- Tests use made-up library data. No key, link or home address is stored in the repository or in GitHub.
+- A check on every change searches for anything that looks like a key, a link with a token or a home network address, and fails the build if it finds one.
+- Screenshots cover the mockup screens on a simulated iPad and iPhone, in light and dark, and at the largest text size.
+
+**iOS permissions.** The app declares local network use, the Bonjour type `_airtv._tcp`, the `airtv` link scheme, notifications, playing sound in the background (for picture in picture and the backup wake method) and permission to open `shortcuts` links. It uses Apple’s Network framework for both TV connections. Finding the TV through Bonjour [does not need Apple’s special permission](https://developer.apple.com/forums/thread/803362), so a free account is enough.
+
+### Order of work
+
+1. Create the repository and the two builds, then run T1 and T3 with a small app that plays one video and runs your shortcut.
+2. TV player and service, with T4 to T10.
+3. iPad and iPhone library and player, with T2.
+4. Pairing, handoff, waking and the remote.
+5. Accessibility, wording and speed.
+
+You install and try the result of each step before the next one starts.
+
+## Acceptance tests
+
+The first release is ready when all of these pass on your iPad, iPhone and TV.
+
+| ID | Test | Passes when |
+| --- | --- | --- |
+| A1 | Enter the TorBox key | All your videos appear in their folders, with nothing missing compared with TorBox |
+| A2 | Open the app again | The library appears in under 1 second |
+| A3 | Play an MKV and an MP4 on the iPad | Each starts in under 3 seconds, with picture, sound and subtitles |
+| A4 | Resume a video | It starts within 2 seconds of where you left it |
+| A5 | Pair the TV | Done once, and still works after the TV restarts |
+| A6 | Hand off with AirTV open on the TV, 5 times | The middle time is under 4 seconds; under 8 is accepted (R3). The TV starts within 2 seconds of the iPad’s position at that moment. |
+| A7 | Hand off with AirTV closed on the TV, 5 times | The middle time is under 8 seconds |
+| A8 | Hand off with the TV off | The video starts on the TV without another tap, within 2 seconds of the iPad’s position. The iPad plays without a break until then, and Shortcuts does not appear (unless T3 led to the backup method). |
+| A9 | Use every control on the remote screen | Each takes effect in under 0.3 seconds, apart from the time a skip takes to load |
+| A10 | Lock the iPad for 10 minutes during TV playback | The TV keeps playing and the remote reconnects |
+| A11 | Play here | The video returns to the iPad within 2 seconds of the TV’s position |
+| A12 | Watch on the TV, then open the iPhone | The iPhone shows the new position |
+| A13 | Pause on the TV for 4 hours, then play | It continues, with a new link if needed |
+| A14 | Hand off your PGS video, a DTS-only file and a file the TV cannot play | Each shows the right message and the iPad never loses its place |
+| A15 | Finish a video in a folder | It is marked watched, and Play next offers the right one |
+| A16 | Read a problem report | It has no titles, links, keys or addresses |
+| A17 | Start a video while music plays, then open Control Centre | The music stops, and Control Centre shows and controls the video |
+| A18 | Leave the app during a video and come back | The video carries on in a small window with subtitles, then returns to the player (unless T11 led to pausing) |
+| A19 | Open the library after matching | Each movie and show appears once, on the iPad and the TV, also when it has several files |
+| A20 | Open a show you are watching | It opens at the right season and episode, and Resume starts at the right place |
+| A21 | Touch and hold Play on a title with several files, and choose another | That file plays from the same place, and is the one that plays next time |
+| A22 | Open Explore, then a title you have and one you do not | The one you have is marked and plays. The other shows its details and “Not in TorBox”. The same happens on the TV. |
+| A23 | Search for a movie or show by name, on the iPad and with the TV remote | It appears among the first results |
+| A24 | Touch and hold a card and choose another title | The right title is among the suggestions or found by searching, and the card changes at once |
+| A25 | Lock the iPad while an HDR video plays in the small window, unlock it, and press play there | The colours are the same as in the app |
+| A26 | Pause and resume the TV from Control Centre, and change its volume from another app | Both work, and Control Centre shows the title, episode, series and poster |
+| A27 | Start another video on the iPad while the TV is playing | It replaces the video on the TV, and the old one keeps its place |
+| A28 | Play more than 60 seconds of a watched episode again, then close it | It is back in Continue Watching and resumes where you closed it |
+| A29 | Mark all up to an episode as watched, on the iPad and then on the TV | The show carries on at the next episode, and the other device shows the same marks |
+| A30 | Open a show from far down the library and go back, 20 times | AirTV never freezes or closes |
+| A31 | Filter the library by two things at once, and by Without details, on the iPad and the TV | Both show the same titles |
+| A32 | Swipe down on the remote screen while a video plays on the TV | The page you came from is back, and the TV plays on |
+| A33 | Resume a video on the iPad, 5 times | It starts at most about 10 seconds before the saved place, and sooner than build 0.11 did |
+| A34 | Finish an episode, then finish it again later, with a free Trakt account | Trakt’s history has two plays with the right times |
+| A35 | Start a watched episode again, stop halfway and sync | It stays in Continue Watching in AirTV, also after opening the app again |
+| A36 | Mark an episode as watched on Trakt’s site, and finish another on the TV with the iPad’s app closed | After the iPad connects, all three show both as watched |
+| A37 | Play, skip, pause and move a video to the TV while watching your profile on Trakt’s site | Trakt shows it as playing within 10 seconds, follows the skip, and stops showing it after the pause |
+| A38 | Sign the TV in to Trakt, close AirTV on the iPad and iPhone, and finish a video on the TV | Trakt shows it while it plays, and has one play at the end, also after the iPad has connected again |
+| A39 | Start a video on the iPad, move it to the TV, back to the iPad, and to the TV again, and finish it there | Trakt shows it as playing throughout and has exactly one play |
+| A40 | Play a popular show on the iPad and on the TV, and use the button during the intro | The video goes on where the intro ends |
+| A41 | Choose Next episode during the credits, when the next episode is in another folder | The right episode plays, and the first one is marked as watched in AirTV and on Trakt |
+| A42 | Open Explore on the iPad and the TV after watching something | Both show the new rows, with titles like the ones watched last |
+| A43 | Leave AirTV open for 10 minutes with titles that have no details | The problem report says how many of them Trakt found, and no title gets the wrong details |
+| A44 | Add a Stremio addon on the iPad, test it, remove it and add it again | Its name shows once it answers; removing asks first; the TV lists the same addon while connected |
+| A45 | Open a title that is not in TorBox with an addon added, on the iPad and the TV | Play opens the stream list, which has title, quality, seeders and size |
+| A46 | Choose a cached stream and an uncached stream from the addons | Each shows “Adding to Torbox, please wait.”; the cached one plays at once, the other when TorBox has it |
+| A47 | Choose the same stream twice | It plays again without being added twice |
+| A48 | Forget the last device, or clear saved data on the iPad | The TV forgets the addons too |
+
+## Version history
+
+This document follows the same numbering as the design document. Drafts are 0.1, 0.2 and so on, and your approval makes it 1.0.
+
+| Version | Date | What changed | Reason |
+| --- | --- | --- | --- |
+| 12.1 | 26 Dec 2026 | A debrid resolve link from an addon is read as a torrent, so addons set up with a TorBox key show their streams. Explore cards keep one play mark, at the top right of the picture. On the TV, Play comes first and Back is on its right. | Your notes after testing the first build |
+| 12.0 | 26 Dec 2026 | Stremio addons added: adding, testing and removing an addon in Settings on the iPad and iPhone and on the TV, synced to the TV, and playing a title that is not in TorBox through an addon’s streams. TorBox calls for cached and uncached torrents. A44 to A48 added. | Your request for read-only Stremio addon support |
+| 11.1 | 26 Dec 2026 | Two details corrected to match the apps. The TV keeps the newest 3,000 watch positions, not 500. It learns its own start delay, beginning at 0.9 seconds, instead of using a fixed 0.4 seconds. | Found while writing the technical handover. The apps have not changed. |
+| 11.0 | 25 Dec 2026 | Skip buttons in both players, Next episode by season and episode, five more kinds of lists in Explore, and Trakt as a second place to look titles up, from iPad build 0.16 and TV app 0.7.0. A40 to A43 added. | Your notes after testing build 0.14 |
+| 10.0 | 25 Dec 2026 | The TV tells Trakt by itself, from iPad build 0.15 and TV app 0.6.0. Rules against double plays when a video moves between devices. A38 and A39 added. | You approved the plan and asked that handovers leave the history alone |
+| 9.1 | 25 Dec 2026 | Trakt shows what is playing now, from build 0.14. A37 added. | You asked for it, as in Infuse |
+| 9.0 | 25 Dec 2026 | Trakt section added: signing in, what is shared both ways, rewatching and when it syncs. A34 to A36 added. | You chose two-way Trakt sync and approved merging both histories |
+| 8.0 | 25 Dec 2026 | Names from The Movie Database wherever a video is named. Filters in the library and Explore. Watched marks. Grouping of nearly equal names, subtitles without punctuation, and episodes that are movies. View all, Library button, wrapped names and the icon as loading screen on the TV. Swipe down closes the remote. Faster start on the iPad, and more time for a slow TV. A31 to A33 added. | Your list and problem report from testing build 0.11 |
+| 7.0 | 25 Dec 2026 | Menus on episodes, seasons and title cards, on the iPad and the TV: browse files, mark as watched, mark all up to here. The problem report survives a freeze or crash. Holding Back on the TV goes back one page. A29 and A30 added. | Your request, and the freeze you saw when going back from a show in build 0.8. Everything else you tested in 0.8 passed. |
+| 6.0 | 25 Dec 2026 | Control Centre resumes the TV, and shows the title, episode, series and poster. The volume buttons control the TV everywhere. A new video on the iPad replaces the one on the TV. Watched videos return to Continue Watching after 60 seconds. A26 to A28 added. | Your second list from testing, for build 0.11. The number goes up by 1.0 because what the app does changes. |
+| 5.1 | 25 Dec 2026 | Seasons of one show that carry on in later years share a card | Your answer about shows with a year for each season |
+| 5.0 | 25 Dec 2026 | Matching: partial names, cleaned names, names in other languages, and groups of similar names. Files with different years never share a card. Touch and hold changes a title, with suggestions. HDR colours stay right in the small window after locking. A24 and A25 added. | Your notes from testing build 0.8. The number goes up by 1.0 because what the app does changes. |
+| 4.0 | 25 Dec 2026 | Explore added on the iPad, iPhone and TV: lists, genres, decades and a search of The Movie Database. App icon added for light and dark mode. A22 and A23 added. | Your request while testing build 0.8. The number goes up by 1.0 because what the app does changes. |
+| 3.0 | 25 Dec 2026 | Movies and shows added, with a page for each title, choosing between files, and the same library on the TV. The TV can be controlled from Control Centre, the lock screen and the volume buttons. Locking pauses the small window. Play here is exact. The clock stays hidden in the player. T12, T13 and A19 to A21 added. | Your notes from testing the TV button (build 0.5 (18)) and your request for title cards |
+| 2.1 | 25 Dec 2026 | The player moves to a build of MPVKit made for picture in picture. T11 now asks for no break at all and right HDR colours. A skip in the small window never pauses. Subtitles stay inside the picture. Search waits for a short pause in typing. | Your notes from testing build 0.5 (16): 4 seconds to switch, washed-out HDR, skips that paused, and hitching while searching |
+| 2.0 | 25 Dec 2026 | Player: ripples, two-finger tap, volume and brightness swipes, Control Centre and lock screen controls, and picture in picture. T11, A17 and A18 added. Room for title cards noted under saved data. | Your notes from testing the library and player (build 0.3). The number goes up by 1.0 because what the app does changes. |
+| 1.2 | 25 Dec 2026 | Folder names are tidied like titles. The library and positions are saved as files instead of a SwiftData database. The TV starts 0.4 seconds early to allow for its own delay. The rule for dots in names is clearer. | Found while building the library, and from your second TV test. Files are simpler and can be tested automatically. |
+| 1.1 | 25 Dec 2026 | The TV’s started message also says how long the video took to load. No change to how AirTV behaves. | The iPad needs the real loading time to work out how far ahead to start, and could not see it when the TV was holding the video |
+| 1.0 | 25 Dec 2026 | Approved, with no changes | Your approval of version 0.2 |
+| 0.2 | 25 Dec 2026 | R5 changed: the iPad plays until the TV’s video starts. The wake shortcut runs from a notification, with opening Shortcuts as the backup. The TV can hold a loaded video to match the iPad. T3, A8 and the handoff updated; T10 added. | Your review of version 0.1 |
+| 0.1 | 25 Dec 2026 | First draft; R1 to R5 raised | Design version 1.0 approved |
