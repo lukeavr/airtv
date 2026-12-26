@@ -11,7 +11,7 @@ const KINDS: Record<string, { path: string; id: string }> = {
 /** TorBox's own codes for limits, which are shown as TorBox explains them. */
 const LIMITS = ['DAILY_BANDWIDTH_LIMIT_EXCEEDED', 'MONTHLY_LIMIT', 'COOLDOWN_LIMIT', 'PLAN_RESTRICTED_FEATURE', 'RATE_LIMIT_EXCEEDED'];
 /** TorBox took the request but would not do it: the torrent itself is refused. */
-const REFUSALS = ['BOZO_TORRENT', 'DOWNLOAD_TOO_LARGE', 'MISSING_REQUIRED_OPTION', 'INVALID_HASH', 'MISSING_DATA', 'INVALID_OPTION', 'TOO_MANY_OPTIONS', 'BAD_REQUEST', 'UNSUPPORTED_SITE'];
+const REFUSALS = ['BOZO_TORRENT', 'DOWNLOAD_TOO_LARGE', 'MISSING_REQUIRED_OPTION', 'INVALID_HASH', 'MISSING_DATA', 'INVALID_OPTION', 'TOOMANY_OPTIONS', 'TOO_MANY_OPTIONS', 'URL_NOT_ALLOWED', 'BAD_REQUEST', 'DIFF_ISSUE', 'UNSUPPORTED_SITE'];
 /** The torrent is already in the account. */
 const DUPLICATE = 'DUPLICATE_ITEM';
 /** TorBox does not have the torrent in its cache. */

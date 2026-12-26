@@ -30,6 +30,8 @@ Adds read-only Stremio addon support to both the iPad/iPhone app and the TV app,
 ### What has not run on a device
 
 - **iOS:** no Swift compiler or Xcode is available in this environment, so the iPad/iPhone app, its Core tests (`swift test`) and the UI have **not been compiled or run**. The Swift changes were reviewed by hand only.
-- **TV app UI:** the TV app's browser UI tests (`node --test test/tv.test.mjs`) could not run here because the sandbox blocks spawning Chrome and child processes. The TV service's Stremio methods were exercised in-process against the stand-ins (add/list/test/remove, TMDB→IMDb fallback, cached add, queued add, duplicate lookup, bad stream refusal), and the standalone Stremio rules were tested. The TV app's screens (addons page, title page Play, stream list, choosing a stream, failure message) were driven through a small DOM shim in a scratch harness, but the real browser test (`test/tv.test.mjs`) and the real TV have **not** run.
+- **TV app UI:** the TV integration tests (`node --test test/tv.test.mjs test/stremio.test.mjs`) now run and pass locally against the simulated TV in Chrome: 29 of 29. The TV service's Stremio methods were also exercised in-process against the stand-ins (add/list/test/remove, TMDB→IMDb fallback, cached add, queued add, duplicate lookup, bad stream refusal). The real TV has **not** run.
 - **Real services:** no call was made to the real TorBox API or a real addon from this environment; the stand-ins model the documented responses. The real Torrentio was only checked for its manifest and its empty `tmdb:` answer.
+
+The GitHub TV run for the first commit failed in "Test against a simulated TV": one existing search test timed out because the shared Movie Database stand-in returned the new Sample Matrix result for every search, which moved the focus. The stand-in now answers only titles that match the query, and the suite passes.
 - **Real devices:** nothing has run on an iPad, iPhone or LG TV.
