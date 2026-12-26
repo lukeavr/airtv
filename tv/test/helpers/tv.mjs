@@ -189,6 +189,14 @@ export function startMovieDatabase() {
         results: Array.from({ length: 20 }, (_, index) => ({ id: page * 100 + index, title: `${name} ${page * 100 + index}`, release_date: '1974-05-01', genre_ids: [18], poster_path: `/x${page * 100 + index}.jpg` })),
       });
       movies.asked.push(url.pathname + url.search);
+      // A search answers with the titles whose name holds what was typed.
+      const query = (url.searchParams.get('query') ?? '').toLowerCase();
+      const searched = [
+        { id: 7, media_type: 'tv', name: 'Sea Life', first_air_date: '2020-01-01' },
+        { id: 1, media_type: 'person', name: 'Sample Actor' },
+        { id: 9, media_type: 'tv', name: 'Sea Shore', first_air_date: '1978-01-01', overview: 'A quiet beach.' },
+        { id: 603, media_type: 'movie', title: 'Sample Matrix', release_date: '1999-03-31' },
+      ].filter((item) => (item.title ?? item.name).toLowerCase().includes(query));
       const reply = {
         '/3/genre/movie/list': { genres: [{ id: 18, name: 'Drama' }, { id: 35, name: 'Comedy' }] },
         '/3/genre/tv/list': { genres: [{ id: 16, name: 'Animation' }] },
@@ -196,16 +204,7 @@ export function startMovieDatabase() {
         '/3/trending/movie/week': list('Popular', 3),
         '/3/discover/movie': list('Old', 3),
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
-        '/3/search/multi': {
-          page: 1,
-          total_pages: 1,
-          results: [
-            { id: 7, media_type: 'tv', name: 'Sea Life', first_air_date: '2020-01-01' },
-            { id: 1, media_type: 'person', name: 'Sample Actor' },
-            { id: 9, media_type: 'tv', name: 'Sea Shore', first_air_date: '1978-01-01', overview: 'A quiet beach.' },
-            { id: 603, media_type: 'movie', title: 'Sample Matrix', release_date: '1999-03-31' },
-          ],
-        },
+        '/3/search/multi': { page: 1, total_pages: 1, results: searched },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },
         '/3/tv/9/season/1': { episodes: [{ episode_number: 1, name: 'Low tide' }] },
         '/3/tv/7': {
