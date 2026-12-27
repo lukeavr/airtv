@@ -206,13 +206,29 @@ export function startMovieDatabase() {
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
         '/3/search/multi': { page: 1, total_pages: 1, results: searched },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },
-        '/3/tv/9/season/1': { episodes: [{ episode_number: 1, name: 'Low tide' }] },
+        '/3/tv/9/season/1': { episodes: [{ episode_number: 1, name: 'Low tide', runtime: 30, air_date: '1978-01-01' }] },
+        '/3/tv/9/season/0': { episodes: [{ episode_number: 1, name: 'Shore special', runtime: 15, air_date: '1978-02-01' }] },
         '/3/tv/7': {
           episode_run_time: [42],
           credits: { cast: [{ name: 'Sample Actor' }] },
           content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-G' }] },
+          seasons: [{ season_number: 0 }, { season_number: 1 }, { season_number: 2 }, { season_number: 3 }],
         },
-        '/3/tv/7/season/2': { episodes: [{ episode_number: 1, name: 'High tide', overview: 'The water comes up.', runtime: 41 }] },
+        '/3/tv/7/season/1': { episodes: [
+          { episode_number: 1, name: 'Low water', runtime: 40, air_date: '2020-01-01' },
+          { episode_number: 2, name: 'Still water', runtime: 40, air_date: '2020-01-08' },
+          { episode_number: 3, name: 'Stream only', runtime: 39, air_date: '2020-01-15' },
+        ] },
+        '/3/tv/7/season/2': { episodes: [
+          { episode_number: 1, name: 'High tide', overview: 'The water comes up.', runtime: 41, air_date: '2020-06-01' },
+          { episode_number: 2, name: 'Ebb tide', runtime: 42, air_date: '2020-06-08' },
+        ] },
+        '/3/tv/7/season/3': { episodes: [{ episode_number: 1, name: 'Deep water', runtime: 44, air_date: '2021-05-01' }] },
+        '/3/tv/7/season/0': { episodes: [
+          { episode_number: 1, name: 'Behind the scenes', runtime: 12, air_date: '2020-02-01' },
+          { episode_number: 2, name: 'Holiday special', runtime: 45, air_date: '2020-12-25' },
+          { episode_number: 3, name: 'Making of the sea', runtime: 90, air_date: '2021-01-01' },
+        ] },
         '/3/movie/603/external_ids': { imdb_id: 'tt0133093' },
         '/3/tv/7/external_ids': { imdb_id: 'tt0000007' },
       }[url.pathname];

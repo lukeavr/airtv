@@ -345,7 +345,7 @@ struct VideoRow: View {
 }
 
 extension View {
-    func videoMenu(_ video: Video) -> some View { modifier(VideoMenu(video: video)) }
+    func videoMenu(_ video: Video, showsShow: Bool = false) -> some View { modifier(VideoMenu(video: video, showsShow: showsShow)) }
 }
 
 /// What touch and hold offers on a video.
@@ -353,6 +353,8 @@ private struct VideoMenu: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     var video: Video
+    /// Whether the menu offers the show's page, as it does in Continue Watching.
+    var showsShow = false
     @State private var showsFileName = false
 
     func body(content: Content) -> some View {
@@ -364,6 +366,9 @@ private struct VideoMenu: ViewModifier {
                 let card = catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
                 let place = catalogue.entry(for: video.id).flatMap(\.place)
                 if let card {
+                    if showsShow, card.kind == .show {
+                        Button("Go to show", systemImage: "tv") { navigation.path.append(card.route) }
+                    }
                     FilesButton(card: card, place: place)
                     WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
                 } else if record?.watched == true {

@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// How long a show's Specials have to be. A Special with no length counts as any length.
+private enum SpecialLength: String, CaseIterable, Identifiable {
+    case any, short, medium, long
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: "Any length"
+        case .short: "Under 30 min"
+        case .medium: "30 to 60 min"
+        case .long: "Over 60 min"
+        }
+    }
+}
+
 /// A movie or show: a large picture, what it is about, its episodes and the people in it.
 struct TitleView: View {
     @Environment(AppModel.self) private var app
@@ -11,6 +27,7 @@ struct TitleView: View {
     @State private var episodes: [Int: [EpisodeDetails]] = [:]
     @State private var showsAll = false
     @State private var fixes = false
+    @State private var specialLength = SpecialLength.any
     private let titles = TitleStore.shared
 
     private static let margin = 28.0
@@ -21,6 +38,7 @@ struct TitleView: View {
                 VStack(alignment: .leading, spacing: 36) {
                     top(card)
                     if card.kind == .show, !seasonNumbers(card).isEmpty { seasons(card) }
+                    if card.kind == .show, hasSpecialEpisodes(card), season != 0 { specialsSection(card) }
                     if let details { people(details) }
                     about(card)
                 }
@@ -55,20 +73,46 @@ struct TitleView: View {
                 guard let season, episodes[season] == nil, let title = card.summary?.id else { return }
                 episodes[season] = await titles.episodes(title, season: season)
             }
+            .task(id: hasSpecials(card)) {
+                guard hasSpecials(card), season != 0, episodes[0] == nil, let title = card.summary?.id else { return }
+                episodes[0] = await titles.episodes(title, season: 0)
+            }
         } else {
             ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
         }
     }
 
-    /// The seasons in TorBox, or every season for a show that is not there.
+    /// The seasons in TorBox and The Movie Database, with Specials last.
     private func seasonNumbers(_ card: TitleCard) -> [Int] {
-        guard card.entries.isEmpty else { return card.seasons }
-        // Specials come last.
-        return (details?.seasons.map(\.number) ?? []).sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
+        let all = Set(card.seasons).union(details?.seasons.map(\.number) ?? [])
+        return all.sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
     }
 
     private func episodeNumbers(_ card: TitleCard, _ season: Int) -> [Int] {
-        card.entries.isEmpty ? episodes[season]?.map(\.number) ?? [] : card.episodes(in: season)
+        Set(card.episodes(in: season)).union(episodes[season]?.map(\.number) ?? []).sorted()
+    }
+
+    private func hasSpecials(_ card: TitleCard) -> Bool {
+        seasonNumbers(card).contains(0)
+    }
+
+    private func hasSpecialEpisodes(_ card: TitleCard) -> Bool {
+        !episodeNumbers(card, 0).isEmpty
+    }
+
+    /// The Specials whose length matches the chosen filter. Those with no known length are always shown.
+    private func specials(_ card: TitleCard) -> [Int] {
+        let all = episodeNumbers(card, 0)
+        guard specialLength != .any else { return all }
+        return all.filter { number in
+            guard let minutes = episodes[0]?.first(where: { $0.number == number })?.minutes else { return true }
+            switch specialLength {
+            case .any: return true
+            case .short: return minutes < 30
+            case .medium: return minutes >= 30 && minutes <= 60
+            case .long: return minutes > 60
+            }
+        }
     }
 
     // MARK: The top
@@ -105,7 +149,7 @@ struct TitleView: View {
         HStack(spacing: 12) {
             if let year = card.year { Text(String(year)) }
             if card.kind == .show {
-                let count = seasonNumbers(card).count
+                let count = seasonNumbers(card).filter { $0 != 0 }.count
                 if count > 0 { Text(count == 1 ? "1 season" : "\(count) seasons") }
             } else if let minutes = details?.minutes, minutes > 0 {
                 Text(length(minutes))
@@ -177,24 +221,40 @@ struct TitleView: View {
         let all = seasonNumbers(card)
         let shown = season ?? all[0]
         return VStack(alignment: .leading, spacing: 16) {
-            Menu {
-                Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
-                    ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+            HStack(spacing: 20) {
+                Menu {
+                    Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
+                        ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+                    }
+                    if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(name(ofSeason: shown)).font(.title2.bold())
+                        if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                    }
                 }
-                if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(name(ofSeason: shown)).font(.title2.bold())
-                    if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                .disabled(all.count < 2 && card.entries.isEmpty)
+                .foregroundStyle(.white)
+                if hasSpecialEpisodes(card) {
+                    Menu {
+                        Picker("Length", selection: $specialLength) {
+                            ForEach(SpecialLength.allCases) { option in Text(option.title).tag(option) }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(specialLength.title).font(.title2.bold())
+                            Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityLabel("Length, \(specialLength.title)")
+                    .foregroundStyle(.white)
                 }
             }
-            .disabled(all.count < 2 && card.entries.isEmpty)
-            .foregroundStyle(.white)
             .padding(.horizontal, Self.margin)
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 18) {
-                        ForEach(episodeNumbers(card, shown), id: \.self) { number in
+                        ForEach(shown == 0 ? specials(card) : episodeNumbers(card, shown), id: \.self) { number in
                             EpisodeCard(card: card, season: shown, number: number, details: episodes[shown]?.first { $0.number == number }).id(number)
                         }
                     }
@@ -203,13 +263,35 @@ struct TitleView: View {
                 .scrollIndicators(.hidden)
                 .task(id: shown) {
                     let current = card.current(app.positions)
-                    let target = current?.season == shown ? current?.episode : card.episodes(in: shown).first
+                    let target = current?.season == shown ? current?.episode : episodeNumbers(card, shown).first
                     // The row has to be laid out before it can move. This ends when the page closes.
                     try? await Task.sleep(for: .milliseconds(20))
                     if let target, !Task.isCancelled { scroll.scrollTo(target, anchor: .leading) }
                 }
             }
         }
+    }
+
+    /// The show's Specials, also those that are not in TorBox, below its episodes.
+    private func specialsSection(_ card: TitleCard) -> some View {
+        let all = specials(card)
+        return VStack(alignment: .leading, spacing: 16) {
+            Text("Specials").font(.title2.bold()).padding(.horizontal, Self.margin)
+            if all.isEmpty {
+                Text("Nothing matches this length.").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, Self.margin)
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 18) {
+                        ForEach(all, id: \.self) { number in
+                            EpisodeCard(card: card, season: 0, number: number, details: episodes[0]?.first { $0.number == number }).id(number)
+                        }
+                    }
+                    .padding(.horizontal, Self.margin)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .foregroundStyle(.white)
     }
 
     private func name(ofSeason number: Int) -> String {
@@ -342,6 +424,9 @@ private struct EpisodeCard: View {
                         Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
                     }
                     if let minutes = details?.minutes { Text(length(minutes)).font(.caption).foregroundStyle(.secondary) }
+                    if let aired = details?.aired, let shown = airDate(aired) {
+                        Text("First released \(shown)").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(width: width, alignment: .topLeading)
@@ -364,6 +449,11 @@ private struct EpisodeCard: View {
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+/// A date such as 2020-03-01, written out in the device's language.
+private func airDate(_ text: String) -> String? {
+    (try? Date("\(text)T12:00:00Z", strategy: .iso8601))?.formatted(date: .long, time: .omitted)
 }
 
 /// Finds the right title by hand. It starts with titles that share words with the card.

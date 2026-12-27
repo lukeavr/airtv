@@ -194,7 +194,7 @@ struct ContinueCard: View {
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .videoMenu(video)
+        .videoMenu(video, showsShow: card?.kind == .show)
         .accessibilityElement(children: .combine)
     }
 }

@@ -9,6 +9,10 @@ struct StremioStream: Identifiable, Equatable, Sendable {
     /// Such as "4K, HDR".
     var quality: String
     var seeders: Int?
+    /// The release's languages, such as flags or "Multi Audio", capped so that the list stays short.
+    var languages: [String] = []
+    /// Whether the addon says the stream has subtitles.
+    var subtitles = false
     /// In bytes.
     var size: Int64?
     /// The torrent's hash, in lowercase hex.
@@ -123,11 +127,14 @@ enum StremioRule {
             guard !shown.isEmpty else { return nil }
             var index = (item["fileIdx"] as? NSNumber).flatMap { $0.intValue >= 0 ? $0.intValue : nil }
             if index == nil { index = link?.fileIndex }
+            let languages = streamLanguages(title)
             return StremioStream(
                 addon: addon,
                 title: shown,
                 quality: Title.quality(of: all),
                 seeders: seeders(all),
+                languages: languages,
+                subtitles: hasSubtitles(hints),
                 size: size(all, hints["videoSize"] as? NSNumber),
                 hash: hash,
                 magnet: magnet ?? magnetLink(hash: hash, name: fileName ?? shown, trackers: trackers(item)),
@@ -135,6 +142,52 @@ enum StremioRule {
                 fileName: fileName
             )
         }
+    }
+
+    /// How many languages of one stream are shown beside the peers, before the rest are counted.
+    static let shownLanguages = 3
+    private static let languageLabels: Set<String> = ["dubbed", "multi audio", "multi subs", "dual audio"]
+
+    /// A flag such as 🇬🇧, made of two regional indicator symbols.
+    static func isFlag(_ text: String) -> Bool {
+        let scalars = Array(text.filter { !$0.isWhitespace }.unicodeScalars)
+        guard scalars.count >= 2, scalars.count % 2 == 0 else { return false }
+        return scalars.allSatisfy { $0.value >= 0x1F1E6 && $0.value <= 0x1F1FF }
+    }
+
+    private static func isLanguageToken(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        if languageLabels.contains(trimmed.lowercased()) || isFlag(trimmed) { return true }
+        // A language name with no flag in Torrentio's table, such as "afrikaans".
+        guard trimmed.range(of: "^[A-Za-z][A-Za-z -]{2,20}$", options: .regularExpression) != nil else { return false }
+        return trimmed.range(of: "(?i)\\b(?:mkv|mp4|avi|mov|webm|torrent)\\b", options: .regularExpression) == nil
+    }
+
+    /// The languages Torrentio names in the last line of a stream's title, such as "🇬🇧 / 🇷🇺 / Multi Subs".
+    static func streamLanguages(_ title: String) -> [String] {
+        let lines = title.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let last = lines.last, !last.contains("👤"), !last.contains("💾"), !last.contains("⚙") else { return [] }
+        let tokens = last.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !tokens.isEmpty, tokens.allSatisfy(isLanguageToken) else { return [] }
+        // A plain word on its own could be a file name, so one of them has to be a flag or an addon label.
+        guard tokens.contains(where: { isFlag($0) || languageLabels.contains($0.lowercased()) }) else { return [] }
+        return Array(tokens.prefix(20))
+    }
+
+    /// The languages as the list shows them: the first few, then how many were left out.
+    static func languageLine(_ languages: [String]) -> String {
+        guard !languages.isEmpty else { return "" }
+        let shown = languages.prefix(shownLanguages).joined(separator: " ")
+        let rest = languages.count - shownLanguages
+        return rest > 0 ? "\(shown) +\(rest)" : shown
+    }
+
+    /// Whether subtitles are known to be available for the stream: Torrentio with a TorBox key sets `behaviorHints.videoHash`
+    /// to the file's OpenSubtitles hash. Streams without it get no subtitle mark.
+    static func hasSubtitles(_ hints: [String: Any]) -> Bool {
+        guard let hash = hints["videoHash"] as? String else { return false }
+        return !hash.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The torrent's hash, in lowercase hex, from `infoHash` or from a magnet's `xt=urn:btih:`.

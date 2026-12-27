@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What a title's addon Play button opens: the streams the addons offer, and the wait while a chosen one is added to TorBox.
 struct StremioView: View {
@@ -98,7 +99,21 @@ struct StremioView: View {
             }
             HStack(spacing: 12) {
                 if let seeders = stream.seeders {
-                    Label("\(seeders)", systemImage: "person.2.fill").accessibilityLabel("\(seeders) seeders")
+                    HStack(spacing: 2) {
+                        Image(systemName: "person.2.fill")
+                        Text("\(seeders)")
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(seeders) seeders")
+                }
+                if !stream.languages.isEmpty {
+                    Text(StremioRule.languageLine(stream.languages))
+                        .lineLimit(1)
+                        .accessibilityLabel("Languages: \(stream.languages.joined(separator: ", "))")
+                }
+                if stream.subtitles {
+                    Image(systemName: "captions.bubble")
+                        .accessibilityLabel("Subtitles")
                 }
                 if let size = stream.size { Text(size.formatted(.byteCount(style: .file))) }
                 if !stream.addon.isEmpty { Text(stream.addon).lineLimit(1) }
@@ -121,7 +136,10 @@ struct StremioView: View {
                     Button("Close") { self.adding = nil }
                 }
             }
+            .foregroundStyle(.primary)
             .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground))
         } else {
             VStack(spacing: 20) {
                 ProgressView().controlSize(.large)
@@ -132,7 +150,10 @@ struct StremioView: View {
                 }
                 .buttonStyle(.bordered)
             }
+            .foregroundStyle(.primary)
             .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground))
         }
     }
 
@@ -182,8 +203,30 @@ private struct StremioSheet: ViewModifier {
                     pending = video
                     isPresented = false
                 }
+                .stremioAppearance()
             }
         }
+    }
+}
+
+private extension View {
+    /// The stream sheet follows the device's light or dark mode, not the dark mode a title page sets for its artwork.
+    func stremioAppearance() -> some View {
+        modifier(StremioAppearance())
+    }
+}
+
+private struct StremioAppearance: ViewModifier {
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, deviceScheme)
+    }
+
+    /// The device's own mode, read from the window, because the environment can be fixed to dark by the presenter.
+    private var deviceScheme: ColorScheme {
+        let style = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first?.traitCollection.userInterfaceStyle
+        return style == .dark ? .dark : .light
     }
 }
 

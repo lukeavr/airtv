@@ -92,6 +92,26 @@ import Testing
         #expect(linked[0].magnet.contains("xt=urn:btih:03dd34fea0ff15a451c1723062a901aa3a0ad458"))
     }
 
+    @Test func languagesAndSubtitles() throws {
+        // Languages are the last line of Torrentio's title; the app shows three, then counts the rest.
+        #expect(StremioRule.streamLanguages("Film\n👤 5 💾 1 GB ⚙️ x\n🇬🇧 / 🇷🇺") == ["🇬🇧", "🇷🇺"])
+        #expect(StremioRule.streamLanguages("Film\n👤 5 💾 1 GB ⚙️ x\nMulti Audio / 🇬🇧 / 🇮🇹 / 🇵🇹 / 🇰🇷 / 🇨🇳") == ["Multi Audio", "🇬🇧", "🇮🇹", "🇵🇹", "🇰🇷", "🇨🇳"])
+        #expect(StremioRule.streamLanguages("Film 2160p\n👤 5 💾 1 GB ⚙️ x").isEmpty)
+        #expect(StremioRule.streamLanguages("just a filename.mkv").isEmpty)
+        #expect(StremioRule.languageLine(["🇬🇧"]) == "🇬🇧")
+        #expect(StremioRule.languageLine(["🇬🇧", "🇷🇺", "🇮🇹", "🇫🇷"]) == "🇬🇧 🇷🇺 🇮🇹 +1")
+        #expect(StremioRule.languageLine([]) == "")
+        // A subtitle mark only when Torrentio with TorBox names the file's OpenSubtitles hash.
+        #expect(StremioRule.hasSubtitles(["videoHash": "abc123"]))
+        #expect(!StremioRule.hasSubtitles(["filename": "Film.mkv"]))
+        #expect(!StremioRule.hasSubtitles(["videoHash": "  "]))
+        let marked = try StremioRule.parse(Data(#"{"streams":[{"name":"Torrentio\n4k HDR","title":"Film 2160p\n👤 5 💾 9 GB\n🇬🇧 / 🇷🇺 / 🇮🇹 / 🇫🇷","infoHash":"61065EA115B7CC3E8DB9FB5AB1F6F327F08BD1C9","behaviorHints":{"videoHash":"abc"}},{"name":"Torrentio\n1080p","title":"Film 1080p\n👤 3 💾 2 GB","infoHash":"03dd34fea0ff15a451c1723062a901aa3a0ad458"}]}"#.utf8))
+        #expect(marked[0].languages == ["🇬🇧", "🇷🇺", "🇮🇹", "🇫🇷"])
+        #expect(marked[0].subtitles)
+        #expect(marked[1].languages.isEmpty)
+        #expect(!marked[1].subtitles)
+    }
+
     @Test func qualityAndSize() {
         #expect(Title.quality(of: "The.Matrix.1999.2160p.HDR.TrueHD.Atmos") == "4K, HDR, Atmos")
         #expect(Title.quality(of: "2160p DV Remux") == "4K, Dolby Vision, Remux")

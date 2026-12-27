@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.1**
+**Version 12.2**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -202,7 +202,7 @@ The app has seven screens. The iPad uses a sidebar with a list beside it; the iP
 | TV remote | Replaces the player after handoff: title, live position, play/pause, skip, scrub, tracks, volume, Play here and Stop. Swipe down to close it; the video plays on. |
 | Settings | TorBox key, paired TV, key for The Movie Database, Stremio addons, name of your wake shortcut, default audio and subtitle languages, clear saved data, share a problem report. |
 
-**Title page.** This screen follows the layout of Apple’s TV app: a large picture, the genres, year, age rating, score and a short description, with a Play or Resume button. A show opens at the season and episode you watched last. Below are the cast and crew and further details. Touch and hold an episode, season or title card, or hold OK on the TV, to browse its files or mark it, or everything up to it, as watched.
+**Title page.** This screen follows the layout of Apple’s TV app: a large picture, the genres, year, age rating, score and a short description, with a Play or Resume button. A show opens at the season and episode you watched last; every season and episode from TorBox and The Movie Database is listed, and an episode not in TorBox opens the stream list. A separate Specials section sits below the episodes, with a length filter beside the season menu, and Specials remain in the season menu too. Each episode shows its first release date below its runtime. Below are the cast and crew and further details. Touch and hold an episode, season or title card, or hold OK on the TV, to browse its files or mark it, or everything up to it, as watched; an episode in Continue Watching also offers **Go to show**.
 
 **Player behaviour.** Controls hide after three seconds. Double-tapping the left or right side skips 10 seconds, with a ripple at each tap and the total shown. A two-finger tap pauses or resumes. Swiping up or down changes the volume on the right and the brightness on the left. Control Centre and the lock screen show the title, episode, series and poster, and control the video. If a file has only DTS or TrueHD audio, the TV icon explains that it can only play on this device.
 
@@ -210,7 +210,7 @@ The app has seven screens. The iPad uses a sidebar with a list beside it; the iP
 
 **First run.** Enter the TorBox key, see your files, and start watching. TV pairing is offered the first time you tap the TV icon.
 
-**Stremio addons.** Settings has a Stremio addons row where add-ons are added by address, tested and removed. An add-on’s own name is shown once it answers. The add-ons go to the TV and are kept there, like the key for The Movie Database. A title that is not in TorBox shows **Play** in place of “Not in TorBox” when any add-on is added. Play opens the title’s streams, each with its title, quality, seeders, size and add-on. A chosen stream is added to TorBox: a cached one is ready at once, and an uncached one is queued, started and waited for. Both show “Adding to Torbox, please wait.” Addresses, streams and titles are never logged.
+**Stremio addons.** Settings has a Stremio addons row where add-ons are added by address, tested and removed. An add-on’s own name is shown once it answers. The add-ons go to the TV and are kept there, like the key for The Movie Database. A title that is not in TorBox shows **Play** in place of “Not in TorBox” when any add-on is added. Play opens the title’s streams, each with its title, quality, seeders, size, languages and add-on; the languages sit right of the peers, at most three then a count, and a subtitle icon shows when the add-on gives a `videoHash`. A chosen stream is added to TorBox: a cached one is ready at once, and an uncached one is queued, started and waited for. Both show “Adding to Torbox, please wait.”, in light or dark mode on the iPad. Addresses, streams and titles are never logged.
 
 Torrentio, set up with a TorBox key, answers only debrid links of the form `resolve/torbox/<key>/<hash>/<name>/<index>/<file>`, with no info hash of its own. AirTV reads the hash and file index from that link, so those streams can be added to TorBox like any other torrent. The add-on’s own direct links, such as its error videos, are ignored. On the iPad and iPhone the only play mark on an Explore card is the one at the top right of the picture, shown when the title is in TorBox; the card opens the title’s page, where Play is offered.
 
@@ -384,6 +384,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 12.2 | 27 Dec 2026 | The add-on wait screen follows the device’s light or dark mode on the iPad. An episode in Continue Watching offers **Go to show**, above Browse TorBox files. Every season and episode is listed, with a separate Specials section and a length filter beside the season menu. Episodes show their first release date. Explore cards are all one size. Streams show their languages and a subtitle icon when the add-on knows it. | Your notes after testing the Stremio build | D9: the light-mode wait screen and Explore card sizes; D18: every season, Specials, languages and subtitles |
 | 12.1 | 26 Dec 2026 | Streams from an add-on set up with a TorBox key are read from its resolve links, so they are no longer shown as empty. Explore cards keep one play mark, at the top right of the picture. On the TV, Play comes first and Back is on its right. | Your notes after testing the first build | None |
 | 12.0 | 26 Dec 2026 | Read-only Stremio add-ons: add, test and remove an add-on in both apps, sync it to the TV, and play a title that is not in TorBox through its streams. TorBox calls to add cached and uncached torrents. | You asked for read-only Stremio addon support | D18 added |
 | 11.0 | 25 Dec 2026 | Buttons to skip intros and credits, Next episode across folders, more lists in Explore, and Trakt as a second place to look titles up, in build 0.16. | Your notes after testing build 0.14 | D12: Play next follows the show’s episodes instead of the folder. It still needs a tap. |

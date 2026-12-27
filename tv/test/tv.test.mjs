@@ -672,6 +672,129 @@ test('a bad addon address is refused, and an unknown one does not answer with it
   assert.equal(unknown.returnValue, false);
 });
 
+test('every season and episode is shown, with Specials and their length filter', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const hold = async (id) => {
+    await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);
+    await tv.page.keyboard.down('Enter');
+    await tv.page.keyboard.down('Enter');
+    await until('the menu', () => tv.page.evaluate(() => document.querySelector('.choice')));
+    await tv.page.keyboard.up('Enter');
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent));
+  };
+  // Back to the show in TorBox, with its TorBox seasons and the ones only The Movie Database has.
+  await open('search');
+  await tv.page.keyboard.type('sea life');
+  await until('the result', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:7"]')));
+  await open('found:show:7');
+  await until('the page of the show', () => tv.page.evaluate(() => !!document.querySelector('[data-id="season:1"]')));
+  const seasons = await tv.page.evaluate(() => Array.from(document.querySelectorAll('[data-id^="season:"]'), (node) => node.dataset.id));
+  assert.deepEqual(seasons, ['season:1', 'season:2', 'season:3', 'season:0'], 'Specials come last, as before');
+  assert.match(await tv.text(), /3 seasons/, 'Specials are not counted as a season');
+  // Season 3 has no file in TorBox, but its episode comes from The Movie Database and asks the addons for streams.
+  await open('season:3');
+  await until('the episode not in TorBox', async () => (await tv.text()).includes('Deep water'));
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:3:1"]')?.textContent.includes('Deep water')), true);
+  addon.streams['tt0000007:3:1'] = [{ name: 'Sample Addon\n1080p', title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB', infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458', fileIdx: 1, behaviorHints: { filename: 'Deep.water.mkv' } }];
+  await tv.page.evaluate(() => document.querySelector('[data-id="episode:3:1"]').click());
+  await until('the streams for the episode', async () => (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  await tv.key('Escape');
+  await until('the show again', async () => (await tv.text()).includes('Deep water'));
+  // Season 1 shows the episodes The Movie Database has that are not in TorBox.
+  await open('season:1');
+  await until('the episodes of season 1', async () => (await tv.text()).includes('Stream only'));
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:1:3"]')?.textContent.includes('Stream only')), true);
+  // The first episode's first release is below its runtime.
+  const air = await tv.page.evaluate(() => document.querySelector('[data-id="episode:1:1"] .air')?.textContent);
+  assert.match(air, /^First released .*2020$/);
+  // Specials are listed below the episodes, with a length filter beside the season buttons.
+  assert.match(await tv.text(), /Specials/);
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:1"] .name')?.textContent), 'Behind the scenes');
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:2"] .name')?.textContent), 'Holiday special');
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:3"] .name')?.textContent), 'Making of the sea');
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="length"]')), true);
+  await open('length');
+  await until('the lengths', async () => (await tv.text()).includes('Under 30 min'));
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent.includes('Under 30 min')).click());
+  await until('the short special only', async () => (await tv.text()).includes('Behind the scenes') && !(await tv.text()).includes('Holiday special'));
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="episode:0:1"]') && !document.querySelector('[data-id="episode:0:2"]')), true);
+  await open('length');
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent.includes('Over 60 min')).click());
+  await until('the long special only', async () => (await tv.text()).includes('Making of the sea') && !(await tv.text()).includes('Behind the scenes'));
+  // Specials can still be chosen in the season menu.
+  await open('season:0');
+  await until('the specials season', async () => (await tv.text()).includes('Making of the sea'));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('section.specials').length), 0, 'Specials are not repeated when chosen');
+  // Back to the library.
+  for (let press = 0; press < 2; press += 1) await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  // "Go to show" is in the episode's menu from Continue Watching, above Browse TorBox files.
+  const menu = await hold('continue:torrent:8:4');
+  assert.deepEqual(menu.slice(0, 3), ['Play from the beginning', 'Go to show', 'Browse TorBox files']);
+  await tv.key('Escape');
+  await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:8:4"]').focus());
+  await hold('continue:torrent:8:4');
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'Go to show').click());
+  await until('the page of the show from Continue Watching', async () => (await tv.text()).includes('Sea Life') && (await tv.text()).includes('Season 2'));
+  await open('season:2');
+  await until('the second season', async () => (await tv.text()).includes('High tide'));
+  await tv.key('Escape');
+  await until('the library at the end', async () => (await tv.text()).includes('Recently added'));
+  // Holding an episode inside the show does not offer Go to show.
+  await open('show:show:7');
+  await open('season:2');
+  await until('the show page', async () => /High tide/.test(await tv.text()));
+  const inside = await hold('episode:2:1');
+  assert.ok(!inside.includes('Go to show'));
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await until('the library at the very end', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('streams show their languages and a subtitle mark when Torrentio knows them', async () => {
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="found:movie:603"]').click());
+  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Play'));
+  addon.streams.tt0133093 = [
+    {
+      name: 'Torrentio\n4k HDR',
+      title: 'Sample Matrix 1999 2160p HDR\n👤 120 💾 18 GB\n🇬🇧 / 🇷🇺 / 🇮🇹 / 🇫🇷',
+      infoHash: '61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9',
+      behaviorHints: { filename: 'Sample.Matrix.2160p.mkv', videoHash: 'abc123' },
+    },
+    {
+      name: 'Torrentio\n1080p',
+      title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB',
+      infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458',
+      behaviorHints: { filename: 'Sample.Matrix.1080p.mkv' },
+    },
+  ];
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR'));
+  const first = await tv.page.evaluate(() => {
+    const node = document.querySelector('[data-id="stream:0"]');
+    return { peer: node?.querySelector('.peers')?.textContent, languages: node?.querySelector('.languages')?.textContent, subs: !!node?.querySelector('.facts .icon') };
+  });
+  assert.deepEqual(first, { peer: '👤 120', languages: '🇬🇧 🇷🇺 🇮🇹 +1', subs: true });
+  const second = await tv.page.evaluate(() => {
+    const node = document.querySelector('[data-id="stream:1"]');
+    return { languages: node?.querySelector('.languages')?.textContent, subs: !!node?.querySelector('.facts .icon') };
+  });
+  assert.deepEqual(second, { languages: undefined, subs: false });
+  await tv.key('Escape');
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
+  await tv.key('Escape');
+  await until('the search', async () => (await tv.text()).includes('Search'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
   ipad.send('tv.rename', { tvName: 'Bedroom TV' });
   await until('the new name', async () => (await tv.text()).includes('Bedroom TV'));

@@ -100,6 +100,7 @@ main.library { position: absolute; left: 0; top: 0; width: 1920px; height: 1080p
 .watched svg { position: absolute; right: 14px; top: 14px; width: 56px; height: 52px; }
 .still .left { font-size: 26px; color: #C2C5CC; margin-top: 4px; }
 .episode .left { margin-top: 16px; }
+.episode .air { font-size: 26px; color: #C2C5CC; margin-top: 2px; }
 .episode .name { margin-top: 2px; }
 .episode .overview { font-size: 25px; line-height: 1.3; color: #C2C5CC; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
@@ -161,6 +162,9 @@ input.search::placeholder { color: #A9ACB4; }
 .stream span { display: block; }
 .stream .detail { font-size: 34px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
 .stream .quiet { font-size: 28px; color: #C2C5CC; margin-top: 4px; }
+.stream .quiet.facts { display: flex; align-items: center; gap: 18px; }
+.stream .quiet.facts .icon { width: 36px; height: 36px; }
+.stream .quiet.facts .icon svg { width: 36px; height: 36px; }
 .stream:focus .quiet { color: #4A4D54; }
 .adding .spinner { display: block; margin: 0 auto 48px; }
 .adding h1 { font-size: 64px; max-width: 1600px; }

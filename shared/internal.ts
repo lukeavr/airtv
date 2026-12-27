@@ -30,7 +30,7 @@ export interface About {
   /** Every season of a show, with the specials last. */
   seasons: number[];
   /** The episodes of the season asked for. */
-  episodes: { number: number; name: string; overview: string; still?: string; minutes?: number }[];
+  episodes: { number: number; name: string; overview: string; still?: string; minutes?: number; aired?: string }[];
 }
 
 /** A part of a video that can be skipped. Times are in seconds. */

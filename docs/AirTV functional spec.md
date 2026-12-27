@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.1 (1.0 approved)**
+**Version 12.2 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -163,7 +163,7 @@ The title is made from the file name in this order:
 | Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
 | Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with an amber tick with a black border at the top right. A show’s poster gets this once every episode you have is watched. |
 | Order | Most recently watched first, up to 20 videos |
-| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. |
+| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Go to show**, above Browse TorBox files. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. |
 
 A position record holds the file ID, title, folder, position, length, watched mark, the time it changed and the device name. When two devices differ, the most recent change wins. Each device compares clocks when it connects, so a wrong clock on the TV does not cause mistakes.
 
@@ -235,7 +235,8 @@ Six titles are looked up at a time, and the library updates after every 40. Each
 | Top | Large picture, name, up to 3 genres, year, age rating (US), score, and length or number of seasons |
 | Buttons | **Play** or **Resume** with the time left, from the beginning, and the trailer on YouTube. A title or episode that is not in TorBox has **Play** through the Stremio addons when any are added |
 | Description | 3 lines; tap to read all of it |
-| Episodes | A season menu and a row of episodes, each with a picture, name, description, length and progress. Only episodes you have in TorBox appear. |
+| Episodes | A season menu and a row of episodes, each with a picture, name, description, length, first release date and progress. Every season and episode of a show is listed, from TorBox and The Movie Database, including those not in TorBox. Choosing an episode that is not in TorBox opens the stream list (see Stremio addons). |
+| Specials | A separate Specials section below the episodes, listing every Special from The Movie Database even when it is not in TorBox. A length menu beside the season menu filters them: Any length, Under 30 min, 30 to 60 min, Over 60 min. Specials are still in the season menu too. |
 | Cast and crew | Directors and writers, or creators, then up to 20 actors |
 | About | Tagline, original title, release date, status, genres, studio or network, languages, country, and the number and size of your files |
 
@@ -252,7 +253,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 | Rows | Movies and TV shows people are watching; Because you watched, for the last two titles; In cinemas; New to watch at home, released in the last 90 days in the United States; Coming soon, in the next 120 days; New episodes this week; Highest rated movies and TV shows; Hidden gems, rated 7.3 or higher by 150 to 900 people. A row opens as a full list. |
 | Movies and TV shows | Every title, most popular first, by genre, decade back to the 1920s, theme from a fixed list of 34, lowest rating with at least 50 votes, and language |
 | Search bar | Movies and TV shows by name, a moment after you stop typing. People are left out. |
-| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card |
+| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card. Every card is the same size, with room reserved for two lines of name and one of details |
 
 - **A title you have** opens its usual page, where it plays.
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
@@ -290,6 +291,8 @@ Stremio addons are a read-only way to find a torrent for a title that is not in 
 
 - AirTV asks `stream/{movie|series}/tmdb:<number>[:S:E].json`. If the addon gives no streams for that ID, AirTV looks up the title’s IMDb ID through The Movie Database and asks `stream/{movie|series}/tt<number>[:S:E].json` as well. Torrentio answers an empty list for `tmdb:` IDs, so this second try is usual.
 - Only torrents are kept: an info hash, a magnet link, or a debrid link such as `resolve/torbox/<key>/<hash>/<name>/<index>/<file>`, whose hash and file index are read from the address. Torrentio answers only such links when it is set up with a TorBox key. Any other direct link is ignored. Each stream shows its title, quality, seeders, size and the addon’s name, sorted by quality, then seeders, then size. If an addon refuses or does not answer, its name and the reason are shown; an addon that does not know the title is not an error.
+- **Languages** are read from the last line of Torrentio’s title when it names only languages (flags such as 🇬🇧 or “Multi Audio”, “Dubbed”), and shown right after the number of peers. At most three are shown; any more are counted, such as “+2”. On the iPad and iPhone the gap between the peers icon and its number is tightened.
+- **Subtitles:** when the addon’s `behaviorHints` has a `videoHash` (Torrentio with a TorBox key sets the file’s OpenSubtitles hash), a subtitle icon is shown in the stream’s facts. Without it there is no icon.
 - An addon with a magnet that names no trackers gets four public trackers.
 
 ### Adding the torrent to TorBox
@@ -559,7 +562,7 @@ The TV app draws the screens and plays the video. The background service handles
 | Player | Full-screen video with a panel showing the title, “Continued from \<device name>”, position, audio, subtitles and pause |
 | Play next | Shown at the end when there is a next video: **Play next** and **Back**. It returns to Ready after 5 minutes. |
 | Error | One sentence with **Try again** and **Back** |
-| Title | Picture, year, age rating, score, genres, description and up to 6 actors. Play or Resume, From the beginning and Choose a file. A title that is not in TorBox has **Play** in place of “Not in TorBox” when addons are added, as do its episodes; Play comes first and Back is on its right. Shows add seasons and episodes, opening at the current one. Back returns to the same place in the library. |
+| Title | Picture, year, age rating, score, genres, description and up to 6 actors. Play or Resume, From the beginning and Choose a file. A title that is not in TorBox has **Play** in place of “Not in TorBox” when addons are added, as do its episodes; Play comes first and Back is on its right. Shows add every season and episode, from TorBox and The Movie Database, opening at the current one; an episode not in TorBox opens the stream list. A separate Specials section lists every Special, with a length filter beside the season buttons. Episode cards show the first release date below the runtime. Back returns to the same place in the library. |
 | Stremio addons | The addons kept on the TV, each with its name, host, Test and Remove. A field and Add addon add one here too. Back returns to Ready. |
 | Adding | The title and “Adding to Torbox, please wait.” while a chosen stream is added to TorBox. |
 
@@ -786,6 +789,13 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A46 | Choose a cached stream and an uncached stream from the addons | Each shows “Adding to Torbox, please wait.”; the cached one plays at once, the other when TorBox has it |
 | A47 | Choose the same stream twice | It plays again without being added twice |
 | A48 | Forget the last device, or clear saved data on the iPad | The TV forgets the addons too |
+| A49 | Open the addon wait screen on the iPad in light mode | All text is black on a white background |
+| A50 | Touch and hold an episode in Continue Watching on the iPad, and hold OK on it on the TV | **Go to show** is above Browse TorBox files, and opens the show’s page; no other menu changes |
+| A51 | Open a show on the iPad and the TV | Every season and episode from TorBox and The Movie Database is listed; an episode not in TorBox opens the stream list |
+| A52 | Open a show with Specials | A Specials section is below the episodes, a length filter sits beside the season menu, and Specials are also in the season menu |
+| A53 | Look at an episode where The Movie Database has its release date | The first release date is below the runtime, on the iPad and the TV |
+| A54 | Look at the Explore page on the iPad | All title cards are the same size |
+| A55 | Open the stream list for Torrentio streams | The languages are to the right of the peers, no more than three then a count; a subtitle icon shows when Torrentio gives a hash and is absent otherwise |
 
 ## Version history
 
@@ -793,6 +803,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.2 | 27 Dec 2026 | The addon wait screen follows light and dark mode on the iPad. An episode in Continue Watching has **Go to show**. Shows list every season and episode, with a Specials section and a length filter. Episodes show their first release date. Explore cards are all one size. Streams show their languages and, when known, a subtitle icon. A49 to A55 added. | Your notes after testing the Stremio build |
 | 12.1 | 26 Dec 2026 | A debrid resolve link from an addon is read as a torrent, so addons set up with a TorBox key show their streams. Explore cards keep one play mark, at the top right of the picture. On the TV, Play comes first and Back is on its right. | Your notes after testing the first build |
 | 12.0 | 26 Dec 2026 | Stremio addons added: adding, testing and removing an addon in Settings on the iPad and iPhone and on the TV, synced to the TV, and playing a title that is not in TorBox through an addon’s streams. TorBox calls for cached and uncached torrents. A44 to A48 added. | Your request for read-only Stremio addon support |
 | 11.1 | 26 Dec 2026 | Two details corrected to match the apps. The TV keeps the newest 3,000 watch positions, not 500. It learns its own start delay, beginning at 0.9 seconds, instead of using a fixed 0.4 seconds. | Found while writing the technical handover. The apps have not changed. |

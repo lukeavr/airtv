@@ -9,7 +9,8 @@ async function rules() {
 }
 
 test('Stremio rules: addon addresses, stream replies and torrent choices', async () => {
-  const { normalizeAddon, torrentHash, base32Hash, parseStreams, pickVideo, quality, resolveLink, streamPath } = await rules();
+  const { normalizeAddon, torrentHash, base32Hash, parseStreams, pickVideo, quality, resolveLink, streamPath, streamLanguages, hasSubtitles } = await rules();
+  const { languageLine } = await import(`data:text/javascript,${encodeURIComponent((await build({ entryPoints: ['../shared/streams.ts'], bundle: true, format: 'esm', write: false })).outputFiles[0].text)}`);
   assert.equal(normalizeAddon(' https://torrentio.strem.fun/manifest.json/ '), 'https://torrentio.strem.fun');
   assert.equal(normalizeAddon('https://example.com/addon/'), 'https://example.com/addon');
   assert.equal(normalizeAddon('https://example.com/addon/manifest.json'), 'https://example.com/addon');
@@ -61,4 +62,24 @@ test('Stremio rules: addon addresses, stream replies and torrent choices', async
   assert.equal(pickVideo(files, 2)?.id, 2, 'the chosen index');
   assert.equal(pickVideo(files, undefined, 'Film.720p.mkv')?.id, 2, 'the addon file name');
   assert.equal(pickVideo(files.filter(({ id }) => id !== 3)).id, 2, 'the sample is left out');
+  // Languages come from the last line of Torrentio's title, and are shown up to three, then counted.
+  assert.deepEqual(streamLanguages('Film\n👤 5 💾 1 GB ⚙️ x\n🇬🇧 / 🇷🇺'), ['🇬🇧', '🇷🇺']);
+  assert.deepEqual(streamLanguages('Film\n👤 5 💾 1 GB ⚙️ x\nMulti Audio / 🇬🇧 / 🇮🇹 / 🇵🇹 / 🇰🇷 / 🇨🇳'), ['Multi Audio', '🇬🇧', '🇮🇹', '🇵🇹', '🇰🇷', '🇨🇳']);
+  assert.deepEqual(streamLanguages('Film 2160p\n👤 5 💾 1 GB ⚙️ x'), [], 'the stats line is not languages');
+  assert.deepEqual(streamLanguages('just a filename.mkv'), [], 'a file name is not a language');
+  assert.equal(languageLine(['🇬🇧']), '🇬🇧');
+  assert.equal(languageLine(['🇬🇧', '🇷🇺', '🇮🇹', '🇫🇷']), '🇬🇧 🇷🇺 🇮🇹 +1');
+  assert.equal(languageLine(undefined), '');
+  // A subtitle mark only when Torrentio with TorBox names the file's OpenSubtitles hash.
+  assert.equal(hasSubtitles({ videoHash: 'abc123' }), true);
+  assert.equal(hasSubtitles({ filename: 'Film.mkv' }), false);
+  assert.equal(hasSubtitles({ videoHash: '  ' }), false);
+  const marked = parseStreams({ streams: [
+    { name: 'Torrentio\n4k HDR', title: 'Film 2160p\n👤 5 💾 9 GB\n🇬🇧 / 🇷🇺 / 🇮🇹 / 🇫🇷', infoHash: '61065EA115B7CC3E8DB9FB5AB1F6F327F08BD1C9', behaviorHints: { videoHash: 'abc' } },
+    { name: 'Torrentio\n1080p', title: 'Film 1080p\n👤 3 💾 2 GB', infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458' },
+  ] }, 'Torrentio');
+  assert.deepEqual(marked[0].languages, ['🇬🇧', '🇷🇺', '🇮🇹', '🇫🇷']);
+  assert.equal(marked[0].subtitles, true);
+  assert.equal(marked[1].languages, undefined);
+  assert.equal(marked[1].subtitles, undefined);
 });

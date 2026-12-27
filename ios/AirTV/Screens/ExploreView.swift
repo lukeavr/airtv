@@ -142,9 +142,9 @@ private struct ExploreGrid: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width * 1.5), spacing: 20, alignment: .top)], spacing: 24) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width), spacing: 20, alignment: .top)], spacing: 24) {
                 ForEach(loader.titles, id: \.id) { title in
-                    ExploreCard(title: title).onAppear {
+                    ExploreCard(title: title).frame(width: width).onAppear {
                         if title.id == loader.titles.last?.id { Task { await loader.more() } }
                     }
                 }
@@ -224,9 +224,9 @@ private struct ExploreCard: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2, reservesSpace: true)
                     Text([title.year.map(String.init), isInTorBox ? "In TorBox" : nil].compactMap { $0 }.joined(separator: ", "))
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1, reservesSpace: true)
                 }
             }
             .contentShape(.rect)

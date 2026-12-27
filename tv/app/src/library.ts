@@ -1,5 +1,6 @@
 import type { About, Card, ExploreQuery } from '../../../shared/internal';
 import type { FileRef, StremioAddon, StreamOffer, Title, TitleFile } from '../../../shared/protocol';
+import { languageLine } from '../../../shared/streams';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
@@ -16,7 +17,17 @@ type Page =
   | { name: 'list'; heading: string; query: ExploreQuery; focus?: string }
   | { name: 'search'; text: string; focus?: string }
   | { name: 'addons'; focus?: string }
-  | { name: 'title'; id: string; season?: number; focus?: string };
+  | { name: 'title'; id: string; season?: number; focus?: string; length?: SpecialLength };
+
+/** How long the show's Specials have to be. A Special without a length counts as any length. */
+type SpecialLength = 'any' | 'short' | 'medium' | 'long';
+
+const SPECIAL_LENGTHS: { value: SpecialLength; name: string }[] = [
+  { value: 'any', name: 'Any length' },
+  { value: 'short', name: 'Under 30 min' },
+  { value: 'medium', name: '30 to 60 min' },
+  { value: 'long', name: 'Over 60 min' },
+];
 
 export interface PlayRequest extends FileRef {
   folder: string;
@@ -232,8 +243,23 @@ export class LibraryScreens {
       ];
     } else {
       body = state.offers.map((offer, index) => {
-        const facts = [offer.seeders !== undefined ? `👤 ${offer.seeders}` : '', size(offer.size), offer.quality, offer.addon].filter(Boolean).join('  ·  ');
-        const node = this.focusable(`stream:${index}`, button('stream', () => this.pickStream(offer), el('span', 'detail', offer.title), el('span', 'quiet', facts)));
+        const rest = [size(offer.size), offer.quality, offer.addon].filter(Boolean).join('  ·  ');
+        const node = this.focusable(
+          `stream:${index}`,
+          button(
+            'stream',
+            () => this.pickStream(offer),
+            el('span', 'detail', offer.title),
+            el(
+              'span',
+              'quiet facts',
+              offer.seeders !== undefined && el('span', 'peers', `👤 ${offer.seeders}`),
+              offer.languages?.length ? el('span', 'languages', languageLine(offer.languages)) : undefined,
+              offer.subtitles && icon('subtitles'),
+              rest && el('span', 'rest', rest),
+            ),
+          ),
+        );
         return this.line([index === 0 ? first(node) : node]);
       });
       body.push(this.line([this.focusable('streams:back', button('pill', () => this.back(), 'Back'))]));
@@ -544,17 +570,29 @@ export class LibraryScreens {
     const { titles } = this;
     const current = titles.current(title);
     const isInTorBox = title.files.length > 0;
+    const root = this.lookUp(title);
     // The seasons of a show that is not in TorBox arrive with its details.
-    const season = page.season ?? current?.season ?? (isInTorBox ? undefined : this.about.get(`${title.id}/`)?.seasons[0]);
+    const season = page.season ?? current?.season ?? (isInTorBox ? undefined : root?.seasons[0]);
     page.season = season;
-    const about = this.lookUp(title, season);
+    const about = season === undefined ? root : this.lookUp(title, season);
+    const seasons = this.seasonsOf(title, about?.seasons.length ? about : root);
+    const hasSpecials = seasons.includes(0);
+    const specialsAbout = hasSpecials ? (season === 0 ? about : this.lookUp(title, 0)) : undefined;
+    const allSpecials = hasSpecials ? this.specialsOf(title, specialsAbout, 'any') : [];
+    const hasSpecialEpisodes = allSpecials.length > 0;
+    const specials = hasSpecials ? this.specialsOf(title, specialsAbout, page.length ?? 'any') : [];
     const record = titles.record(title, current);
     const started = record && !record.watched && record.position >= 1;
-    const seasons = isInTorBox ? titles.seasons(title) : (about ?? this.about.get(`${title.id}/`))?.seasons ?? [];
+    const episodes = season !== undefined && season !== 0 ? this.episodesOf(title, season, about) : [];
     const facts = [
       title.year && String(title.year),
       about?.certificate,
-      title.kind === 'show' ? seasons.length > 0 && (seasons.length === 1 ? '1 season' : `${seasons.length} seasons`) : title.kind === 'folder' ? `${title.files.length} videos` : about?.minutes && length(about.minutes),
+      title.kind === 'show'
+        ? (() => {
+            const count = seasons.filter((number) => number !== 0).length;
+            return count > 0 && (count === 1 ? '1 season' : `${count} seasons`);
+          })()
+        : title.kind === 'folder' ? `${title.files.length} videos` : about?.minutes && length(about.minutes),
       title.rating && `★ ${title.rating.toFixed(1)}`,
       ...(title.genres ?? []).slice(0, 3),
     ].filter(Boolean) as string[];
@@ -582,18 +620,85 @@ export class LibraryScreens {
         title.overview && el('p', 'overview', title.overview),
         about && about.cast.length > 0 && el('p', 'cast', `With ${about.cast.join(', ')}`),
       ),
-      (seasons.length > 1 || (isInTorBox && seasons.length > 0)) &&
+      (seasons.length > 1 || (isInTorBox && seasons.length > 0) || hasSpecials) &&
         this.line(
-          seasons.map((number) =>
-            this.seasonButton(title, number, number === season, () => this.showSeason(page, number)),
-          ),
+          [
+            ...seasons.map((number) =>
+              this.seasonButton(title, number, number === season, () => this.showSeason(page, number)),
+            ),
+            hasSpecialEpisodes && this.lengthButton(page),
+          ].filter(Boolean) as HTMLElement[],
         ),
       season !== undefined &&
-        this.line((isInTorBox ? titles.episodes(title, season) : (about?.episodes ?? []).map(({ number }) => number)).map((episode) => this.episode(title, { season, episode }, about, current?.season === season && current.episode === episode))),
+        (season !== 0 || specials.length > 0 || (page.length ?? 'any') !== 'any') &&
+        this.line(
+          (season === 0 ? specials : episodes).length
+            ? (season === 0 ? specials : episodes).map((episode) =>
+                this.episode(title, { season, episode }, about, current?.season === season && current.episode === episode),
+              )
+            : [el('p', 'nothing quiet', 'Nothing matches this length.')],
+        ),
+      hasSpecials &&
+        season !== 0 &&
+        hasSpecialEpisodes &&
+        el(
+          'section',
+          'specials',
+          el('h2', '', 'Specials'),
+          this.line(
+            specials.length
+              ? specials.map((episode) => this.episode(title, { season: 0, episode }, specialsAbout, current?.season === 0 && current.episode === episode))
+              : [el('p', 'nothing quiet', 'Nothing matches this length.')],
+          ),
+        ),
       ...(title.kind === 'folder' ? this.drawFiles(title) : []),
     );
     if (title.backdrop) screen.prepend(el('div', 'backdrop', picture(title.backdrop, 'w1280')));
     return screen;
+  }
+
+  /** The seasons in TorBox and The Movie Database, with Specials last. */
+  private seasonsOf(title: Title, root: About | undefined): number[] {
+    const all = new Set([...this.titles.seasons(title), ...(root?.seasons ?? [])]);
+    return Array.from(all).sort((a, b) => (a || Infinity) - (b || Infinity));
+  }
+
+  /** The episodes in TorBox and The Movie Database, in order. */
+  private episodesOf(title: Title, season: number, about: About | undefined): number[] {
+    const all = new Set(this.titles.episodes(title, season));
+    for (const { number } of about?.episodes ?? []) all.add(number);
+    return Array.from(all).sort((a, b) => a - b);
+  }
+
+  /** The Specials whose length matches the chosen filter. */
+  private specialsOf(title: Title, about: About | undefined, length: SpecialLength): number[] {
+    return this.episodesOf(title, 0, about).filter((number) => {
+      const minutes = about?.episodes.find((episode) => episode.number === number)?.minutes;
+      if (length === 'any' || minutes === undefined) return true;
+      if (length === 'short') return minutes < 30;
+      if (length === 'medium') return minutes >= 30 && minutes <= 60;
+      return minutes > 60;
+    });
+  }
+
+  private lengthButton(page: Extract<Page, { name: 'title' }>): HTMLElement {
+    const current = SPECIAL_LENGTHS.find(({ value }) => value === (page.length ?? 'any')) ?? SPECIAL_LENGTHS[0];
+    return this.focusable(
+      'length',
+      button(current.value === 'any' ? 'season filter' : 'season chosen', () => {
+        this.show('Length', () =>
+          SPECIAL_LENGTHS.map(({ value, name }) => {
+            const isCurrent = value === (page.length ?? 'any');
+            const item = this.item(`${isCurrent ? '✓ ' : ''}${name}`, () => {
+              page.length = value;
+              this.choosing = undefined;
+              this.draw();
+            });
+            return isCurrent ? first(item) : item;
+          }),
+        );
+      }, current.name),
+    );
   }
 
   private seasonButton(title: Title, number: number, isChosen: boolean, press: () => void): HTMLElement {
@@ -694,6 +799,7 @@ export class LibraryScreens {
     const known = about?.episodes.find((episode) => episode.number === place.episode);
     const record = this.titles.record(title, place);
     const still = known?.still ?? title.backdrop;
+    const aired = known?.aired ? longDate(known.aired) : '';
     const node = this.playButton(
       `episode:${place.season}:${place.episode}`,
       'still episode',
@@ -701,6 +807,7 @@ export class LibraryScreens {
       place,
       el('span', 'picture', el('span', 'tile', `Episode ${place.episode}`), still && picture(still, 'w300'), record && !record.watched && record.position >= 1 && track(record.position / record.duration), ...watchedMark(!!record?.watched)),
       el('span', 'left', `Episode ${place.episode}${known?.minutes ? `, ${length(known.minutes)}` : ''}`),
+      aired && el('span', 'air', `First released ${aired}`),
       el('span', 'name', known?.name ?? this.titles.version(title, place)?.title ?? ''),
       known?.overview && el('span', 'overview', known.overview),
     );
@@ -715,7 +822,12 @@ export class LibraryScreens {
       const canAddon = this.addons.length > 0 && /^(?:movie|show):\d+(?:@\d+)?$/.test(title.id);
       return this.focusable(id, button(className, () => canAddon && this.findStreams(title, place), ...children));
     }
-    const node = this.focusable(id, button(className, () => this.start(title, this.titles.version(title, place), undefined, place), ...children));
+    const file = this.titles.version(title, place);
+    if (!file) {
+      const canAddon = this.addons.length > 0 && /^(?:movie|show):\d+(?:@\d+)?$/.test(title.id);
+      return this.focusable(id, button(className, () => canAddon && this.findStreams(title, place), ...children));
+    }
+    const node = this.focusable(id, button(className, () => this.start(title, file, undefined, place), ...children));
     return this.withMenu(node, () => (place && id !== 'play' ? this.showMenu(title, { place }) : this.choose(title, place)));
   }
 
@@ -763,6 +875,10 @@ export class LibraryScreens {
       const usual = file ?? (place || title.kind === 'movie' ? titles.version(title, place) : undefined);
       return [
         usual && this.item('Play from the beginning', () => this.start(title, usual, 0, place)),
+        file && title.kind === 'show' && place && this.item('Go to show', () => {
+          this.choosing = undefined;
+          this.open({ name: 'title', id: title.id });
+        }),
         season === undefined && this.item('Browse TorBox files', () => this.choose(title, place)),
         !isWatched && this.item(mark('watched'), () => this.mark(title, range, true)),
         (isWatched || titles.hasStarted(title, range)) && this.item(mark('unwatched'), () => this.mark(title, range, false)),
@@ -924,4 +1040,10 @@ function track(share: number): HTMLElement {
 
 function length(minutes: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** A date such as 2020-03-01, written out in the device's language. */
+function longDate(text: string): string {
+  const date = new Date(`${text}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { dateStyle: 'long' });
 }

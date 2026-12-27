@@ -164,6 +164,10 @@ export interface StreamOffer {
   /** Such as "4K, HDR". */
   quality: string;
   seeders?: number;
+  /** The release's languages, such as flags or "Multi Audio", capped by the app. */
+  languages?: string[];
+  /** Whether the addon says this stream has subtitles. */
+  subtitles?: boolean;
   /** In bytes. */
   size?: number;
   /** The torrent's hash, in lowercase hex. */

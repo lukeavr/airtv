@@ -137,6 +137,46 @@ function seeders(text: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+const LANGUAGE_LABELS = new Set(['dubbed', 'multi audio', 'multi subs', 'dual audio']);
+
+/** A flag such as 🇬🇧, made of two regional indicator symbols. */
+function isFlag(text: string): boolean {
+  const chars = Array.from(text.replace(/\s+/g, ''));
+  if (!chars.length || chars.length % 2 !== 0) return false;
+  return chars.every((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code >= 0x1f1e6 && code <= 0x1f1ff;
+  });
+}
+
+function isLanguageToken(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (LANGUAGE_LABELS.has(trimmed.toLowerCase()) || isFlag(trimmed)) return true;
+  // A language name with no flag in Torrentio's table, such as "afrikaans".
+  return /^[A-Za-z][A-Za-z -]{2,20}$/.test(trimmed) && !/\b(?:mkv|mp4|avi|mov|webm|torrent)\b/i.test(trimmed);
+}
+
+/** The languages Torrentio names in the last line of a stream's title, such as "🇬🇧 / 🇷🇺 / Multi Subs". */
+export function streamLanguages(title: string): string[] {
+  const lines = String(title ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? '';
+  if (!last || last.includes('👤') || last.includes('💾') || last.includes('⚙')) return [];
+  const tokens = last.split('/').map((token) => token.trim()).filter(Boolean);
+  if (!tokens.length || !tokens.every(isLanguageToken)) return [];
+  // A plain word on its own could be a file name, so one of them has to be a flag or an addon label.
+  if (!tokens.some((token) => isFlag(token) || LANGUAGE_LABELS.has(token.toLowerCase()))) return [];
+  return tokens.slice(0, 20);
+}
+
+/**
+ * Whether subtitles are known to be available for the stream: Torrentio with a TorBox key sets `behaviorHints.videoHash`
+ * to the file's OpenSubtitles hash. Streams without it get no subtitle mark.
+ */
+export function hasSubtitles(hints: Record<string, unknown>): boolean {
+  return typeof hints.videoHash === 'string' && hints.videoHash.trim() !== '';
+}
+
 function size(text: string, videoSize: unknown): number | undefined {
   if (typeof videoSize === 'number' && videoSize > 0) return videoSize;
   for (const pattern of [/(?:💾|size)\s*[:=]?\s*([\d.,]+)\s*(TB|GB|MB)/i, /([\d.,]+)\s*(TB|GB|MB)/i]) {
@@ -165,6 +205,7 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
     const link = resolveLink(item.url);
     const hash = torrentHash(item.infoHash, magnet) ?? link?.hash;
     if (!hash) continue;
+    const languages = streamLanguages(rawTitle);
     const all = [title, name, fileName ?? ''].join(' ');
     const firstLine = title.split(/\r?\n/)[0].trim();
     const title2 = firstLine || fileName || name.replace(/\n/g, ' ').trim();
@@ -183,6 +224,8 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
     };
     const seed = seeders(all);
     if (seed !== undefined) offer.seeders = seed;
+    if (languages.length) offer.languages = languages;
+    if (hasSubtitles(hints)) offer.subtitles = true;
     const bytes = size(all, hints.videoSize);
     if (bytes !== undefined) offer.size = bytes;
     if (fileIndex !== undefined) offer.fileIndex = fileIndex;

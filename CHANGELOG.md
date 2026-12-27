@@ -1,5 +1,42 @@
 # Changelog
 
+## Stremio testing round (version 12.2)
+
+The ten changes you asked for after testing the Stremio build on the iPad and TV.
+
+### What changed
+
+- **iPad light mode.** The "Adding to Torbox, please wait." screen follows the device's own light or dark mode instead of the dark mode a title page sets for its artwork. Text is black on a white background in light mode, and white on a dark background in dark mode. The TV was already right.
+- **Go to show.** Touch and hold an episode of a show in Continue Watching, or hold OK on it on the TV, and the menu now has **Go to show**, above Browse TorBox files. It opens the show's page. No other menu changed.
+- **Every season and episode.** A show in the Library or Explore lists every season and episode, from TorBox and The Movie Database, also those not in TorBox. Choosing an episode that is not in TorBox opens the stream list used for Explore titles, so streams from Torrentio can be used. The season menu stays as before.
+- **Specials.** A separate Specials section below the episodes lists every Special from The Movie Database, also when it is not in TorBox, including Christmas and other movie specials. A length menu sits to the right of the season menu, with Any length, Under 30 min, 30 to 60 min and Over 60 min; a Special with no known length always shows. Specials are still in the season menu.
+- **First release date.** Each episode in a show's menu now shows the date it first released, below its runtime.
+- **Explore cards.** Every title card in the iPad Explore page is the same size, with room kept for two lines of name and one of details.
+- **Languages and subtitles in streams.** The stream list shows the stream's languages to the right of the number of peers, at most three then a count such as "+2". When Torrentio with TorBox gives the file's OpenSubtitles hash (`behaviorHints.videoHash`), a subtitle icon is shown; without it there is none. Both apps share these rules.
+- **Peers spacing.** The gap between the peers icon and its number on the iPad and iPhone stream list is half what it was.
+
+### Files
+
+- New: `shared/streams.ts`.
+- Changed: `ios/AirTV/Core/StremioRules.swift`, `ios/AirTV/Screens/StremioView.swift`, `ios/AirTV/Screens/TitleView.swift`, `ios/AirTV/Screens/Cards.swift`, `ios/AirTV/Screens/LibraryView.swift`, `ios/AirTV/Screens/ExploreView.swift`, `ios/CoreTests/StremioTests.swift`, `shared/protocol.ts`, `shared/internal.ts`, `tv/service/src/stremio.ts`, `tv/service/src/moviedb.ts`, `tv/app/src/library.ts`, `tv/app/static/style.css`, `tv/test/stremio.test.mjs`, `tv/test/tv.test.mjs`, `tv/test/helpers/tv.mjs`, `docs/AirTV functional spec.md`, `docs/AirTV design document.md`.
+
+### Test steps
+
+1. **Light mode on the iPad.** In light mode, open a title with an addon and choose a stream. The wait screen should be black text on white; in dark mode, white on dark.
+2. **Go to show.** In Continue Watching, touch and hold a show episode: **Go to show** is above Browse TorBox files. Do the same with OK held on the TV. Other episodes' menus do not have it.
+3. **All episodes.** Open a show that is in TorBox and one that is not. Every season and episode appears; an episode not in TorBox opens the stream list when chosen.
+4. **Specials.** On a show with Specials, the Specials section appears below the episodes, even for Specials not in TorBox. The length menu beside the season menu filters them; Specials still appear in the season menu.
+5. **Release date.** An episode where The Movie Database has an air date shows "First released ..." below its runtime.
+6. **Explore cards.** All cards in the iPad Explore page are the same size.
+7. **Streams.** Open the stream list for Torrentio streams: languages appear right of the peers (no more than three, then a count), and the subtitle icon appears only when Torrentio gives a `videoHash`.
+8. **Peer spacing.** On the iPad and iPhone the peers icon sits closer to its number.
+
+### What has not run on a device
+
+- **iOS:** no Swift compiler or Xcode is available here, so the iPad/iPhone app and its Core tests have **not been compiled or run**; the Swift changes were reviewed by hand only.
+- **TV app UI:** `node --test test/tv.test.mjs test/stremio.test.mjs` passes locally against the simulated TV in Chrome: 31 of 31, including new tests for every season and episode, Specials and their length filter, Go to show, the release date, languages and the subtitle mark. `tsc` and the build pass. The real TV has **not** run.
+- **Real services and devices:** the real Torrentio answer shape was checked for languages (`streamLanguages` read 226 of 500 streams in one live answer); nothing has run on an iPad, iPhone or LG TV.
+
 ## Stremio addons (read-only)
 
 Adds read-only Stremio addon support to both the iPad/iPhone app and the TV app, so a title that is not in TorBox can be played from an addon.

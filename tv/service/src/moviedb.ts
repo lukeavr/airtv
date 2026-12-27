@@ -42,6 +42,7 @@ export class MovieDatabase {
         overview: episode.overview || '',
         still: episode.still_path || undefined,
         minutes: episode.runtime || undefined,
+        aired: episode.air_date || undefined,
       })),
     };
   }
