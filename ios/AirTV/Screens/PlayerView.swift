@@ -18,6 +18,13 @@ struct PlayerView: View {
     @State private var addsTV = false
 
     private static let skipLength = 10.0
+    private static let hidesAfter: Duration = {
+        #if DEBUG
+        // The tests look at one button at a time, which can take longer than the controls stay.
+        if let text = ProcessInfo.processInfo.environment["AIRTV_CONTROLS"], let seconds = Double(text) { return .seconds(seconds) }
+        #endif
+        return .seconds(3)
+    }()
     private let player = PlayerModel.shared
 
     var body: some View {
@@ -305,7 +312,7 @@ struct PlayerView: View {
     private func hideSoon() {
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: Self.hidesAfter)
             if !Task.isCancelled, dragged == nil { showsControls = false }
         }
     }

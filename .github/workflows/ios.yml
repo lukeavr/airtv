@@ -6,6 +6,15 @@ on:
     tags: ["v*"]
     paths: ["ios/**", "scripts/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      devices:
+        description: Simulators to test on
+        default: '["iPad", "iPhone"]'
+      tests:
+        description: Tests to run, or empty for all
+      limit:
+        description: Seconds until everything is stopped
+        default: "1380"
 
 permissions:
   contents: read
@@ -22,6 +31,8 @@ jobs:
       - run: scripts/check-secrets.sh
 
   build:
+    # Not needed to run a few of the simulator tests by hand.
+    if: ${{ !inputs.tests }}
     needs: secrets
     runs-on: xcode-27
     timeout-minutes: 45
@@ -86,10 +97,20 @@ jobs:
 
   # Started by hand, or for a release. The simulators have hung GitHub's Macs, which then keeps the next build waiting.
   test:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    if: >-
+      !cancelled() && needs.secrets.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result)
+      && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [secrets, build]
+    # One simulator is all that one of GitHub's Macs can manage.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(inputs.devices || '["iPad", "iPhone"]') }}
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      statuses: write
     env:
       CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     defaults:
@@ -108,6 +129,12 @@ jobs:
           path: ios/build/packages
           key: packages-${{ hashFiles('ios/project.yml', 'ios/VideoEngine/Package.swift') }}
 
+      - name: Prepare the simulated ${{ matrix.device }}
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ../scripts/simulator-tests.sh prepare ${{ matrix.device }}
+
       - name: Test the rules
         run: swift test
 
@@ -120,14 +147,18 @@ jobs:
             | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
 
       # Every step has its own time limit. A Mac that hangs past the job's limit is lost together with its log.
-      - name: Use the app on a simulated iPad and iPhone
-        timeout-minutes: 22
-        run: ../scripts/simulator-tests.sh
+      - name: Use the app on a simulated ${{ matrix.device }}
+        timeout-minutes: 26
+        env:
+          TESTS: ${{ inputs.tests }}
+          LIMIT: ${{ inputs.limit }}
+          GH_TOKEN: ${{ github.token }}
+        run: ../scripts/simulator-tests.sh ${{ matrix.device }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test
+          name: test-${{ matrix.device }}
           path: |
             ios/*.log
             ios/build/pictures/*.png

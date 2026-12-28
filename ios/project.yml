@@ -74,5 +74,7 @@ schemes:
         AirTVUITests: [test]
     test:
       targets: [AirTVUITests]
+      # Xcode films every test unless this is off, which a small Mac in the cloud cannot keep up with. The tests take their own pictures.
+      captureScreenshotsAutomatically: false
     run:
       config: Debug
