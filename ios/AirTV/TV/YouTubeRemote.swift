@@ -2,7 +2,7 @@ import Foundation
 
 /// Works YouTube's own app on a TV, the way YouTube's phone app does. YouTube does not document this connection, so it can change at any time.
 ///
-/// Only for the YouTube test in Settings. The screen's ID is the only thing kept, in the Keychain, for each TV.
+/// The screen's ID is the only thing kept, in the Keychain, for each TV.
 @MainActor @Observable
 final class YouTubeRemote {
     enum Problem: Error {
@@ -44,6 +44,8 @@ final class YouTubeRemote {
 
     private static let base = "https://www.youtube.com/api/lounge/"
     private static let store = "youtube-screens"
+    /// The same for each connection, so that the TV does not take a second one for another phone.
+    private static let device = UUID().uuidString
 
     init(tv: String) {
         self.tv = tv
@@ -87,7 +89,7 @@ final class YouTubeRemote {
         guard let token = (answer["screens"] as? [[String: Any]])?.first?["loungeToken"] as? String else { throw Problem.unreadable }
         var new = Session(token: token)
         let text = try await self.text("bc/bind", query: ["RID": "1", "VER": "8", "CVER": "1", "auth_failure_option": "send_error"], form: [
-            "app": "web", "mdx-version": "3", "name": "AirTV", "id": UUID().uuidString, "device": "REMOTE_CONTROL",
+            "app": "web", "mdx-version": "3", "name": "AirTV", "id": Self.device, "device": "REMOTE_CONTROL",
             "capabilities": "que,dsdtr,atp,vsp", "magnaKey": "cloudPairedDevice", "ui": "false", "theme": "cl", "loungeIdToken": token,
         ])
         let events = YouTubeEventReader.events(in: text)
@@ -117,6 +119,7 @@ final class YouTubeRemote {
 
     func resume() async throws { try await send("play") }
     func pause() async throws { try await send("pause") }
+    func stop() async throws { try await send("stopVideo") }
     func seek(to seconds: Double) async throws { try await send("seekTo", ["newTime": String(Int(max(0, seconds)))]) }
 
     private func send(_ command: String, _ values: [String: String] = [:]) async throws {

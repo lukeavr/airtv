@@ -36,11 +36,15 @@ final class SiteWeb: NSObject {
         return web
     }
 
+    /// For when a video or channel starts in AirTV's own player.
+    static func pauseAll() { all.values.forEach { $0.pause() } }
+
     let site: OnlineSite
     @ObservationIgnored let view: WKWebView
     private(set) var canGoBack = false
     private(set) var isLoading = false
     private(set) var hasFailed = false
+    private(set) var address: URL?
     /// Gets every address that the site goes to. Return true when AirTV opens it itself. The page then stays where it was.
     @ObservationIgnored var opens: (URL) -> Bool = { _ in false }
 
@@ -50,6 +54,8 @@ final class SiteWeb: NSObject {
         self.site = site
         let settings = WKWebViewConfiguration()
         settings.allowsInlineMediaPlayback = true
+        // A video that comes back from the TV starts without another tap.
+        if site == .youTube { settings.mediaTypesRequiringUserActionForPlayback = [] }
         if site == .twitch {
             // AirTV plays the streams, so the previews on the page stay still.
             settings.mediaTypesRequiringUserActionForPlayback = .all
@@ -87,6 +93,7 @@ final class SiteWeb: NSObject {
     private func read() { (canGoBack, isLoading) = (view.canGoBack, view.isLoading) }
 
     private func moved() {
+        address = view.url
         guard let url = view.url, opens(url) else { return }
         pause()
         if view.canGoBack { view.goBack() } else { goHome() }

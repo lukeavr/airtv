@@ -24,18 +24,11 @@ final class LGRemote {
         _ = try await call("system.launcher/launch", ["id": "app.airtv.tv"])
     }
 
-    /// Opens LG's YouTube app, at a video when there is one. People report that TVs differ in which of the two ways works.
-    func launchYouTube(_ video: YouTubeVideo?, asLink: Bool) async throws {
-        var request: [String: Any] = ["id": "youtube.leanback.v4"]
-        if let video {
-            if asLink {
-                let start = video.start > 0 ? "&t=\(video.start)" : ""
-                request["params"] = ["contentTarget": "https://www.youtube.com/tv?v=\(video.id)\(start)"]
-            } else {
-                request["contentId"] = "v=\(video.id)"
-            }
-        }
-        _ = try await call("system.launcher/launch", request)
+    /// Opens LG's YouTube app at a video.
+    func launchYouTube(_ video: YouTubeVideo) async throws {
+        let start = video.start > 0 ? "&t=\(video.start)" : ""
+        let link = "https://www.youtube.com/tv?v=\(video.id)\(start)"
+        _ = try await call("system.launcher/launch", ["id": "youtube.leanback.v4", "params": ["contentTarget": link]])
     }
 
     /// Such as Active, Active Standby or Suspend.

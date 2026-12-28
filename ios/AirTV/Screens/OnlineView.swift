@@ -28,6 +28,7 @@ struct OnlineView: View {
             }
         }
         .onAppear {
+            SiteWeb.of(.youTube).opens = { YouTubeOnTV.shared.takes($0) }
             SiteWeb.of(.twitch).opens = { url in
                 guard let channel = TwitchChannel(site: url) else { return false }
                 navigation.open(channel)
@@ -42,7 +43,7 @@ struct OnlineView: View {
     @ViewBuilder
     private func siteControls(_ site: OnlineSite, _ web: SiteWeb) -> some View {
         switch site {
-        case .youTube: EmptyView()
+        case .youTube: YouTubeSiteControls(web: web)
         case .twitch: EmptyView()
         }
     }

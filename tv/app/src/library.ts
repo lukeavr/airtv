@@ -453,6 +453,14 @@ export class LibraryScreens {
     return id ? this.stage.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`) : null;
   }
 
+  /** YouTube plays in its own app, on this TV and on the Apple TV. */
+  private async openYouTube(): Promise<void> {
+    const reply = await call('luna://com.webos.applicationManager/launch', { id: 'youtube.leanback.v4' });
+    if (reply?.returnValue) return;
+    this.note = 'YouTube did not open. Check that its app is installed on this TV.';
+    this.draw();
+  }
+
   private drawHome(): HTMLElement {
     const { list } = this.titles;
     const recent = [...list].sort((a, b) => b.added - a.added).slice(0, ROW);
@@ -465,6 +473,7 @@ export class LibraryScreens {
         this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
         this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
         this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
+        this.focusable('youtube', button('pill', () => void this.openYouTube(), 'YouTube')),
       ]),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((item) => ('card' in item ? this.continueCard(item.card) : this.nextCard(item)))),
       this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),

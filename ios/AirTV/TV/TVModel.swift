@@ -583,6 +583,7 @@ final class TVModel {
         power = .ready
         let (place, left) = (player.livePosition, Date.now)
         session.movedToTV()
+        YouTubeOnTV.shared.leftScreen()
         showsRemote = true
         Task {
             try? await Task.sleep(for: .seconds(5))
@@ -622,6 +623,7 @@ final class TVModel {
         log("live channel started \(seconds(Date.now.timeIntervalSince(begun))) after the tap\(woken ? ", after waking" : "")")
         power = .ready
         session.movedToTV()
+        YouTubeOnTV.shared.leftScreen()
         showsRemote = true
     }
 
@@ -756,31 +758,36 @@ final class TVModel {
         }
     }
 
-    // MARK: YouTube test
+    // MARK: YouTube
 
-    enum YouTubeWay: String { case first = "way 1", second = "way 2", appOnly = "app only" }
+    /// Switches the TV on when it is off, and stops what AirTV plays there.
+    func makeWayForYouTube() async throws {
+        if step == .stayedOff { step = nil }
+        guard step == nil else { throw TVError.noAnswer }
+        if isPlaying { stop() }
+        // `openYouTube` wakes an Apple TV itself.
+        guard !isAppleTV, !isRecognised else { return }
+        step = .checking
+        defer { step = nil }
+        if await !isOn() { try await wake() }
+    }
 
-    /// Opens YouTube's own app on the TV. Returns what went wrong, or nil. The TV has to be on.
-    func openYouTube(_ video: YouTubeVideo?, _ way: YouTubeWay) async -> String? {
-        let video = way == .appOnly ? nil : video
+    /// Opens YouTube's own app on the TV, at a video. Returns what went wrong, or nil. The TV has to be on.
+    func openYouTube(_ video: YouTubeVideo) async -> String? {
         do {
             try await openRemote()
-            if !isAppleTV {
-                try await remote.launchYouTube(video, asLink: way == .second)
-            } else if let video {
+            if isAppleTV {
                 try await appleRemote.wake()
                 try await appleRemote.openLink("youtube://www.youtube.com/watch?v=\(video.id)" + (video.start > 0 ? "&t=\(video.start)" : ""))
             } else {
-                try await appleRemote.wake()
-                try await appleRemote.launch("com.google.ios.youtube")
+                try await remote.launchYouTube(video)
             }
-            log("opened YouTube, \(way.rawValue)")
+            log("opened YouTube")
             return nil
         } catch {
-            let reason = (error as? TVError)?.summary ?? "pairing"
-            log("could not open YouTube, \(way.rawValue), \(reason)")
+            log("could not open YouTube, \((error as? TVError)?.summary ?? "pairing")")
             if case TVError.refused("notOpen") = error { return "Set up “Switch on and open from here” first, in Settings, under TV." }
-            return "That did not work: \(reason)."
+            return "YouTube did not open on \(name)."
         }
     }
 
@@ -1062,7 +1069,7 @@ final class TVModel {
     }
 
     func forgetAll() {
-        YouTubeRemote.forgetAll()
+        YouTubeOnTV.shared.forgetAll()
         if isRecognised { connection.send("device.forget", Message.Empty()) }
         allPaired = []
         PairedTV.save([])

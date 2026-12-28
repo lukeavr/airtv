@@ -28,6 +28,7 @@ struct AirTVApp: App {
                 Task { await model.refreshIfOld() }
                 TraktStore.shared.returned()
                 TVModel.shared.returned()
+                YouTubeOnTV.shared.returned()
                 TVControls.shared.returned()
                 Appearance.shared.updateIcon()
                 // Some devices on iOS 27 do not list an app's actions in Shortcuts. This asks for them to be read again.

@@ -23,6 +23,7 @@ struct HomeScreen: View {
             }
             Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
             Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
+            Button("YouTube", systemImage: "play.tv") { openYouTube() }
         } content: {
             if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
             row("Recently added", newest, .all(nil))
@@ -48,6 +49,14 @@ struct HomeScreen: View {
                     .buttonStyle(CardButton())
                 }
             }
+        }
+    }
+
+    /// YouTube plays in its own app, on this TV and on the LG TV.
+    private func openYouTube() {
+        guard let url = URL(string: "youtube://") else { return }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            if !opened { navigation.say("YouTube is not installed. Get it from the App Store.") }
         }
     }
 

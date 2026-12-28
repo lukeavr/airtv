@@ -10,6 +10,7 @@ struct TVSettings: View {
     @State private var sentKey = false
     @State private var asksOpening = false
     @State private var result: String?
+    @State private var linksYouTube = false
     private let tv = TVModel.shared
 
     var body: some View {
@@ -18,12 +19,15 @@ struct TVSettings: View {
             if let paired = tv.paired {
                 connected(paired)
                 if paired.isAppleTV { opening(paired) } else { wakeShortcut }
+                youTube
             }
             Section { Button(tv.paired == nil ? "Add a TV" : "Add another TV") { addsTV = true } }
         }
         .task { await tv.check() }
+        .onChange(of: tv.paired?.id, initial: true) { _ = YouTubeOnTV.shared.useCurrentTV() }
         .onChange(of: tv.paired?.id) { (sentKey, result) = (false, nil) }
         .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
+        .sheet(isPresented: $linksYouTube) { YouTubePairing().sheetLook() }
         .sheet(isPresented: $asksOpening) { OpeningSetup().sheetLook() }
         .alert("Name of the TV", isPresented: $asksName) {
             TextField("Name", text: $newName)
@@ -87,6 +91,20 @@ struct TVSettings: View {
             Text(paired.remoteKey == nil
                  ? "Lets this device switch the Apple TV on, open AirTV there and change the volume. Open AirTV on the Apple TV first. It then shows a code of four digits."
                  : "To test it, put the Apple TV to sleep and tap Test.")
+        }
+    }
+
+    private var youTube: some View {
+        Section {
+            if YouTubeOnTV.shared.remote?.isPaired == true {
+                Button("Forget the link", role: .destructive) { YouTubeOnTV.shared.remote?.forget() }
+            } else {
+                Button("Link") { linksYouTube = true }
+            }
+        } header: {
+            Text("YouTube on this TV")
+        } footer: {
+            Text("Videos from Online play in YouTube's own app on the TV. The link lets this device pause, skip and change them.")
         }
     }
 

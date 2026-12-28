@@ -441,6 +441,13 @@ test('a normal press plays, also on remotes that do not report letting go', asyn
   await tv.key('Escape');
 });
 
+test('YouTube opens in its own app', async () => {
+  tv.luna.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="youtube"]').click());
+  await until('the call', () => tv.luna.length === 1);
+  assert.deepEqual(tv.luna, [['launch', { id: 'youtube.leanback.v4' }]]);
+});
+
 test('Explore shows lists, more titles on the way down, and genres', async () => {
   const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
   const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);

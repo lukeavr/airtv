@@ -41,6 +41,7 @@ struct PlayOnMenu: View {
 
     private var status: String {
         if tv.isPlaying { return "Playing \(tv.playingName ?? "a video")" }
+        if YouTubeOnTV.shared.isPlaying { return "Playing \(YouTubeOnTV.shared.name ?? "YouTube")" }
         return switch tv.power {
         case .unknown, .checking: "Checking"
         case .ready: "Ready"

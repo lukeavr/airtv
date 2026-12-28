@@ -1,5 +1,31 @@
 # Changelog
 
+## YouTube on the TV (0.29, Apple TV 0.4, LG TV 0.11.0)
+
+### What changed
+
+- **iPhone and iPad:** a video chosen on YouTube's page in **Online** plays on that page. **Play on TV** under the page hands it to YouTube's own app on the TV, at the same place. The page plays on until the TV has it.
+- While the TV plays something, in AirTV or in YouTube, a new choice goes there and replaces it: a YouTube video, a Twitch channel or a video from the library. Shorts, and the video that follows one already playing on the page, stay on the device.
+- A bar above the bottom bar shows what YouTube plays on the TV, with a remote: pause, skips, position, volume, Stop and Play here.
+- This needs a link with YouTube on the TV once, with a TV code. It is in Settings, TV, and is offered after the first handover. A link from the YouTube test still counts. Without it, a video can be opened on the TV and nothing more.
+- The YouTube test in Settings is gone, because Online does all of it.
+- **Apple TV and LG TV:** a **YouTube** button on the first page opens YouTube's own app.
+- The lock screen and the volume buttons do not work YouTube on the TV.
+
+### Files
+
+- New: `TV/YouTubeOnTV.swift`, `TV/YouTubePage.swift`, `Screens/YouTubeControls.swift`. Removed: `Screens/YouTubeTest.swift`
+- `YouTubeRemote.swift`, `TVModel.swift`, `LGRemote.swift`, `RootView.swift`, `OnlineView.swift`, `SiteBrowser.swift`, `TVSettings.swift`, `SettingsView.swift`, `PlayOnMenu.swift`, `AirTVApp.swift`
+- `AppleTV/LibraryScreens.swift`, `tv/app/src/library.ts`, `tv/test/tv.test.mjs`
+
+### Test steps
+
+See `airtv-youtube-test.md`, version 2.0.
+
+### What has not run on a device
+
+All of it. In the YouTube test, opening YouTube, pairing, pausing and skipping worked on the LG TV. Opening it on the Apple TV is not confirmed.
+
 ## Online, with the sites' own pages (0.28, Apple TV 0.3)
 
 ### What changed

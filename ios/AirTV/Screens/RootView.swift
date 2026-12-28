@@ -97,7 +97,14 @@ final class Navigation {
             path = []
         }
     }
-    var watching: Watching?
+    var watching: Watching? {
+        didSet {
+            switch watching {
+            case .player, .live: SiteWeb.pauseAll()
+            case .remote, nil: break
+            }
+        }
+    }
     /// A video waiting for the answer about mobile data.
     var asking: (video: Video, position: Double)?
     var showsMobileDataOff = false
@@ -132,12 +139,18 @@ final class Navigation {
         open(video, from: position)
     }
 
+    /// The TV is playing something, in AirTV or in YouTube, that a new choice replaces.
+    private var isTVBusy: Bool {
+        let tv = TVModel.shared
+        return (tv.isPlaying && !tv.isReconnecting || YouTubeOnTV.shared.isPlaying) && tv.step == nil
+    }
+
     /// Plays a live channel. While the TV is playing, the channel goes there, as a video does.
     func open(_ channel: TwitchChannel) {
         // The site can name the same channel twice for one tap.
         if case .live(let now) = watching, now.channel == channel { return }
         let tv = TVModel.shared
-        guard tv.isPlaying, !tv.isReconnecting, tv.step == nil else { return watching = .live(LiveSession(channel)) }
+        guard isTVBusy else { return watching = .live(LiveSession(channel)) }
         if tv.channel == channel {
             if tv.state?.status == "paused" { tv.control("live") }
             tv.showsRemote = true
@@ -151,7 +164,7 @@ final class Navigation {
     /// While the TV is playing, a video goes there instead of playing on this device.
     private func open(_ video: Video, from position: Double) {
         let tv = TVModel.shared
-        guard tv.isPlaying, !tv.isReconnecting, tv.step == nil else { return watching = .player(PlayerSession(video, from: position)) }
+        guard isTVBusy else { return watching = .player(PlayerSession(video, from: position)) }
         if tv.video?.id == video.id {
             // It is on the TV already. A saved place can be a few seconds old.
             if abs(position - tv.livePosition) > Self.samePlace { tv.seek(to: position) }
@@ -239,6 +252,7 @@ struct RootView: View {
                         showsMore = false
                         tv.showsRemote = true
                     }
+                    YouTubeBar(playHere: playYouTubeHere)
                     BottomBar(selected: navigation.section ?? .library, showsMore: $showsMore) { section in
                         // Tapping the place already on screen goes back to its first page.
                         if section == navigation.section {
@@ -287,6 +301,14 @@ struct RootView: View {
     private func playHere(_ channel: TwitchChannel) {
         tv.stop()
         navigation.watching = .live(LiveSession(channel))
+    }
+
+    /// YouTube plays on its own page, so that page has to be on screen.
+    private func playYouTubeHere() {
+        UserDefaults.standard.set(OnlineSite.youTube.rawValue, forKey: "onlineSite")
+        navigation.section = .online
+        navigation.path = []
+        YouTubeOnTV.shared.playHere(on: YouTubePage(view: SiteWeb.of(.youTube).view))
     }
 
     private var asks: Binding<Bool> {
