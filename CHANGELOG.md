@@ -1,5 +1,27 @@
 # Changelog
 
+## Four items in the bottom bar (0.18)
+
+### What changed
+
+- The bottom bar on the iPhone and iPad has Library, Explore, Watching and **More**. More opens Recently added, Folders and Settings above the bar.
+- One drag does it all: take the disc onto More, move up without lifting the finger, and let go on a choice. Settings is nearest to the bar.
+
+### Files
+
+- `ios/AirTV/Screens/BottomBar.swift`, `ios/AirTV/Screens/RootView.swift`: the bar, More and its choices.
+- `ios/AirTV/Core/MoreMenu.swift`, `ios/CoreTests/MoreMenuTests.swift`: which choice a finger is on.
+
+### Test steps
+
+1. Drag from Library onto More and up to Settings in one movement. Do the same for Folders and Recently added.
+2. Tap More, and tap beside the choices. They close, and nothing behind them opens.
+3. Open Folders from More. The disc stays on More, and Folders has the accent colour when More is opened again.
+
+### What has not run on a device
+
+All of it. The app has not been compiled with this change yet, because build 0.17 is being tested first. The rules for the choices pass their tests on Linux.
+
 ## The Liquid Glass design (0.17, TV 0.8.0)
 
 ### What changed

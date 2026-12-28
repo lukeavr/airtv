@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The places of the app, along the bottom bar.
+/// The places of the app. The bottom bar has the first three, and More opens the others.
 enum LibrarySection: Hashable, CaseIterable {
     case library, explore, continueWatching, recent, folders, settings
 
@@ -162,6 +162,8 @@ struct RootView: View {
     @State private var navigation = Navigation()
     /// The file chosen from the TorBox list, which plays once the list has closed. The system refuses it before that.
     @State private var chosenFile: (video: Video, position: Double)?
+    /// Whether the choices of More are open, above the bottom bar.
+    @State private var showsMore = false
     private let tv = TVModel.shared
 
     var body: some View {
@@ -201,12 +203,23 @@ struct RootView: View {
                 navigation.watching = nil
             }
         }
+        .overlay {
+            // A tap beside the choices of More only closes them.
+            if showsMore {
+                Color.clear.contentShape(.rect).ignoresSafeArea()
+                    .onTapGesture { showsMore = false }
+                    .accessibilityHidden(true)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if !app.key.isEmpty {
                 // The TV bar has its own space below it, above the places bar.
                 VStack(spacing: 0) {
-                    TVBar { tv.showsRemote = true }
-                    BottomBar(selected: navigation.section ?? .library) { section in
+                    TVBar {
+                        showsMore = false
+                        tv.showsRemote = true
+                    }
+                    BottomBar(selected: navigation.section ?? .library, showsMore: $showsMore) { section in
                         // Tapping the place already on screen goes back to its first page.
                         if section == navigation.section {
                             navigation.path = []

@@ -141,6 +141,7 @@ final class AppTests: XCTestCase {
         let isPhone = UIDevice.current.userInterfaceIdiom == .phone
         let search = isPhone ? app.buttons["Search"].firstMatch : app.searchFields.firstMatch
         for place in ["Library", "Continue Watching", "Recently added", "Folders"] {
+            if ["Recently added", "Folders"].contains(place) { app.buttons["More"].firstMatch.tap() }
             app.buttons[place].firstMatch.tap()
             let title = app.navigationBars.staticTexts[place].firstMatch
             XCTAssert(title.waitForExistence(timeout: 10), place)
@@ -168,6 +169,7 @@ final class AppTests: XCTestCase {
         }
         app.buttons["Explore"].firstMatch.tap()
         XCTAssert(app.navigationBars.staticTexts["Explore"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["More"].firstMatch.tap()
         app.buttons["Settings"].firstMatch.tap()
         XCTAssert(app.navigationBars.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(search.exists)

@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.0 (1.0 approved)**
+**Version 13.1 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.1 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -331,7 +331,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 
 ### Library and folders
 
-- **iPad and iPhone:** a Liquid Glass bar along the bottom with all six places: Library, Explore, Continue Watching, Recently added, Folders and Settings. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
+- **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
 - **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
 - **The TV bar** stays above the bottom bar while the paired TV plays. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that the bar appears if it is playing.
@@ -454,7 +454,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 - **Accent.** Match background groups the wallpaper’s colours, takes the most common strong one, and makes it lighter or darker until it stands out from the cards by 3 to 1. An almost grey wallpaper gives graphite. Picking a preset stops the matching.
 - **App icon.** One for each preset. With Match background it is the one closest in hue. It changes when AirTV is open, because iOS shows a notice.
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
-- **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. The bar grows by 4% while it is held, except with Reduce Motion.
+- **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its three choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open as half sheets that can be pulled up, and as a form in the middle of the iPad.
 - **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
 
@@ -910,6 +910,8 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A88 | Open a movie, a show and the remote, with Artwork on title pages on and then off | The picture fades into its frosted copy, or into black |
 | A89 | Turn on Reduce Transparency, then Increase Contrast, then Reduce Motion | The plain background; almost solid cards; the bottom bar does not grow |
 | A90 | Change the accent and wallpaper while the TV is connected, and restart AirTV on the TV | The TV follows within a few seconds and keeps the look. Moving through a page is as smooth as before |
+| A91 | On the iPhone and iPad, drag the disc from Library onto More and up, in one movement, and let go on Settings. Do the same for Folders and for Recently added | The choices open when the disc reaches More, and the one the finger ends on opens. This replaces the six items of A56 |
+| A92 | Tap More, then tap beside the choices; tap More again and choose Folders | The first tap beside them only closes them; Folders opens, and the disc stays on More |
 
 ## Version history
 
@@ -917,6 +919,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 13.1 | 28 Dec 2026 | Four items in the bottom bar, with Recently added, Folders and Settings under More. A91 and A92 added. | You asked for it for both the iPad and the iPhone |
 | 13.0 | 28 Dec 2026 | The Liquid Glass design on the iPad, iPhone and TV, from build 0.17 and TV app 0.8.0. Look added, Settings in pages, `look.set` message, A85 to A90 added. | You accepted the proposal and asked for the TV in the same update |
 | 12.11 | 28 Dec 2026 | Next episodes that are not out yet stand in Continue Watching with their release date. `release` in the `upnext` message. A83 added. | You asked for it after testing version 12.10 |
 | 12.10 | 28 Dec 2026 | The last play also decides for shows that Up Next lacks: finished ones started again, and ones with a later episode left partway. A82 added. | You asked for it after testing version 12.7 |
