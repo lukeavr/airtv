@@ -27,7 +27,7 @@ struct TraktSettings: View {
                     Button(signedIn ? "Sign the TV out" : "Sign the TV in") {
                         if signedIn { trakt.signOutTV() } else { navigation.path.append(.settings(.traktTVSignIn)) }
                     }
-                    .disabled(tv.power != .ready)
+                    .disabled(tv.power != .ready || tv.needsProfile)
                 }
                 Button("Sign out", role: .destructive) { trakt.signOut() }
             } else {

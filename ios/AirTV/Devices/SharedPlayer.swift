@@ -15,8 +15,9 @@ final class SharedPlayer {
     private var listener: HubListener?
     private var links: [HubLink] = []
     /// What each connection still has to prove, and the ones that have.
-    private var challenges: [ObjectIdentifier: (hello: String, challenge: String)] = [:]
-    private var trusted: Set<ObjectIdentifier> = []
+    private var challenges: [ObjectIdentifier: (hello: String, challenge: String, secret: String, common: [String])] = [:]
+    /// With the keys that both devices have.
+    private var trusted: [ObjectIdentifier: [String]] = [:]
     private var work: Task<Void, Never>?
     private var retryAt = Date.distantPast
     private var told = Date.distantPast
@@ -25,8 +26,8 @@ final class SharedPlayer {
     private var state = Message.State.idle
     private var about: DeviceMessage.About?
     private var record: PositionRecord?
-    /// The key that the connections were made with.
-    private var key = ""
+    /// The keys that the connections were made with.
+    private var keys = DeviceKeys.none
     /// A video that another device hands over, until it plays here.
     private var opening: Task<Void, Never>?
     private var isStarting = false
@@ -76,9 +77,10 @@ final class SharedPlayer {
 
     private func tick() {
         guard isAvailable else { return stop() }
-        if key != AppModel.shared.key {
+        // A TV gives a profile another key when a device leaves it, and that device is let go here too.
+        if keys != .own {
             stop()
-            key = AppModel.shared.key
+            keys = .own
         }
         if listener == nil, Date.now >= retryAt { listen() }
         followMove()
@@ -94,7 +96,12 @@ final class SharedPlayer {
         let newAbout = readAbout()
         if newAbout != about || Date.now.timeIntervalSince(toldAbout) >= Self.tellAboutEvery {
             (about, toldAbout) = (newAbout, .now)
-            broadcast("about", newAbout)
+            for link in links {
+                guard let common = trusted[ObjectIdentifier(link)] else { continue }
+                var own = newAbout
+                own.tvs.removeAll { !isShared($0.id, common) }
+                send(link, "about", own)
+            }
         }
         tellPosition()
         if Date.now.timeIntervalSince(checked) >= 10 {
@@ -120,11 +127,16 @@ final class SharedPlayer {
     private func tellPosition() {
         guard let session, let new = AppModel.shared.positions.records[session.video.id.description], new != record else { return }
         record = new
-        broadcast("position", new)
+        for link in links where trusted[ObjectIdentifier(link)].map(keys.sharesHistory) == true { send(link, "position", new) }
+    }
+
+    /// Whether the other device is linked to the same profile on this TV. Without profiles, the TorBox key is enough.
+    private func isShared(_ tv: String, _ common: [String]) -> Bool {
+        keys.groups.isEmpty || TVModel.shared.allPaired.first { $0.id == tv }?.group.map(common.contains) == true
     }
 
     private func broadcast(_ type: String, _ body: some Encodable) {
-        for link in links where trusted.contains(ObjectIdentifier(link)) { send(link, type, body) }
+        for link in links where trusted[ObjectIdentifier(link)] != nil { send(link, type, body) }
     }
 
     private func send(_ link: HubLink, _ type: String, _ body: some Encodable, id: String = UUID().uuidString) {
@@ -170,39 +182,43 @@ final class SharedPlayer {
             guard let self, let link else { return }
             self.links.removeAll { $0 === link }
             self.challenges[ObjectIdentifier(link)] = nil
-            self.trusted.remove(ObjectIdentifier(link))
+            self.trusted[ObjectIdentifier(link)] = nil
         }
         link.open()
     }
 
     private func receive(_ link: HubLink, _ data: Data) {
         let place = ObjectIdentifier(link)
-        guard let header = DeviceMessage.header(of: data), !key.isEmpty else { return link.close() }
+        guard let header = DeviceMessage.header(of: data) else { return link.close() }
         switch header.type {
         case "hello":
             guard let hello = DeviceMessage.body(DeviceMessage.Hello.self, data), let fingerprint = HubIdentity.fingerprint else { return link.close() }
             let challenge = DeviceMessage.nonce()
-            challenges[place] = (hello.nonce, challenge)
-            let proof = DeviceMessage.proof("player", key: key, hello: hello.nonce, challenge: challenge, fingerprint: fingerprint)
-            return send(link, "challenge", DeviceMessage.Challenge(nonce: challenge, proof: proof, time: DeviceMessage.now))
+            let common = keys.common(with: hello.groups, hello.nonce)
+            let secret = keys.secret(common, with: hello.groups)
+            // Someone else's device gets an answer without a proof, so that it does not try again at once.
+            challenges[place] = secret.map { (hello: hello.nonce, challenge: challenge, secret: $0, common: common) }
+            let proof = secret.map { DeviceMessage.proof("player", key: $0, hello: hello.nonce, challenge: challenge, fingerprint: fingerprint) } ?? ""
+            let tags = keys.tags(hello.nonce).filter(hello.groups.contains)
+            return send(link, "challenge", DeviceMessage.Challenge(nonce: challenge, proof: proof, time: DeviceMessage.now, groups: tags))
         case "answer":
             guard let asked = challenges.removeValue(forKey: place), let answer = DeviceMessage.body(DeviceMessage.Answer.self, data),
                   let fingerprint = HubIdentity.fingerprint,
-                  answer.proof == DeviceMessage.proof("remote", key: key, hello: asked.hello, challenge: asked.challenge, fingerprint: fingerprint) else {
+                  answer.proof == DeviceMessage.proof("remote", key: asked.secret, hello: asked.hello, challenge: asked.challenge, fingerprint: fingerprint) else {
                 log("refused a device")
                 return link.close()
             }
-            trusted.insert(place)
+            trusted[place] = asked.common
             // Everybody gets everything at the next look.
             (told, about, record) = (.distantPast, nil, nil)
             return send(link, "state", state)
         default: break
         }
-        guard trusted.contains(place) else { return link.close() }
+        guard let common = trusted[place] else { return link.close() }
         switch header.type {
         case "control": if let command = DeviceMessage.body(DeviceMessage.Command.self, data) { carryOut(command) }
         case "handoff": if let handoff = DeviceMessage.body(Message.Handoff.self, data) { open(handoff, for: link, id: header.id) }
-        case "move": if let move = DeviceMessage.body(DeviceMessage.Move.self, data) { moveToTV(move.tv) }
+        case "move": if let move = DeviceMessage.body(DeviceMessage.Move.self, data), isShared(move.tv, common) { moveToTV(move.tv) }
         default: break
         }
     }
@@ -306,6 +322,11 @@ final class SharedPlayer {
             broadcast("moved", DeviceMessage.Move(tv: id))
             // The remote takes the player's place only when AirTV is on screen, so the player has to be closed here.
             if isAway { navigation?.show(.remote) }
+        } else if case .asking = tv.step {
+            // Nobody may be at this device to answer.
+            movingTo = nil
+            say("\(tv.busy ?? "Someone else") is watching on \(tv.name).")
+            tv.cancelHandoff()
         } else if tv.step == nil || tv.step == .stayedOff {
             movingTo = nil
             say(tv.step == .stayedOff ? tv.text(for: .stayedOff) : tv.notice ?? "The video could not be moved.")

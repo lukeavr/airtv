@@ -11,6 +11,7 @@ struct TVSettings: View {
     @State private var asksOpening = false
     @State private var result: String?
     @State private var linksYouTube = false
+    @State private var choosesProfile = false
     private let tv = TVModel.shared
 
     var body: some View {
@@ -27,6 +28,15 @@ struct TVSettings: View {
         .onChange(of: tv.paired?.id, initial: true) { _ = YouTubeOnTV.shared.useCurrentTV() }
         .onChange(of: tv.paired?.id) { (sentKey, result) = (false, nil) }
         .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
+        .sheet(isPresented: $choosesProfile) {
+            NavigationStack {
+                CardForm { ProfileChoice { choosesProfile = false } }
+                    .navigationTitle("Profile")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosesProfile = false } } }
+            }
+            .sheetLook()
+        }
         .sheet(isPresented: $linksYouTube) { YouTubePairing().sheetLook() }
         .sheet(isPresented: $asksOpening) { OpeningSetup().sheetLook() }
         .alert("Name of the TV", isPresented: $asksName) {
@@ -51,6 +61,21 @@ struct TVSettings: View {
     private func connected(_ paired: PairedTV) -> some View {
         Section {
             LabeledContent(tv.name, value: status)
+            if paired.profiles != nil {
+                Button { choosesProfile = true } label: {
+                    LabeledContent("Profile") {
+                        HStack(spacing: 10) {
+                            if let profile = paired.profile {
+                                Text(profile.name)
+                                Avatar(profile: profile, size: 28)
+                            } else {
+                                Text("Choose")
+                            }
+                        }
+                    }
+                }
+                .disabled(tv.power != .ready || tv.step != nil)
+            }
             Button("Rename") {
                 newName = tv.name
                 asksName = true
@@ -59,7 +84,7 @@ struct TVSettings: View {
                 tv.sendKey()
                 sentKey = true
             }
-            .disabled(tv.power != .ready || sentKey)
+            .disabled(tv.power != .ready || sentKey || tv.needsProfile)
             Button("Forget this TV", role: .destructive) { asksForget = true }
                 .confirmationDialog("Forget this TV?", isPresented: $asksForget, titleVisibility: .visible) {
                     Button("Forget this TV", role: .destructive) { tv.forget() }
@@ -68,6 +93,12 @@ struct TVSettings: View {
                 }
         } header: {
             Text(paired.title)
+        } footer: {
+            if paired.needsProfile {
+                Text("Choose whose device this is. Until then, nothing is shared with \(tv.name).")
+            } else if paired.profiles != nil {
+                Text("This device shares its library, history and settings with its profile on \(tv.name), and other devices of that profile can control it. To change the profile, open AirTV on the TV first.")
+            }
         }
     }
 
@@ -133,7 +164,7 @@ struct TVSettings: View {
     private var status: String {
         switch tv.power {
         case .unknown, .checking: "Checking"
-        case .ready: "Ready"
+        case .ready: tv.busy.map { "In use by \($0)" } ?? "Ready"
         case .on: "On"
         case .off: tv.isAppleTV && tv.paired?.remoteKey == nil ? "AirTV is not open" : "Off"
         }

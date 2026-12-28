@@ -1,6 +1,6 @@
 import Foundation
 
-/// Another iPhone or iPad with the same TorBox key that has AirTV open: what plays there, its remote control, and moving videos to it.
+/// Another iPhone or iPad of the same profile that has AirTV open (see `DeviceKeys`): what plays there, its remote control, and moving videos to it.
 @MainActor
 @Observable
 final class OtherDevice: PlaybackSource {
@@ -16,6 +16,9 @@ final class OtherDevice: PlaybackSource {
     @ObservationIgnored private var link: WebSocketLink?
     @ObservationIgnored private var hello = (nonce: "", time: 0.0)
     @ObservationIgnored private var isProven = false
+    /// What this device recognised the other one with, and whether they share watch history.
+    @ObservationIgnored private var keys = DeviceKeys.none
+    @ObservationIgnored private var sharesHistory = false
     /// Add this to this device's time to get the other one's, in milliseconds.
     @ObservationIgnored private var clockDifference = 0.0
     @ObservationIgnored private var heard = Date.now
@@ -79,7 +82,8 @@ final class OtherDevice: PlaybackSource {
         }
         guard (try? await new.open(limit: 4)) != nil, link === new else { return }
         hello = (DeviceMessage.nonce(), DeviceMessage.now)
-        send("hello", DeviceMessage.Hello(nonce: hello.nonce, time: hello.time))
+        keys = .own
+        send("hello", DeviceMessage.Hello(nonce: hello.nonce, time: hello.time, groups: keys.tags(hello.nonce)))
     }
 
     func close() {
@@ -115,14 +119,16 @@ final class OtherDevice: PlaybackSource {
     private func receive(_ data: Data) {
         guard let header = DeviceMessage.header(of: data), let link else { return }
         if header.type == "challenge" {
-            let key = AppModel.shared.key
-            guard !isProven, !key.isEmpty, let challenge = DeviceMessage.body(DeviceMessage.Challenge.self, data) else { return }
+            guard !isProven, let challenge = DeviceMessage.body(DeviceMessage.Challenge.self, data) else { return }
+            let common = keys.common(with: challenge.groups, hello.nonce)
+            // Somebody else's device, or one with an older key.
+            guard let key = keys.secret(common, with: challenge.groups) else { return link.close(because: Self.anotherKey) }
             let proof = { (side: String) in
                 DeviceMessage.proof(side, key: key, hello: self.hello.nonce, challenge: challenge.nonce, fingerprint: link.fingerprint)
             }
-            // Somebody else's device, or one with an older key.
             guard challenge.proof == proof("player") else { return link.close(because: Self.anotherKey) }
             isProven = true
+            sharesHistory = keys.sharesHistory(common)
             clockDifference = challenge.time - (hello.time + DeviceMessage.now) / 2
             return send("answer", DeviceMessage.Answer(proof: proof("remote")))
         }
@@ -138,7 +144,7 @@ final class OtherDevice: PlaybackSource {
             lostAt = nil
             if isMoving, sent.isEmpty, new.step == nil, new.notice != nil { isMoving = false }
         case "position":
-            if let record = DeviceMessage.body(PositionRecord.self, data) { AppModel.shared.merge([record]) }
+            if sharesHistory, let record = DeviceMessage.body(PositionRecord.self, data) { AppModel.shared.merge([record]) }
         case "started":
             if header.id == sent, let started = DeviceMessage.body(Message.Started.self, data) { answer = .success(started) }
         case "failed":

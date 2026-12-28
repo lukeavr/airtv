@@ -51,6 +51,8 @@ struct PlayOnMenu: View {
     }
 
     private var status: String {
+        if tv.needsProfile { return "Choose your profile first, in Settings" }
+        if let busy = tv.busy { return "In use by \(busy)" }
         if tv.isPlaying { return "Playing \(tv.playingName ?? "a video")" }
         if YouTubeOnTV.shared.isPlaying { return "Playing \(YouTubeOnTV.shared.name ?? "YouTube")" }
         return switch tv.power {
@@ -88,9 +90,12 @@ struct HandoffLine: View {
     var body: some View {
         if let step = tv.step {
             line {
-                if step != .stayedOff { ProgressView().tint(.white) }
-                Text(tv.text(for: step))
-                if step == .stayedOff {
+                if step != .stayedOff, !isAsking(step) { ProgressView().tint(.white) }
+                Text(tv.text(for: step)).fixedSize(horizontal: false, vertical: true)
+                if isAsking(step) {
+                    Button("Replace") { tv.replaceOther() }
+                    Button("Cancel") { tv.cancelHandoff() }
+                } else if step == .stayedOff {
                     Button("Try again", action: tryAgain)
                     Button("Keep watching here") { tv.cancelHandoff() }
                 } else {
@@ -114,6 +119,8 @@ struct HandoffLine: View {
             }
         }
     }
+
+    private func isAsking(_ step: TVModel.Step) -> Bool { if case .asking = step { true } else { false } }
 
     private var deviceNotice: String? { OtherDevices.shared.connected.lazy.compactMap(\.notice).first }
 

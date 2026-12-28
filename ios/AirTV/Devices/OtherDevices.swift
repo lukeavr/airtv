@@ -13,7 +13,7 @@ final class OtherDevices {
     @ObservationIgnored private let finder = TVFinder(type: DeviceMessage.service)
     @ObservationIgnored private var isLooking = false
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var key = ""
+    @ObservationIgnored private var keys = DeviceKeys.none
 
     private init() {}
 
@@ -53,9 +53,9 @@ final class OtherDevices {
         // While this device controls one of them, the silence of `TVControls` keeps AirTV running when it is locked.
         let isAwake = UIApplication.shared.applicationState != .background || !playing.isEmpty && TVControls.shared.isOn || all.contains(where: \.isMoving)
         guard isAwake, !app.key.isEmpty, app.settings.sharesPlayback else { return stop() }
-        if key != app.key {
+        if keys != .own {
             stop()
-            key = app.key
+            keys = .own
         }
         if !isLooking {
             isLooking = true
@@ -92,5 +92,15 @@ final class OtherDevices {
         for device in all { device.close() }
         all = []
         TVControls.shared.update()
+    }
+}
+
+extension DeviceKeys {
+    /// The ones that this device has now.
+    @MainActor
+    static var own: DeviceKeys {
+        let tv = TVModel.shared
+        let groups = tv.allPaired.compactMap(\.group)
+        return .init(groups: groups, key: groups.isEmpty ? AppModel.shared.key : "", main: tv.main?.group)
     }
 }

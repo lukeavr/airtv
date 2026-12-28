@@ -5,12 +5,13 @@ import Foundation
 enum DeviceMessage {
     static let service = "_airtv-device._tcp"
     /// Devices with another version leave each other alone.
-    static let version = "2"
+    static let version = "3"
 
-    /// The device that wants control sends a random text.
-    struct Hello: Codable { var nonce: String; var time: Double }
-    /// The device that is asked shows that it has the same TorBox key, with a random text of its own and its clock.
-    struct Challenge: Codable { var nonce: String; var proof: String; var time: Double }
+    /// The device that wants control sends a random text, and tags of the keys that its TVs gave it (see `DeviceKeys`).
+    struct Hello: Codable { var nonce: String; var time: Double; var groups: [String] }
+    /// The device that is asked names the keys that it has too, and shows that it has all of those, with a random text of its own and its clock.
+    /// Without any, the proof is empty.
+    struct Challenge: Codable { var nonce: String; var proof: String; var time: Double; var groups: [String] }
     /// The device that wants control shows the same.
     struct Answer: Codable { var proof: String }
 
@@ -25,7 +26,7 @@ enum DeviceMessage {
         var isOnScreen: Bool
         /// It tells Trakt about what plays there.
         var trakt: Bool
-        /// The TVs it can move its video to. The main one comes first.
+        /// The TVs it can move its video to, of those that the other device is linked to as well. The main one comes first.
         var tvs: [TV]
         /// How far its video has got on its way to a TV.
         var step: String?
@@ -53,11 +54,14 @@ enum DeviceMessage {
     static func nonce() -> String { (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined() }
     static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
 
-    /// Shows that a device knows the TorBox key without sending it. The certificate is part of it, so nobody can pass it on from another connection.
+    /// Shows that a device knows the key without sending it. The certificate is part of it, so nobody can pass it on from another connection.
     static func proof(_ side: String, key: String, hello: String, challenge: String, fingerprint: String) -> String {
         let text = ["AirTV device", side, hello, challenge, fingerprint].joined(separator: "|")
-        return HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: Data(key.utf8)))
-            .map { String(format: "%02x", $0) }.joined()
+        return sign(text, with: key)
+    }
+
+    static func sign(_ text: String, with key: String) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: Data(key.utf8))).map { String(format: "%02x", $0) }.joined()
     }
 
     static func encode(_ type: String, _ body: some Encodable, id: String = UUID().uuidString) -> Data? {

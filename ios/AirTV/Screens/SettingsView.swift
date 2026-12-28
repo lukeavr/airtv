@@ -247,7 +247,7 @@ private struct DevicesPage: View {
                     }
                 }
             } footer: {
-                Text("Your iPhones and iPads with the same TorBox key can see and control what plays on each other, and move videos between them. They need the same Wi-Fi, and AirTV open on screen or playing in the small window. If another device does not appear, check on both that Local Network is on for AirTV in iOS Settings, under Privacy & Security.")
+                Text("iPhones and iPads that are linked to the same profile on the same TV can see and control what plays on each other, and move videos between them, also when the TV is off. Without a TV, the same TorBox key does this. They need the same Wi-Fi, and AirTV open on screen or playing in the small window. If another device does not appear, check on both that Local Network is on for AirTV in iOS Settings, under Privacy & Security.")
             }
         }
     }

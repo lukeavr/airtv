@@ -14,6 +14,8 @@ final class TVModel: PlaybackSource {
         case checking, waking, opening, loading
         /// The TV did not switch on in time.
         case stayedOff
+        /// Another profile's video plays there, and this waits for the answer whether to replace it.
+        case asking(String)
     }
 
     /// Every paired TV. The main one comes first.
@@ -42,6 +44,8 @@ final class TVModel: PlaybackSource {
     @ObservationIgnored private var isRecognised = false
     @ObservationIgnored private var startingFile = ""
     @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
+    /// Waits for the answer whether to replace another profile's video.
+    @ObservationIgnored private var replacing: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var loadTimes = LoadTimes()
     @ObservationIgnored private var volumeWanted: Double?
     @ObservationIgnored private var volumeChange = 0.0
@@ -83,6 +87,10 @@ final class TVModel: PlaybackSource {
     var name: String { paired?.name ?? "TV" }
     var isAppleTV: Bool { paired?.isAppleTV ?? false }
     var symbol: String { paired?.symbol ?? "tv" }
+    /// The name of another profile whose video plays on the TV. What it is stays with that profile.
+    var busy: String? { state?.busy }
+    /// The TV has to know whose device this is before anything is shared with it.
+    var needsProfile: Bool { paired?.needsProfile ?? false }
 
     /// Each kind of TV loads at its own speed.
     private var savedLoadTimes: SavedFile<LoadTimes> { SavedFile(isAppleTV ? "load-times-apple-tv" : "load-times") }
@@ -302,13 +310,18 @@ final class TVModel: PlaybackSource {
     @ObservationIgnored private var sendingLibrary: Task<Void, Never>?
 
     private func connected(_ welcome: Message.Welcome) {
-        isRecognised = true
         isReconnecting = false
         read(welcome.state)
         remember {
             ($0.name, $0.trakt, $0.kind, $0.app) = (welcome.tvName, welcome.trakt, welcome.kind, welcome.app)
-            if welcome.isEmpty == true { $0.synced = nil }
+            // The first profile has everything from before there were profiles, so nothing starts again when the TV gets them.
+            let isOther = $0.profiles != nil && $0.profile?.id != welcome.profile?.id
+            if welcome.isEmpty == true || isOther { $0.synced = nil }
+            ($0.profiles, $0.profile, $0.group) = (welcome.profiles, welcome.profile, welcome.group)
         }
+        // Whose device this is comes first. Until then, the TV is not told anything, so nobody's history ends up with someone else's.
+        guard !needsProfile else { return log("connected without a profile, app \(welcome.appVersion)") }
+        isRecognised = true
         sendPositions()
         sendUpNext()
         sendLocal()
@@ -436,6 +449,8 @@ final class TVModel: PlaybackSource {
     private func dropped(_ reason: String) {
         let wasRecognised = isRecognised
         isRecognised = false
+        // It was open only to choose a profile.
+        if !wasRecognised, needsProfile, step == nil { power = .unknown }
         guard wasRecognised, step == nil || starting != nil else { return }
         log("connection dropped (\(reason))")
         guard isPlaying || starting != nil else { return power = .unknown }
@@ -488,6 +503,7 @@ final class TVModel: PlaybackSource {
         case .opening: "Opening AirTV on \(name)"
         case .loading: "Starting on \(name)"
         case .stayedOff: "\(name) did not switch on"
+        case .asking(let other): "\(other) is watching on \(name). Play this instead?"
         }
     }
 
@@ -552,6 +568,8 @@ final class TVModel: PlaybackSource {
     func cancelHandoff() {
         if starting != nil { control("stop") }
         work?.cancel()
+        replacing?.resume(returning: false)
+        replacing = nil
         starting?.resume(returning: .failure(.closed))
         starting = nil
         step = nil
@@ -567,11 +585,13 @@ final class TVModel: PlaybackSource {
         // The iPad has kept playing, and the tracks may have changed meanwhile.
         let plan = try session.plan(forAppleTV: isAppleTV)
         var started: Message.Started?
+        var replaces = false
         while started == nil {
             let isMoving = player.isPlaying
             let lead = isMoving ? loadTimes.lead(woken: woken) : 0
             let seeks = session.jumps
             guard var handoff = try await session.handoff(plan, lead: lead, forAppleTV: isAppleTV) else { throw CancellationError() }
+            if replaces { handoff.replaces = true }
             if isMoving { handoff.playAt = TVConnection.now + lead * 1000 + connection.clockDifference }
             startingFile = handoff.file
             connection.send("handoff", handoff)
@@ -583,7 +603,13 @@ final class TVModel: PlaybackSource {
                 }
             }
             // After a skip, the video is sent again for the new place.
-            started = try await waitForStart(limit: max(Self.startLimit, lead + 25)) { session.jumps != seeks || player.isPlaying != isMoving }
+            do {
+                started = try await waitForStart(limit: max(Self.startLimit, lead + 25)) { session.jumps != seeks || player.isPlaying != isMoving }
+            } catch TVError.refused("busy") where !replaces {
+                // This device plays on until there is an answer, so the video is sent again for the place where it is then.
+                try await askToReplace()
+                replaces = true
+            }
         }
         guard let started else { return }
         let gap = started.position - player.livePosition
@@ -628,17 +654,41 @@ final class TVModel: PlaybackSource {
         let begun = Date.now
         let woken = try await openTV()
         step = .loading
-        let handoff = Message.Handoff(
+        var handoff = Message.Handoff(
             file: session.channel.file, link: "", title: session.channel.name, folder: "Twitch", position: 0, duration: 0, deviceName: ThisDevice.name
         )
         startingFile = handoff.file
         connection.send("handoff", handoff)
-        guard try await waitForStart(limit: Self.liveStartLimit, changed: { false }) != nil else { return }
+        do {
+            guard try await waitForStart(limit: Self.liveStartLimit, changed: { false }) != nil else { return }
+        } catch TVError.refused("busy") {
+            try await askToReplace()
+            handoff.replaces = true
+            connection.send("handoff", handoff)
+            guard try await waitForStart(limit: Self.liveStartLimit, changed: { false }) != nil else { return }
+        }
         log("live channel started \(seconds(Date.now.timeIntervalSince(begun))) after the tap\(woken ? ", after waking" : "")")
         power = .ready
         session.movedToTV()
         YouTubeOnTV.shared.leftScreen()
         showsRemote = true
+    }
+
+    /// Another profile is watching. Goes on when its video may be replaced, and ends the handoff otherwise.
+    private func askToReplace() async throws {
+        step = .asking(busy ?? "Someone else")
+        let isAllowed = await withCheckedContinuation { replacing = $0 }
+        try Task.checkCancellation()
+        guard isAllowed else { throw CancellationError() }
+        step = .loading
+        // The connection can have been lost meanwhile.
+        if !isRecognised { try await recognise() }
+    }
+
+    /// The answer to `Step.asking`.
+    func replaceOther() {
+        replacing?.resume(returning: true)
+        replacing = nil
     }
 
     private static func difference(_ gap: Double) -> String { "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")" }
@@ -648,7 +698,7 @@ final class TVModel: PlaybackSource {
         if let welcome = try? await recognise(), welcome.appOpen { return }
         guard let host = await findHost() else { throw TVError.noAnswer }
         try await remote.connect(host: host)
-        try await remote.launchAirTV()
+        try await remote.launchAirTV(handover: true)
         let end = Date.now.addingTimeInterval(Self.openLimit)
         var failure: Error = TVError.noAnswer
         while Date.now < end {
@@ -752,6 +802,7 @@ final class TVModel: PlaybackSource {
 
     /// Opens YouTube's own app on the TV, at a video. Returns what went wrong, or nil. The TV has to be on.
     func openYouTube(_ video: YouTubeVideo) async -> String? {
+        if let busy { return "\(busy) is watching on \(name)." }
         do {
             try await openRemote()
             if isAppleTV {
@@ -1009,7 +1060,7 @@ final class TVModel: PlaybackSource {
         let done: Message.PairDone = try await connection.request("pair.code", Message.PairCode(code: code))
         let tv = PairedTV(
             id: done.tvId, name: done.tvName, secret: done.secret, fingerprint: connection.fingerprint, host: pairingHost.host, port: pairingHost.port,
-            kind: pairingHost.kind
+            kind: pairingHost.kind, profiles: done.profiles, profile: done.profile, group: done.group
         )
         // A TV that is paired again keeps its place. The first one is the main TV.
         if let index = allPaired.firstIndex(where: { $0.id == tv.id }) { allPaired[index] = tv } else { allPaired.append(tv) }
@@ -1018,10 +1069,29 @@ final class TVModel: PlaybackSource {
         remember(choice: tv.id)
         loadTimes = savedLoadTimes.load() ?? LoadTimes()
         (needsCode, isPairing) = (false, false)
-        sendKey()
+        if !needsProfile { sendKey() }
         try await recognise()
         power = .ready
         log("paired")
+    }
+
+    /// Links this device to a profile of the TV in use, or to a new one with this name. The TV has to be on, with AirTV open.
+    func chooseProfile(id: String?, name: String?) async throws {
+        if isAppleTV, !connection.isOpen { _ = await findHost() }
+        try await recognise()
+        let done: Message.ProfileDone = try await connection.request("profile.set", Message.ProfileSet(id: id, name: name))
+        sendingLibrary?.cancel()
+        // The TV ends this connection, because whatever is still on its way belongs to the old profile.
+        isRecognised = false
+        connection.close()
+        // Everything goes to the new profile once. The key that other devices are recognised with comes with the next connection.
+        remember { ($0.profile, $0.group, $0.synced, $0.sent, $0.trakt) = (done.profile, nil, nil, nil, nil) }
+        state = nil
+        showsRemote = false
+        TVControls.shared.update()
+        try await recognise()
+        power = .ready
+        log("chose a profile")
     }
 
     func cancelPairing() {
@@ -1088,6 +1158,10 @@ final class TVModel: PlaybackSource {
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }
+        case "profiles":
+            // Before a TV that is being added has been saved, this is not about the TV in use.
+            guard !isPairing, isRecognised, connection.fingerprint == paired?.fingerprint, let body = TVConnection.body(Message.Profiles.self, data) else { return }
+            remember { ($0.profiles, $0.profile, $0.group) = (body.profiles, body.profile, body.group) }
         case "refresh":
             // The TV's Refresh button asks this device to bring its TorBox lists, Trakt history and library in step,
             // which sends the new positions and library back to the TV. Nothing is sent back that asks for a refresh.
@@ -1142,6 +1216,9 @@ final class TVModel: PlaybackSource {
         case .refused("twitch"): "Twitch did not give \(name) a stream. You can keep watching here."
         case .refused("gone"): "This video is no longer in TorBox."
         case .refused("noKey"): "The TV does not have your TorBox key. Send it from Settings."
+        case .refused("noProfile"): "Choose your profile on \(name) first, in Settings, under TV."
+        case .refused("profile"): "That profile is no longer on \(name), or there are eight already."
+        case .refused("busy"): "Someone else is watching on \(name)."
         case .refused("notPaired"): "\(name) no longer knows this device. Forget the TV in Settings, then add it again."
         case .refused("version"): "Update AirTV on the TV and on this device."
         case .identityChanged: "This is not the TV you paired with. If AirTV was installed again there, forget the TV in Settings and add it again."

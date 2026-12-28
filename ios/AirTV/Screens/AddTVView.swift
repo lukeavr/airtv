@@ -11,13 +11,21 @@ struct AddTVView: View {
     @State private var code = ""
     @State private var isBusy = false
     @State private var problem: String?
+    /// The TV has several profiles, so it has to know whose device this is.
+    @State private var choosesProfile = false
     @FocusState private var typesCode: Bool
     private let tv = TVModel.shared
 
     var body: some View {
         NavigationStack {
             CardForm {
-                if tv.needsCode { codeSection } else { findSections }
+                if choosesProfile {
+                    ProfileChoice { finished() }
+                } else if tv.needsCode {
+                    codeSection
+                } else {
+                    findSections
+                }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
             .navigationTitle("Add a TV")
@@ -94,8 +102,7 @@ struct AddTVView: View {
     private func finish() {
         run {
             try await tv.finishPairing(code: code)
-            dismiss()
-            paired()
+            if tv.needsProfile { choosesProfile = true } else { finished() }
         } explain: { error in
             code = ""
             return switch error as? TVError {
@@ -104,6 +111,11 @@ struct AddTVView: View {
             default: TVModel.explain(error, "The TV")
             }
         }
+    }
+
+    private func finished() {
+        dismiss()
+        paired()
     }
 
     private func run(_ work: @escaping () async throws -> Void, explain: @escaping (Error) -> String) {

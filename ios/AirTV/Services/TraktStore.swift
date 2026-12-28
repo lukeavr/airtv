@@ -88,7 +88,7 @@ final class TraktStore {
 
     /// The TV gets a sign-in of its own, because each one can be renewed by one device only.
     func signInTV() async throws {
-        try await approve(client) { [clientID] in home.tv.setTrakt($0, clientID: clientID) }
+        try await approve(client) { [clientID, home] in home.tv.setTrakt($0, clientID: clientID) }
         log("Trakt: TV signed in")
     }
 

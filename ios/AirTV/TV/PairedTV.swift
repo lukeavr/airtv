@@ -26,6 +26,15 @@ struct PairedTV: Codable, Equatable, Identifiable {
     /// What this device played there, while it was not the main TV.
     var sent: SentVideos?
 
+    /// Everyone who uses the TV. Nil when AirTV on the TV is too old to have profiles.
+    var profiles: [Profile]?
+    /// The one that this device is linked to.
+    var profile: Profile?
+    /// The key of that profile on that TV. Devices that have it may control each other.
+    var group: String?
+    /// Nothing is shared with the TV before a profile has been chosen.
+    var needsProfile: Bool { profiles != nil && profile == nil }
+
     static let appleTV = "appletv"
     var isAppleTV: Bool { kind == Self.appleTV }
     var title: String { isAppleTV ? "Apple TV" : "LG TV" }
