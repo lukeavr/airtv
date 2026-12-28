@@ -8,6 +8,7 @@ final class AppTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["AIRTV_TORBOX"] = "http://localhost:9300"
+        app.launchEnvironment["AIRTV_CONTROLS"] = "12"
     }
 
     func testLibraryAndPlayer() throws {
@@ -204,13 +205,12 @@ final class AppTests: XCTestCase {
     private func waitForPosition(past target: Int) {
         let end = Date.now.addingTimeInterval(40)
         while Date.now < end {
-            let label = app.staticTexts["position"]
-            if !label.exists, app.buttons["close"].exists == false {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-            }
-            if label.exists {
-                let parts = label.label.split(separator: ":").compactMap { Int($0) }
+            // The controls can hide at any moment, so the clock is read in one go.
+            if let label = try? app.staticTexts["position"].snapshot().label {
+                let parts = label.split(separator: ":").compactMap { Int($0) }
                 if parts.reduce(0, { $0 * 60 + $1 }) >= target { return }
+            } else if !app.buttons["close"].exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             }
             usleep(300_000)
         }

@@ -9,12 +9,12 @@ on:
     inputs:
       devices:
         description: Simulators to test on
-        default: iPad iPhone
+        default: '["iPad", "iPhone"]'
       tests:
         description: Tests to run, or empty for all
       limit:
         description: Seconds until everything is stopped
-        default: "1140"
+        default: "1380"
 
 permissions:
   contents: read
@@ -101,8 +101,13 @@ jobs:
       !cancelled() && needs.secrets.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result)
       && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
     needs: [secrets, build]
+    # One simulator is all that one of GitHub's Macs can manage.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(inputs.devices || '["iPad", "iPhone"]') }}
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: read
       statuses: write
@@ -136,19 +141,18 @@ jobs:
             | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
 
       # Every step has its own time limit. A Mac that hangs past the job's limit is lost together with its log.
-      - name: Use the app on a simulated iPad and iPhone
-        timeout-minutes: 22
+      - name: Use the app on a simulated ${{ matrix.device }}
+        timeout-minutes: 26
         env:
-          DEVICES: ${{ inputs.devices || 'iPad iPhone' }}
           TESTS: ${{ inputs.tests }}
           LIMIT: ${{ inputs.limit }}
           GH_TOKEN: ${{ github.token }}
-        run: ../scripts/simulator-tests.sh $DEVICES
+        run: ../scripts/simulator-tests.sh ${{ matrix.device }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test
+          name: test-${{ matrix.device }}
           path: |
             ios/*.log
             ios/build/pictures/*.png

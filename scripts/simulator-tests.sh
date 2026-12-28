@@ -11,8 +11,8 @@ devices=("$@")
 [ ${#devices[@]} -gt 0 ] || devices=(iPad iPhone)
 tests=${TESTS:-$(sed -n 's/.*func \(test[A-Za-z]*\)().*/\1/p' UITests/AppTests.swift)}
 
-TEST_LIMIT=210
-RUN_LIMIT=${LIMIT:-1140}
+TEST_LIMIT=300
+RUN_LIMIT=${LIMIT:-1380}
 SWAP_LIMIT=8000
 
 # Also puts each step on the commit, where it can be read even when the Mac hangs and its log is lost.
