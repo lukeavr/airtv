@@ -30,8 +30,12 @@ jobs:
 
   build:
     needs: check
-    # An Intel Mac, because GitHub's Apple silicon ones are often all taken. Both have Xcode 16.4.
-    runs-on: macos-15-intel
+    # GitHub is often short of Macs, so both kinds are asked for. Either one's app will do, as both have Xcode 16.4.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -94,14 +98,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AirTVTest-ipa
+          name: AirTVTest-ipa-${{ matrix.mac }}
           path: ios12/AirTVTest.ipa
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios12-logs
+          name: ios12-logs-${{ matrix.mac }}
           path: |
             ios12/build.log
             ios12/libraries.txt
