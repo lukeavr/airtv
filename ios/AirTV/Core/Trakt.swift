@@ -158,6 +158,30 @@ struct TraktMerge: Sendable {
                 new.append(record)
             }
         }
+        // The next episode to watch after the latest play of a show, as Trakt's own Continue Watching shows it.
+        for card in catalogue.cards {
+            guard card.kind == .show, !card.isCollection, let title = card.summary?.id, card.id == title.description else { continue }
+            let prefix = "\(title.description)/"
+            var latest: (time: Double, place: TitleCard.Place)?
+            for (key, time) in state.plays where key.hasPrefix(prefix) {
+                let parts = key.dropFirst(prefix.count).split(separator: "/")
+                guard parts.count == 2, let season = Int(parts[0]), let episode = Int(parts[1]) else { continue }
+                if latest == nil || time > latest!.time { latest = (time, TitleCard.Place(season: season, episode: episode)) }
+            }
+            guard let latest else { continue }
+            let order = { (place: TitleCard.Place) in (place.season == 0 ? Int.max : place.season, place.episode) }
+            guard let next = card.places.first(where: { order($0) > order(latest.place) }) else { continue }
+            let nextItem = TraktItem(title: title, place: next)
+            if let paused = state.paused[nextItem.key], paused.time > latest.time { continue }
+            guard let video = card.version(season: next.season, episode: next.episode, positions), items[video.id]?.count == 1 else { continue }
+            let existing = card.record(season: next.season, episode: next.episode, positions)
+            // A watched episode, or one left partway, already says where the show stands.
+            if existing?.watched == true || (existing?.position ?? 0) > 0 { continue }
+            new.append(PositionRecord(
+                file: video.id.description, title: positions[video.id]?.title ?? catalogue.name(of: video), folder: video.folderName,
+                position: 0, duration: positions[video.id]?.duration ?? 0, watched: false, next: true, changed: latest.time, device: "Trakt"
+            ))
+        }
         return new
     }
 
@@ -170,7 +194,7 @@ struct TraktMerge: Sendable {
     ) -> TraktNews {
         var news = TraktNews()
         for item in files.keys {
-            guard let record = newest(item, positions), !playing.contains(record.file) else { continue }
+            guard let record = newest(item, positions), !playing.contains(record.file), record.next != true else { continue }
             // It ended, or a watched video was only looked at again.
             let isOver = record.watched && state.isOwn(item.key)
             guard record.changed > state.told[item.key] ?? 0 || isOver else { continue }

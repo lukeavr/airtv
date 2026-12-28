@@ -1,5 +1,23 @@
 # Changelog
 
+## Continue Watching after a Trakt play (version 12.5)
+
+### What changed
+
+- Continue Watching now shows a show’s next episode after any episode is played on Trakt, whichever device or app watched it, as Trakt’s own shelf does: the next episode the library has stands in Continue Watching with **Next episode** until it is played or another play moves the show on. Its place is not sent back to Trakt. This works on the iPad, iPhone and TV.
+
+### Files
+
+`ios/AirTV/Core/Positions.swift`, `ios/AirTV/Core/Trakt.swift`, `ios/AirTV/Screens/Cards.swift`, `ios/AirTV/Services/AppModel.swift`, `shared/internal.ts`, `shared/protocol.ts`, `tv/app/src/library.ts`, `tv/app/src/titles.ts`, `tv/service/src/positions.ts`, `tv/test/tv.test.mjs`, `ios/CoreTests/TraktTests.swift`, `docs/AirTV functional spec.md`, `docs/AirTV design document.md`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Watch an episode of a show to its end on Trakt from another device, then check Continue Watching on the iPad and TV: the show’s next episode appears with **Next episode**. Play it: it leaves Continue Watching and the one after it takes its place, as on Trakt. Watch an episode partway on Trakt: it is in Continue Watching as before, with its place.
+
+### What has not run on a device
+
+iOS was not compiled or run here (no Xcode); it was reviewed by hand, and CI is the first Swift build. TV checks (`tsc`, `node scripts/build.mjs`, `node --test test/tv.test.mjs test/stremio.test.mjs`) ran locally and passed (37/37); the real TV has not run.
+
 ## Stremio testing round 3 (version 12.4)
 
 ### What changed

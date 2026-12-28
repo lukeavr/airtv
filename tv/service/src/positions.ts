@@ -77,15 +77,15 @@ export class Positions {
 
   continueWatching(): Card[] {
     return this.newest()
-      .filter((record) => !record.watched && record.position >= 60)
+      .filter((record) => !record.watched && (record.position >= 60 || record.next))
       .slice(0, CARDS)
-      .map(({ file, title, folder, position, duration }) => ({ file, title, folder, position, duration }));
+      .map(({ file, title, folder, position, duration, next }) => ({ file, title, folder, position, duration, next }));
   }
 
   /** Everything known, for the marks in the library. */
   all(): Record<string, Watched> {
     const all: Record<string, Watched> = {};
-    this.records.forEach(({ position, duration, watched, changed }, file) => (all[file] = { position, duration, watched, changed }));
+    this.records.forEach(({ position, duration, watched, changed, next }, file) => (all[file] = { position, duration, watched, changed, next }));
     return all;
   }
 

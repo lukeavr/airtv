@@ -175,8 +175,12 @@ struct ContinueCard: View {
                     if let record = app.positions[video.id] {
                         HStack(spacing: 10) {
                             Image(systemName: "play.fill")
-                            ProgressLine(share: record.share)
-                            Text(timeLeft(record.timeLeft))
+                            if record.next == true {
+                                Text("Next episode")
+                            } else {
+                                ProgressLine(share: record.share)
+                                Text(timeLeft(record.timeLeft))
+                            }
                         }
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.white)

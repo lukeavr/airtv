@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.4 (1.0 approved)**
+**Version 12.5 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -646,6 +646,7 @@ The Client ID and the sign-in are kept in the Keychain of that device, and each 
 | --- | --- |
 | A play that is newer than AirTV’s own record | Marked as watched, with Trakt’s date |
 | A place that is newer than AirTV’s own record | In Continue Watching. The place is that share of the video’s length. If AirTV does not know the length yet, it uses Trakt’s, so the place can be a little off. |
+| An episode of a show is played, wherever it was watched | The next episode the library has stands in Continue Watching, as Trakt’s own shelf does, until it is played or another play moves the show on. It is not sent back to Trakt as a place. |
 | A play is removed | Nothing changes, and AirTV does not add it again |
 
 - **Only titles found in The Movie Database** are shared, by their number there, with the season and episode. Everything else stays in AirTV.
@@ -819,6 +820,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A66 | Open the addon wait screen in light mode on the iPad | All text is white on black, as in dark mode |
 | A67 | Look at the Explore page on the iPad and iPhone | Every title card is the same size; the name takes up to three lines and wraps; the details sit directly below the name, with blank space below shorter names; no extra requests to The Movie Database |
 | A68 | Play an episode on the iPad, iPhone or TV that has no skip times, but The Movie Database lists a later episode | A Next episode button shows throughout the video with the player controls, hiding when they hide; pressing it plays the next episode by the usual TorBox-first, then addons route |
+| A69 | Watch an episode of a show to its end on Trakt from another device, then look at Continue Watching on the iPad and TV | The show’s next episode appears with **Next episode**, and leaves once it is played or another play moves the show on |
 
 ## Version history
 
@@ -826,6 +828,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does. A69 added. | Your question about the next episode not showing after a Trakt play |
 | 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it. A Next episode button shows for an episode whenever The Movie Database lists a later episode, even with no skip times, and hides with the player controls. A67 and A68 added. | Your notes after testing the Stremio build |
 | 12.3 | 27 Dec 2026 | Bottom navigation on the iPad and iPhone with Settings as a place, and the iPhone search field above it. Pulling down refreshes Trakt and checks the TV. TorBox and Stremio Addons in the play button, card and episode menus. Icon-only remote buttons and trailer. Three-line Explore cards without blank lines. Always-dark addon streams and wait screen (replaces the 12.2 light-mode rule). Skip times for every video, a skip-times menu, only the skip button with the UI hidden, and Next episode from The Movie Database, TorBox and addons with carried tracks. Manual marks add a Trakt play at the current time. The TV has Refresh on Library and Explore, the same menus, the skip-times menu and Next episode. A56 to A66 added. | Your notes after testing the Stremio build |
 | 12.2 | 27 Dec 2026 | The addon wait screen follows light and dark mode on the iPad. An episode in Continue Watching has **Go to show**. Shows list every season and episode, with a Specials section and a length filter. Episodes show their first release date. Explore cards are all one size. Streams show their languages and, when known, a subtitle icon. A49 to A55 added. | Your notes after testing the Stremio build |

@@ -875,7 +875,7 @@ export class LibraryScreens {
       press,
       el('span', 'picture', el('span', 'tile', known?.title.name ?? card.title), known?.title.backdrop && picture(known.title.backdrop, 'w780'), track(card.duration ? card.position / card.duration : 0)),
       el('span', 'name', known?.title.name ?? card.title),
-      el('span', 'left', label + timeLeft(card.duration - card.position)),
+      el('span', 'left', label + (card.next ? 'Next episode' : timeLeft(card.duration - card.position))),
     );
     first(this.focusable(`continue:${card.file}`, node));
     if (!known) return node;
@@ -1029,7 +1029,7 @@ export class LibraryScreens {
 
   private isStarted({ file }: TitleFile): boolean {
     const record = this.titles.watched[file];
-    return !!record && !record.watched && record.position > 0;
+    return !!record && !record.watched && (record.position > 0 || !!record.next);
   }
 
   private item(name: string, action: () => void): HTMLElement {

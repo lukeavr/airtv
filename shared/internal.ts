@@ -12,6 +12,8 @@ export interface Card extends FileRef {
   folder: string;
   position: number;
   duration: number;
+  /** The next episode after a play added on another device, not watched here yet. */
+  next?: boolean;
 }
 
 /** How far a file has been watched. */
@@ -20,6 +22,8 @@ export interface Watched {
   duration: number;
   watched: boolean;
   changed: number;
+  /** The next episode to watch after a play added on another device. */
+  next?: boolean;
 }
 
 /** What The Movie Database adds to a title's page. */

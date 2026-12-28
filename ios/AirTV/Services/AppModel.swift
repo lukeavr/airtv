@@ -252,7 +252,7 @@ final class AppModel {
     func removeFromContinueWatching(_ video: Video) {
         let card = TitleStore.shared.catalogue.card(for: video.id)
         let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
-        mark(all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }, watched: false)
+        mark(all.filter { video in positions[video.id].map { !$0.watched && ($0.position > 0 || $0.next == true) } ?? false }, watched: false)
     }
 
     /// Takes in what the TV, another device or Trakt knows. Returns whether any of it was new.

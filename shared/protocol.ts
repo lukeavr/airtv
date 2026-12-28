@@ -83,6 +83,8 @@ export interface PositionRecord {
   watched: boolean;
   /** Marked as watched by hand, so Trakt gets a play at `changed` even if it has an older one. */
   marked?: boolean;
+  /** The next episode to watch after a Trakt play of the one before it. AirTV's own record of it is not a play. */
+  next?: boolean;
   /** Milliseconds since 1970, on the clock of whoever sends it. */
   changed: number;
   device: string;

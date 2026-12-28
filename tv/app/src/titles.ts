@@ -120,10 +120,10 @@ export class Titles {
 
   /** Not watched to the end, but some of it was. */
   isUnderWay(title: Title): boolean {
-    return !this.isDone(title) && title.files.some(({ file }) => this.watched[file] && (this.watched[file].watched || this.watched[file].position >= 1));
+    return !this.isDone(title) && title.files.some(({ file }) => this.watched[file] && (this.watched[file].watched || this.watched[file].position >= 1 || this.watched[file].next));
   }
 
-  private isStarted = ({ file }: TitleFile): boolean => !!this.watched[file] && (this.watched[file].watched || this.watched[file].position > 0);
+  private isStarted = ({ file }: TitleFile): boolean => !!this.watched[file] && (this.watched[file].watched || this.watched[file].position > 0 || !!this.watched[file].next);
 
   /** Some of it has been watched, or started. */
   hasStarted(title: Title, range: Range): boolean {

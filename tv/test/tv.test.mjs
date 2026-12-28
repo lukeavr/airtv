@@ -287,6 +287,22 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'show:show:7');
 });
 
+test('the next episode after a play added elsewhere shows in Continue Watching', async () => {
+  // A "next" record: the episode after a play added on another device, not watched here yet.
+  const now = Date.now() + 100000;
+  ipad.send('positions', {
+    records: [{ file: 'torrent:7:2', title: 'Sea Life S1 E2', folder: 'Sea Life', position: 0, duration: 0, watched: false, next: true, changed: now, device: 'Trakt' }],
+  });
+  await until('the next episode card', () => tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:7:2"]')));
+  const card = await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:7:2"]').textContent);
+  assert.match(card, /Next episode/);
+  // It hides once the episode is watched.
+  ipad.send('positions', {
+    records: [{ file: 'torrent:7:2', title: 'Sea Life S1 E2', folder: 'Sea Life', position: 400, duration: 600, watched: true, changed: now + 1000, device: '' }],
+  });
+  await until('the card to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="continue:torrent:7:2"]')));
+});
+
 test('holding OK marks episodes, seasons and shows as watched', async () => {
   const hold = async (id) => {
     await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);

@@ -304,6 +304,27 @@ private struct Device {
         #expect(phone.positions.records["torrent:1:2"]?.position == 1200)
     }
 
+    @Test func theNextEpisodeAfterAPlayElsewhere() async throws {
+        // A show whose first episode was watched on another device: its next episode joins Continue Watching.
+        await trakt.add("show:7/1/1", Self.at(1))
+        var ipad = device()
+        try await ipad.sync()
+        #expect(ipad.positions.continueWatching.map(\.file) == ["torrent:1:2"])
+        #expect(ipad.positions.records["torrent:1:2"]?.next == true && ipad.positions.records["torrent:1:2"]?.watched == false)
+        // Its place is not sent back to Trakt.
+        await trakt.forgetAsked()
+        try await ipad.sync()
+        #expect(await trakt.asked == ["GET sync/last_activities"])
+        // Once the next episode is watched, it leaves.
+        ipad.put("torrent:1:2", 6000, true, Self.at(2))
+        try await ipad.sync()
+        #expect(ipad.positions.continueWatching.isEmpty)
+        // A later play moves on to 1/3, which is a two-episode file, so it is not put in Continue Watching.
+        await trakt.add("show:7/1/2", Self.at(3))
+        try await ipad.sync(everything: true)
+        #expect(ipad.positions.continueWatching.isEmpty)
+    }
+
     @Test func almostAtTheEndIsNotAPlay() async throws {
         var ipad = device()
         ipad.put("torrent:2:1", 5100, false, Self.at(1))
