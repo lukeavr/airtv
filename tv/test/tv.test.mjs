@@ -278,8 +278,7 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
   assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
 
-  // Back puts the Next episode button away, then returns to the show, then to the library.
-  await tv.tvKey(461);
+  // Back closes the panel, then returns to the show.
   await tv.tvKey(461);
   await tv.tvKey(461);
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
@@ -936,16 +935,15 @@ test('Next episode shows without skip times when there is a later episode, and n
     file: 'torrent:103:1', position: 10, next: [], audio: 1, subtitle: 'text:0',
     source: { id: 'show:9', name: 'Sea Shore', kind: 'show', season: 1, episode: 1, provider: 'Sample Addon' },
   }));
-  await until('the next episode button', async () => (await tv.text()).includes('Next episode'), 15000);
-  // With the panel closed it is the only button, and takes the focus.
+  // The panel is open at the start: Next episode is above the controls.
+  await until('the next episode button', () => tv.page.evaluate(() => !!document.querySelector('.offer.above[data-id="offer"]')), 15000);
+  assert.match(await tv.text(), /Next episode/);
+  // With the panel closed the button hides with the rest of the controls.
   await tv.key('Escape');
-  assert.equal(await focused(), 'offer', 'the button has the focus without the panel');
-  const alone = await tv.page.evaluate(() => Array.from(document.querySelectorAll('#stage button'), (node) => node.dataset.id));
-  assert.deepEqual(alone, ['offer'], 'only the Next episode button is left without the panel');
-  // With the panel open it is still there above the controls.
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="offer"]')), false, 'hidden without the panel');
+  // Opening the panel brings it back, and Up reaches it.
   await tv.key('ArrowUp');
   await tv.key('ArrowUp');
-  assert.ok(await tv.page.evaluate(() => !!document.querySelector('.offer.above[data-id="offer"]')), 'shown above the panel');
   assert.equal(await focused(), 'offer');
   // Pressing it plays the next episode from TorBox, carrying the tracks.
   ipad.received.length = 0;

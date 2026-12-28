@@ -91,10 +91,9 @@ struct PlayerView: View {
     }
 
     /// Only the skip button shows over the video while the other controls are hidden.
-    private var isShowingSkip: Bool {
-        if session.skippable != nil { return true }
-        return session.phase == .playing && session.hasNextEpisode
-    }
+    private var isShowingSkip: Bool { session.skippable != nil || isShowingNextOnly }
+    /// Next episode without a skip part follows the rest of the player controls, unlike the skip buttons.
+    private var isShowingNextOnly: Bool { isShowingControls && session.phase == .playing && session.hasNextEpisode }
     /// Restarts the end timer when what comes next is known or changes.
     private var endKey: String {
         "\(session.phase == .ended) \(session.isCheckingNextEpisode) \(session.canPlayNext)"
@@ -114,7 +113,7 @@ struct PlayerView: View {
                     .padding(.bottom, isShowingControls ? 96 : 40)
                     .transition(.opacity)
                     .accessibilityIdentifier("skip")
-            } else if session.phase == .playing, session.hasNextEpisode {
+            } else if isShowingNextOnly {
                 Button("Next episode", systemImage: "forward.end.fill") { session.playNextEpisode() }
                     .font(.headline)
                     .buttonStyle(.glass)

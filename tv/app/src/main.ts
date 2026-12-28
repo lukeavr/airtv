@@ -326,7 +326,7 @@ function updateOffer(): void {
     nextOnlyOffer = nextOnly;
     offerUntil = Number.POSITIVE_INFINITY;
   }
-  if ((changed || nextOnlyChanged || isOffering() !== offerShown) && screen === 'player') drawPlayer();
+  if ((changed || nextOnlyChanged || offerShown !== isOffering()) && screen === 'player') drawPlayer();
 }
 
 const isEpisode = () => !!player.job && (library.titles.isEpisode(player.job.file) || player.job.source?.kind === 'show');
@@ -347,7 +347,9 @@ function leadsOn(part: SkipPart): boolean {
   return job.next.length > 0 && (part.isLast || (part.kind === 'credits' && episode));
 }
 
-const isOffering = () => (!!offer || nextOnlyOffer) && !menu && (panelOpen || Date.now() < offerUntil);
+const isOffering = () => !!offer && !menu && (panelOpen || Date.now() < offerUntil);
+/** Next episode without a skip part follows the panel, unlike the skip buttons. */
+const isOfferingNext = () => nextOnlyOffer && !menu && panelOpen;
 
 function takeOffer(): void {
   if (!offer) {
@@ -499,7 +501,7 @@ function drawPlayer(): void {
     nodes.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
   }
   if (panelOpen && job && !(player.status === 'loading')) nodes.push(drawPanel(job));
-  offerShown = isOffering();
+  offerShown = isOffering() || isOfferingNext();
   if (offerShown) {
     const label = offer ? (leadsOn(offer) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer.kind]) : 'Next episode';
     const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, label);
