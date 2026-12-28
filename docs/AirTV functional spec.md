@@ -776,7 +776,7 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 
 | Build | Runs on | Steps | Result |
 | --- | --- | --- | --- |
-| iOS | GitHub’s [`xcode-27` runner](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) | Create the project with XcodeGen, run tests in the simulator, save screenshots, build unsigned for devices | `AirTV.ipa` for Sideloadly |
+| iOS | GitHub’s [`xcode-27` runner](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) | Create the project with XcodeGen, build unsigned for devices | `AirTV.ipa` for Sideloadly |
 | TV | GitHub on Linux | Check types, run tests, package with LG’s `ares-package` | `airtv.ipk` and an install script for SSH |
 
 - Both run on every change to the main branch and on request. Results are kept for 30 days, and tagged versions are kept as GitHub releases.
