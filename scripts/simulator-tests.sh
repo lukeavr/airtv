@@ -61,7 +61,24 @@ watch_mac() {
   done
 }
 
+# Right after its start, a simulated device draws every wallpaper and widget, in about 30 programs of 300 MB each, and does so again
+# later on. That is more than GitHub's Macs can take, and no test needs it.
+UNUSED="PosterBoard chronod apsd healthd healthappd searchd"
+quieten() {
+  local device=$1 service
+  for service in $UNUSED; do
+    # The device takes this only once it has started far enough.
+    for _ in 1 2 3 4 5 6; do
+      limit 20 xcrun simctl spawn "$device" launchctl disable "user/foreground/com.apple.$service" 2> /dev/null && break
+      sleep 2
+    done
+    limit 20 xcrun simctl spawn "$device" launchctl bootout "user/foreground/com.apple.$service" 2> /dev/null
+  done
+  say "Switched off: $(limit 20 xcrun simctl spawn "$device" launchctl print-disabled user/foreground | grep -cE '(true|disabled)$')"
+}
+
 rm -f stopped.log memory.log
+say "Mac: $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1073741824)) GB"
 node Fixtures/torbox.mjs > torbox.log 2>&1 &
 box=$!
 watch_mac &
@@ -98,8 +115,11 @@ groups = json.load(sys.stdin)["devices"]
 print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "$name")
   say "$name: starting"
   limit 60 xcrun simctl boot "$device"
+  quieten "$device"
   limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "$name: slow to start"
   if [ "$name" = iPhone ]; then limit 30 xcrun simctl ui "$device" appearance dark; fi
+  # Again, for any that started before they were switched off.
+  quieten "$device"
   say "$name: ready"
   memory
 
@@ -126,6 +146,7 @@ print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["na
     fi
     say "$name $test: $outcome, $((SECONDS - began)) s"
     if [ "$outcome" != PASSED ]; then
+      say "$(grep -m 1 'error:' "$log" | sed -E 's/.*(AppTests.swift:[0-9]+).*\] : /\1 /')"
       grep -E "error:|Test Case|Event:|crash|    t = " "$log" | tail -60 | cut -c1-250
       tail -8 "$log" | cut -c1-250
     fi
