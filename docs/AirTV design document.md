@@ -2,7 +2,7 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.0**
+**Version 14.1**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -184,7 +184,7 @@ AirTV uses Apple’s standard controls wherever possible, so it picks up the sys
 - **Glass is for controls only.** The bottom bar, search field, toolbars, player controls and TV picker use glass. File lists and video do not, which follows [Apple’s split between controls and content](https://liquidglassdesign.com/blog/ios-27-liquid-glass-changes).
 - **Lists and filters are frosted cards and capsules.** They sit on the background, so they are not glass.
 - **The background is plain or your wallpaper**, frosted a little behind the places, more behind Settings, and most behind opened pages and sheets. Over a dark wallpaper, text on the background is white. Cards are made just solid enough to read.
-- **The top bar has the system’s own buttons, with the title on the same line.** Over the wallpaper it gets one plain frosted background, on every page, a little clearer than a card, which ends a little below the title. In the Library it ends half way between the title and Continue Watching. The filters, and All, Movies and TV shows, have a little of the accent over theirs. A title keeps its size and place while the page scrolls. No text on the wallpaper has a glow.
+- **The top bar has the system’s own buttons, with the title on the same line.** Over the wallpaper it gets one plain frosted background, on every page, a little clearer than a card, which ends a little below the title. In the Library it ends half way between the title and Continue Watching. Titles are in line with the left of the content below them, and half way between the status bar and the end of the frosting. The filters, and All, Movies and TV shows, have a little of the accent over theirs. A title keeps its size and place while the page scrolls. No text on the wallpaper has a glow.
 - **Custom glass in two places.** The player’s controls use clear glass, grouped so that they move and merge as one. The bottom bar has a sliding disc that follows a finger and grows a little under it. The choices of More open on glass above it.
 - **One accent everywhere.** It can match the wallpaper, or be amber, teal, blue, indigo, purple, pink, green or graphite. The app icon follows.
 - **A title brings its own background.** Its page is dark, and its picture fades into a frosted copy of itself. The remote uses the same picture. A setting turns this off.
@@ -400,6 +400,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. | Your notes on build 0.22 | None |
 | 14.0 | 28 Dec 2026 | An app for Apple TV 4K. Several paired TVs with one main TV, a TV button to change the connected one, and watch history only with the main TV. | You asked for the Apple TV app, and for the main TV and its menu | None |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends a little lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. | Your notes on build 0.21 | None |
 | 13.4 | 28 Dec 2026 | Providers in Explore, on the iPad, iPhone and TV: the TV shows and movies of one streaming service or broadcaster. | You asked for it | None |

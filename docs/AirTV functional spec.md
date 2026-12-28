@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.0 (1.0 approved)**
+**Version 14.1 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.1 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -460,6 +460,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its three choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open at full height on the iPhone and iPad.
 - **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card at 70% of the strength of the others; the page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
+- **Titles on the iPad.** In a wide window a title starts where the content below it does: 28 points from the edge, and 20 in Folders and Settings. The system’s bar is moved down 4 points, with its buttons, while the frosting ends at the same height. The Library’s first heading follows after 16 points instead of 20, so that the frosting still ends half way.
 - **No system background shows.** The wallpaper is measured from the whole window, with the parts under the status bar and the Home indicator, and a stretched copy lies under it.
 - **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
 
@@ -944,6 +945,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A101 | Choose the TV that is not the main one, then leave AirTV for more than an hour | The device is connected to the main TV again |
 | A102 | Watch something on the TV that is not the main one, with its own remote | It does not appear in Continue Watching on the iPad or iPhone |
 | A103 | Send a video to an Apple TV that is asleep, after setting up opening | It switches on, opens AirTV and plays |
+| A104 | Open all six places on the iPad, in both orientations | The first letter of each title is in line with the left of the content below. Titles and buttons are half way between the status bar and the end of the frosting |
 
 ## Version history
 
@@ -951,6 +953,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A104 added. | Your notes on build 0.22 |
 | 14.0 | 28 Dec 2026 | The Apple TV app 0.1 and iPad and iPhone app 0.22. Main TV and connected TV, history with the main TV only, `matches` and `choices` messages. The title frosting of 13.5 on the Apple TV too. A100 to A103 added. | You asked for the Apple TV app, for the main TV and its menu, and for the frosting on the Apple TV |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends 8 points lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. A99 added. | Your notes on build 0.21 |
 | 13.4 | 28 Dec 2026 | Providers in Explore, from build 0.21 and TV app 0.9.0. A98 added. | You asked for it |

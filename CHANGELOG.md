@@ -1,5 +1,28 @@
 # Changelog
 
+## Notes on 0.22 for the iPad (0.23)
+
+### What changed
+
+- On the iPad, the title of each of the six places starts in line with the content below it.
+- On the iPad, titles and the buttons at the top are 4 points lower, half way between the status bar and the end of the frosting. The frosting itself ends where it did.
+- Continue Watching in the Library moves up 4 points on the iPad, so that the frosting still ends half way between it and the title.
+- Only the iPad. The iPhone already had both, and the Apple TV and LG TV apps have no status bar and their own margins.
+
+### Files
+
+- `ios/AirTV/Screens/PageSearch.swift`, `Wallpaper.swift`, `RootView.swift`, `LibraryView.swift`, `SettingsView.swift`
+
+### Test steps
+
+1. On the iPad, open all six places in both orientations. The first letter of each title is in line with the left of the content below.
+2. Titles, search and sorting are half way between the status bar and the end of the frosting. Look at an opened page with a Back button too.
+3. On the iPhone, nothing has moved.
+
+### What has not run on a device
+
+All of it.
+
 ## Apple TV app and a main TV (0.22, Apple TV 0.1)
 
 ### What changed

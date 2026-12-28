@@ -72,7 +72,7 @@ struct SettingsView: View {
             .cardRows()
         }
         .listBackground()
-        .placeTitle("Settings", depth: .list)
+        .placeTitle("Settings", depth: .list, isList: true)
     }
 
     private func row(_ page: SettingsPage, _ symbol: String, _ value: String = "") -> some View {

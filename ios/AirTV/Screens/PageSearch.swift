@@ -3,26 +3,9 @@ import SwiftUI
 extension View {
     /// The first page of a place: its large title is on the same line as the buttons at the top right.
     /// Over the wallpaper the bar has a frosted background of its own.
-    func placeTitle(_ title: String, depth: FrostDepth = .place) -> some View {
-        frostedTopBar(depth)
-            .navigationTitle(title)
-            .toolbarTitleDisplayMode(.inline)
-            // Apple's large title shrinks to the middle when the page scrolls. This one stands among the buttons, so it stays as it is.
-            .toolbar(removing: .title)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(title)
-                        // A fixed size, because the longest title just fits beside the button on a narrow iPhone.
-                        .font(.system(size: 30, weight: .bold))
-                        .lineLimit(1)
-                        // The bar offers a toolbar item little room, and a text that accepts that is cut off after two letters.
-                        .fixedSize()
-                        .accessibilityShowsLargeContentViewer()
-                        .foregroundStyle(Color.primary)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
+    /// - Parameter isList: Whether the page is a list, whose cards the system places, instead of a page with our own margin.
+    func placeTitle(_ title: String, depth: FrostDepth = .place, isList: Bool = false) -> some View {
+        modifier(PlaceTitle(title: title, depth: depth, isList: isList))
     }
 
     /// Search at the top right: a button that opens a field on the iPhone, and the system search field on the iPad.
@@ -30,6 +13,60 @@ extension View {
 
     /// Lets a page opened from a place search that whole place on the iPhone. The results cover the page until the search is closed.
     func searchesPlace() -> some View { modifier(PlaceSearch()) }
+}
+
+private struct PlaceTitle: ViewModifier {
+    var title: String
+    var depth: FrostDepth
+    var isList: Bool
+    @Environment(\.horizontalSizeClass) private var width
+
+    func body(content: Content) -> some View {
+        content
+            .frostedTopBar(depth)
+            .navigationTitle(title)
+            .toolbarTitleDisplayMode(.inline)
+            // Apple's large title shrinks to the middle when the page scrolls. This one stands among the buttons, so it stays as it is.
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { TitleText(title: title, contentEdge: contentEdge) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+    }
+
+    /// Where the content below starts, on a wide iPad only. In a narrow window, as on the iPhone, the bar's own margin already matches it.
+    private var contentEdge: CGFloat? {
+        guard UIDevice.current.userInterfaceIdiom == .pad, width == .regular else { return nil }
+        return isList ? 20 : 28
+    }
+}
+
+/// The title of a place. On the iPad it moves right, until its first letter is in line with the content below.
+private struct TitleText: View {
+    var title: String
+    var contentEdge: CGFloat?
+    /// Where the bar puts the title by itself. This is the usual margin of a wide iPad until it has been measured.
+    @State private var barEdge: CGFloat = 20
+
+    /// The empty space that the font has in front of the first letter.
+    private static let bearing: CGFloat = 2
+
+    var body: some View {
+        Text(title)
+            // A fixed size, because the longest title just fits beside the button on a narrow iPhone.
+            .font(.system(size: 30, weight: .bold))
+            .lineLimit(1)
+            // The bar offers a toolbar item little room, and a text that accepts that is cut off after two letters.
+            .fixedSize()
+            .accessibilityShowsLargeContentViewer()
+            .foregroundStyle(Color.primary)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, contentEdge.map { max(0, $0 - Self.bearing - barEdge) } ?? 0)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { edge in
+                // Before the bar is laid out, and behind the buttons of a window or a Back button, this is not the bar's margin.
+                if (8...28).contains(edge) { barEdge = edge }
+            }
+    }
 }
 
 /// The iPhone keeps its own layout when a large one is turned on its side.
