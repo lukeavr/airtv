@@ -2,8 +2,7 @@ import SwiftUI
 
 /// The Trakt account in Settings.
 struct TraktSettings: View {
-    @Binding var signsIn: Bool
-    @Binding var signsInTV: Bool
+    @Environment(Navigation.self) private var navigation
     private let trakt = TraktStore.shared
     private let tv = TVModel.shared
 
@@ -26,17 +25,15 @@ struct TraktSettings: View {
                 if let signedIn = tv.paired?.trakt {
                     LabeledContent(tv.name, value: signedIn ? "Signed in" : "Not signed in")
                     Button(signedIn ? "Sign the TV out" : "Sign the TV in") {
-                        if signedIn { trakt.signOutTV() } else { signsInTV = true }
+                        if signedIn { trakt.signOutTV() } else { navigation.path.append(.settings(.traktTVSignIn)) }
                     }
                     .disabled(tv.power != .ready)
                 }
                 Button("Sign out", role: .destructive) { trakt.signOut() }
             } else {
                 if let problem = trakt.problem { Text(problem).foregroundStyle(.secondary) }
-                Button("Sign in") { signsIn = true }
+                NavigationLink("Sign in", value: Route.settings(.traktSignIn))
             }
-        } header: {
-            Text("Trakt")
         } footer: {
             Text("Keeps your watch history and the places where you stopped in step with Trakt. It also looks up names that The Movie Database does not know. Your files and links are never sent.")
         }
@@ -56,10 +53,12 @@ struct UpNextView: View {
                         Text(detail(next)).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                .cardRows()
             } footer: {
                 Text("Every show in Trakt\u{2019}s Up Next, with its next episode. When you watched an earlier episode last, the one after that comes next. AirTV adds shows that you went back to and Trakt does not list, and next episodes that are not out yet. Continue Watching shows the newest ones, together with what you started.")
             }
         }
+        .pageBackground()
         .navigationTitle("Up Next on Trakt")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -90,7 +89,7 @@ struct TraktForm: View {
             if let code = trakt.code { enter(code) } else if isForTV { askForTV } else { ask }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .tint(.amber)
+        .tint(.accentFill)
         .onDisappear { trakt.cancelSignIn() }
     }
 
@@ -104,17 +103,17 @@ struct TraktForm: View {
             .submitLabel(.continue)
             .onSubmit(signIn)
             .padding()
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            .modifier(FieldCard())
             .accessibilityIdentifier("traktClient")
         if let problem { Text(problem).foregroundStyle(.red) }
-        AmberButton(title: "Continue", isBusy: isAsking, action: signIn)
+        AccentButton(title: "Continue", isBusy: isAsking, action: signIn)
             .disabled(clientID.isEmpty || isAsking)
     }
 
     @ViewBuilder private var askForTV: some View {
         Text("The TV then tells Trakt by itself what you watch on it, also while this device is off. It needs its own approval on Trakt\u{2019}s site, with the same account.")
         if let problem { Text(problem).foregroundStyle(.red) }
-        AmberButton(title: "Continue", isBusy: isAsking, action: signIn).disabled(isAsking)
+        AccentButton(title: "Continue", isBusy: isAsking, action: signIn).disabled(isAsking)
     }
 
     @ViewBuilder private func enter(_ code: TraktCode) -> some View {
@@ -124,9 +123,9 @@ struct TraktForm: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            .modifier(FieldCard())
             .accessibilityLabel(code.user.map(String.init).joined(separator: " "))
-        AmberButton(title: "Copy the code and open Trakt") {
+        AccentButton(title: "Copy the code and open Trakt") {
             UIPasteboard.general.string = code.user
             openURL(code.address)
         }
@@ -154,7 +153,7 @@ struct TraktForm: View {
     }
 }
 
-private struct AmberButton: View {
+private struct AccentButton: View {
     var title: String
     var isBusy = false
     var action: () -> Void
@@ -167,6 +166,6 @@ private struct AmberButton: View {
             .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(.borderedProminent)
-        .foregroundStyle(Color.onAmber)
+        .foregroundStyle(Color.onAccent)
     }
 }

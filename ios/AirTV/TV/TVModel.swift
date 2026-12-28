@@ -190,6 +190,8 @@ final class TVModel {
         return welcome
     }
 
+    /// When the look on the TV was changed. Nil until the TV has said so, and for a TV that is too old.
+    @ObservationIgnored private var lookOnTV: Double?
     @ObservationIgnored private var libraryOnTV: String?
     @ObservationIgnored private var sendingLibrary: Task<Void, Never>?
 
@@ -203,6 +205,8 @@ final class TVModel {
         if !welcome.hasKey { sendKey() }
         // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
         if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
+        lookOnTV = welcome.look
+        sendLook()
         libraryOnTV = welcome.library
         libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
@@ -247,6 +251,13 @@ final class TVModel {
             self.libraryOnTV = made.version
             log("library sent, \(catalogue.cards.count) titles in \(made.parts.count) parts")
         }
+    }
+
+    /// Sends the accent and wallpaper when they are newer than what the TV has.
+    func sendLook() {
+        guard isRecognised, let lookOnTV, Appearance.shared.changed > lookOnTV else { return }
+        self.lookOnTV = Appearance.shared.changed
+        connection.send("look.set", Appearance.shared.forTV)
     }
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }

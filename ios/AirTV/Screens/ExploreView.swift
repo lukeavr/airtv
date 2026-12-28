@@ -25,6 +25,7 @@ struct ExploreView: View {
                 .pageSearch($search, prompt: ExploreResults.prompt)
             }
         }
+        .placeBackground()
         .placeTitle("Explore")
     }
 
@@ -38,7 +39,7 @@ struct ExploreView: View {
                     NavigationLink(value: Route.explore(.browse(.init(kind: kind)))) {
                         Label(kind == .movie ? "Movies" : "TV shows", systemImage: kind == .movie ? "film" : "tv").frame(minHeight: 32)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(CapsuleButton())
                     .accessibilityHint("Browse with filters")
                 }
             }
@@ -203,6 +204,7 @@ struct ExploreListView: View {
             .padding(.horizontal, width == .regular ? 28 : 18)
             .padding(.vertical, 12)
         }
+        .pageBackground(isGrouped: false)
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
         .searchesPlace()
@@ -242,7 +244,7 @@ private struct ExploreCard: View {
                 .clipShape(.rect(cornerRadius: 12))
                 .overlay(alignment: .topTrailing) {
                     if isInTorBox, !isWatched {
-                        Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAmber, Color.amber).padding(8).accessibilityHidden(true)
+                        Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAccent, Color.accentFill).padding(8).accessibilityHidden(true)
                     }
                 }
                 ZStack(alignment: .topLeading) {
@@ -255,8 +257,9 @@ private struct ExploreCard: View {
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(3)
-                        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.onBackground).lineLimit(1) }
                     }
+                    .wallpaperShade()
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }

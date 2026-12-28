@@ -48,6 +48,20 @@ enum Message {
         var trakt: Bool?
         /// The Stremio addons the TV has. Nil when AirTV on the TV is too old to keep any.
         var stremio: [StremioEntry]?
+        /// When the look that the TV has was changed, or 0. Nil when AirTV on the TV is too old to take one.
+        var look: Double?
+    }
+
+    /// The accent and wallpaper of this device. The TV keeps the newest one.
+    struct Look: Codable, Equatable {
+        /// Such as `#FFB020`.
+        var accent: String
+        /// Text on the accent.
+        var onAccent: String
+        /// A small frosted JPEG as Base64, or empty for the plain background.
+        var picture: String
+        /// Milliseconds since 1970.
+        var changed: Double
     }
 
     /// One Stremio addon, with its address and the name from its manifest.

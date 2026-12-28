@@ -50,10 +50,10 @@ struct RemoteView: View {
         .padding(24)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
+        .background { TitleArt(path: art) }
         .foregroundStyle(.white)
         .darkened()
-        .tint(.amber)
+        .tint(.accentFill)
         .disabled(tv.isReconnecting)
         .contentShape(.rect)
         .offset(y: pull)
@@ -75,6 +75,12 @@ struct RemoteView: View {
             case .unknown: nextEpisode = .unknown
             }
         }
+    }
+
+    /// The picture of the title that the TV plays, when this device knows it.
+    private var art: String? {
+        let summary = tv.video.flatMap { TitleStore.shared.catalogue.card(for: $0.id) }?.summary
+        return summary?.backdrop ?? summary?.poster
     }
 
     /// Pulling the screen down closes it. The video plays on, and the bars for position and volume keep their own drags.
@@ -283,7 +289,7 @@ struct TVBar: View {
             HStack(spacing: 14) {
                 Button(action: open) {
                     HStack(spacing: 14) {
-                        Image(systemName: "tv").foregroundStyle(Color.amberLine)
+                        Image(systemName: "tv").foregroundStyle(Color.accentLine)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(tv.playingName ?? "Video").lineLimit(1)
                             Text(tv.isReconnecting ? "Reconnecting" : "On \(tv.name)").font(.footnote).foregroundStyle(.secondary)

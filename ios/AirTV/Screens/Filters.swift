@@ -16,7 +16,7 @@ struct FilterBar: View {
             Button { filter.lacksDetails.toggle() } label: {
                 Label("Without details", systemImage: filter.lacksDetails ? "checkmark" : "questionmark.folder")
             }
-            .foregroundStyle(filter.lacksDetails ? Color.amberLine : .primary)
+            .foregroundStyle(filter.lacksDetails ? Color.accentLine : .primary)
             .accessibilityHint("Shows what was not found in The Movie Database")
         }
     }
@@ -57,7 +57,8 @@ private struct FilterRow<Content: View>: View {
                 content
             }
             .lineLimit(1)
-            .buttonStyle(.glass)
+            .menuStyle(.button)
+            .buttonStyle(CapsuleButton())
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
@@ -86,7 +87,7 @@ private struct FilterMenu<Value: Hashable>: View {
             } label: {
                 Label(chosen.map(name) ?? title, systemImage: symbol)
             }
-            .foregroundStyle(chosen == nil ? .primary : Color.amberLine)
+            .foregroundStyle(chosen == nil ? .primary : Color.accentLine)
             .accessibilityLabel(title)
             .accessibilityValue(chosen.map(name) ?? all)
         }

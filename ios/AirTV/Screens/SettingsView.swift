@@ -1,21 +1,194 @@
 import SwiftUI
 import Translation
 
+/// The pages of Settings.
+enum SettingsPage: Hashable {
+    case torBox, torBoxKey, details, detailsKey, trakt, traktSignIn, traktTVSignIn, stremio
+    case appearance, background, dailyWallpaper, playing, tv, library
+    case about
+
+    var title: String {
+        switch self {
+        case .torBox: "TorBox"
+        case .torBoxKey: "TorBox key"
+        case .details: "Movie and show details"
+        case .detailsKey: "The Movie Database key"
+        case .trakt, .traktSignIn: "Trakt"
+        case .traktTVSignIn: "Trakt on the TV"
+        case .stremio: "Stremio addons"
+        case .appearance: "Appearance"
+        case .background: "Background"
+        case .dailyWallpaper: "Daily wallpaper"
+        case .playing: "Playing"
+        case .tv: "TV"
+        case .library: "Library"
+        case .about: "About"
+        }
+    }
+}
+
+/// The first page of Settings: a short list, with a page for each subject.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
-    @State private var changesKey = false
-    @State private var addsMovieKey = false
-    @State private var signsIn = false
-    @State private var signsInTV = false
-    @State private var asksRemove = false
     @State private var asksClear = false
-    @State private var managesStremio = false
-    /// The language being downloaded.
-    @State private var translation: TranslationSession.Configuration?
-
     private let titles = TitleStore.shared
     private let stremio = StremioStore.shared
+    private let trakt = TraktStore.shared
+    private let tv = TVModel.shared
+
+    var body: some View {
+        Form {
+            Group {
+                Section {
+                    row(.torBox, "shippingbox", app.needsNewKey ? "Needs a new key" : "Connected")
+                    row(.details, "photo.on.rectangle", titles.key.isEmpty ? "Not set up" : "On")
+                    row(.trakt, "checkmark.arrow.trianglehead.counterclockwise", trakt.isSignedIn ? "Signed in" : "Not signed in")
+                    row(.stremio, "puzzlepiece.extension", stremio.addons.isEmpty ? "None" : "\(stremio.addons.count)")
+                }
+                Section {
+                    row(.appearance, "paintpalette", Appearance.shared.matchesBackground ? "Match background" : Appearance.shared.preset.title)
+                    row(.playing, "play.rectangle")
+                    row(.tv, "tv", tv.paired == nil ? "None" : tv.name)
+                    row(.library, "square.stack")
+                }
+                Section {
+                    ReportShareButton()
+                    Button("Clear saved data", systemImage: "trash", role: .destructive) { asksClear = true }
+                        // On its own row, because the iPad opens the question beside what it is attached to.
+                        .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
+                            Button("Clear saved data", role: .destructive) {
+                                navigation.leaveSettings()
+                                app.clearSavedData()
+                            }
+                        } message: {
+                            Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions, the wallpaper and settings from this device. Files in TorBox are not changed.")
+                        }
+                    row(.about, "info.circle", EventLog.App.version)
+                } footer: {
+                    Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
+                }
+            }
+            .cardRows()
+        }
+        .listBackground()
+        .placeTitle("Settings", depth: .list)
+    }
+
+    private func row(_ page: SettingsPage, _ symbol: String, _ value: String = "") -> some View {
+        NavigationLink(value: Route.settings(page)) {
+            LabeledContent { Text(value) } label: { Label(page.title, systemImage: symbol) }
+        }
+    }
+}
+
+extension Navigation {
+    /// Settings is a place of its own. Removing the key or clearing the data leaves it for the Library.
+    func leaveSettings() {
+        section = .library
+        path = []
+    }
+}
+
+struct SettingsPageView: View {
+    @Environment(Navigation.self) private var navigation
+    var page: SettingsPage
+
+    var body: some View {
+        Group {
+            switch page {
+            case .torBox: TorBoxPage()
+            case .torBoxKey: form { KeyForm(.torbox, button: "Save", done: back) }
+            case .details: DetailsPage()
+            case .detailsKey: form { KeyForm(.movieDatabase, button: "Save", done: back) }
+            case .trakt: CardForm { TraktSettings() }
+            case .traktSignIn: form { TraktForm(done: back) }
+            case .traktTVSignIn: form { TraktForm(isForTV: true, done: back) }
+            case .stremio: StremioSettingsView()
+            case .appearance: AppearancePage()
+            case .background: BackgroundPage()
+            case .dailyWallpaper: DailyWallpaperPage()
+            case .playing: PlayingPage()
+            case .tv: CardForm { TVSettings() }
+            case .library: LibraryPage()
+            case .about: AboutPage()
+            }
+        }
+        .navigationTitle(page.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func form(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView { content().padding(24) }.pageBackground()
+    }
+
+    /// Closes this page, unless it has been left already.
+    private func back() {
+        if navigation.path.last == .settings(page) { navigation.path.removeLast() }
+    }
+}
+
+private struct TorBoxPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    @State private var asksRemove = false
+
+    var body: some View {
+        CardForm {
+            Section {
+                LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
+                NavigationLink("Change", value: Route.settings(.torBoxKey))
+                Button("Remove", role: .destructive) { asksRemove = true }
+                    .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
+                        Button("Remove key", role: .destructive) {
+                            navigation.leaveSettings()
+                            app.removeKey()
+                        }
+                    } message: {
+                        Text("Your watch positions stay on this device.")
+                    }
+            }
+        }
+    }
+}
+
+private struct DetailsPage: View {
+    /// The language being downloaded.
+    @State private var translation: TranslationSession.Configuration?
+    private let titles = TitleStore.shared
+
+    var body: some View {
+        CardForm {
+            Section {
+                if titles.key.isEmpty {
+                    NavigationLink("Add a key", value: Route.settings(.detailsKey))
+                } else {
+                    LabeledContent("Key", value: "Ends in \(titles.key.suffix(4))")
+                    if titles.waiting > 0 { LabeledContent("Titles to look up", value: titles.waiting.formatted()) }
+                    ForEach(titles.missingLanguages.sorted(), id: \.self) { language in
+                        Button("Download \(TrackChoice.name(of: language) ?? language) to find more titles") {
+                            translation = .init(source: Locale.Language(identifier: language), target: Locale.Language(identifier: "en"))
+                        }
+                    }
+                    if let problem = titles.problem { Text(problem).foregroundStyle(.secondary) }
+                    NavigationLink("Change", value: Route.settings(.detailsKey))
+                    Button("Remove", role: .destructive) { titles.removeKey() }
+                }
+            } footer: {
+                Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from the video itself, TheIntroDB, SkipDB (skipdb.tv) and IntroDB (introdb.app). The data of the last two is available under the ODbL.")
+            }
+        }
+        .translationTask(translation) { session in
+            // iOS asks before it downloads anything.
+            guard let language = translation?.source?.languageCode?.identifier, (try? await session.prepareTranslation()) != nil else { return }
+            translation = nil
+            await titles.canTranslate(language)
+        }
+    }
+}
+
+private struct PlayingPage: View {
+    @Environment(AppModel.self) private var app
 
     private static let languages = ["en", "af", "ar", "zh", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr", "xh", "zu"]
         .map { (code: $0, name: TrackChoice.name(of: $0) ?? $0) }
@@ -23,140 +196,50 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        Form {
-                Section("TorBox") {
-                    LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
-                    Button("Change") { changesKey = true }
-                    Button("Remove", role: .destructive) { asksRemove = true }
-                        // On its own row, because the iPad opens the question beside what it is attached to.
-                        .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
-                            Button("Remove key", role: .destructive) {
-                                goBack()
-                                app.removeKey()
-                            }
-                        } message: {
-                            Text("Your watch positions stay on this device.")
-                        }
+        CardForm {
+            Section {
+                Picker("Audio language", selection: $settings.audioLanguage) { languages }
+                Picker("Subtitle language", selection: $settings.subtitleLanguage) {
+                    Text("Off").tag("")
+                    languages
                 }
-                Section {
-                    if titles.key.isEmpty {
-                        Button("Add a key") { addsMovieKey = true }
-                    } else {
-                        LabeledContent("Key", value: "Ends in \(titles.key.suffix(4))")
-                        if titles.waiting > 0 { LabeledContent("Titles to look up", value: titles.waiting.formatted()) }
-                        ForEach(titles.missingLanguages.sorted(), id: \.self) { language in
-                            Button("Download \(TrackChoice.name(of: language) ?? language) to find more titles") {
-                                translation = .init(source: Locale.Language(identifier: language), target: Locale.Language(identifier: "en"))
-                            }
-                        }
-                        if let problem = titles.problem { Text(problem).foregroundStyle(.secondary) }
-                        Button("Change") { addsMovieKey = true }
-                        Button("Remove", role: .destructive) { titles.removeKey() }
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    Picker("Mobile data", selection: $settings.mobileData) {
+                        ForEach(Settings.MobileData.allCases) { Text($0.title).tag($0) }
                     }
-                } header: {
-                    Text("Movie and show details")
-                } footer: {
-                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from the video itself, TheIntroDB, SkipDB (skipdb.tv) and IntroDB (introdb.app). The data of the last two is available under the ODbL.")
                 }
-                TraktSettings(signsIn: $signsIn, signsInTV: $signsInTV)
-                Section {
-                    if stremio.isReady {
-                        LabeledContent("Addons", value: stremio.addons.compactMap { stremio.names[$0] }.joined(separator: ", "))
-                    } else {
-                        Text("None added").foregroundStyle(.secondary)
-                    }
-                    Button("Manage Stremio addons") { managesStremio = true }
-                } header: {
-                    Text("Stremio addons")
-                } footer: {
-                    Text("Addons are read-only. Only the names of titles are sent to them, never your TorBox key.")
-                }
-                Section {
-                    Picker("Audio language", selection: $settings.audioLanguage) { languages }
-                    Picker("Subtitle language", selection: $settings.subtitleLanguage) {
-                        Text("Off").tag("")
-                        languages
-                    }
-                    if UIDevice.current.userInterfaceIdiom == .phone {
-                        Picker("Mobile data", selection: $settings.mobileData) {
-                            ForEach(Settings.MobileData.allCases) { Text($0.title).tag($0) }
-                        }
-                    }
-                } header: {
-                    Text("Playing")
-                } footer: {
-                    Text("With English chosen, a video without English subtitles gets them from OpenSubtitles, through a free service made for Stremio. Only the movie’s or episode’s IMDb number is sent.")
-                }
-                TVSettings()
-                Section("Library") {
-                    Toggle("Show hidden files", isOn: $settings.showHidden)
-                        .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
-                }
-                Section {
-                    ReportShareButton()
-                    Button("Clear saved data", role: .destructive) { asksClear = true }
-                        .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
-                            Button("Clear saved data", role: .destructive) {
-                                goBack()
-                                app.clearSavedData()
-                            }
-                        } message: {
-                            Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
-                        }
-                } footer: {
-                    Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
-                }
-                Section("About") {
-                    LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
-                    LabeledContent("MPVKit", value: "1.1.1-av1")
-                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.").font(.footnote).foregroundStyle(.secondary)
-                }
+            } footer: {
+                Text("With English chosen, a video without English subtitles gets them from OpenSubtitles, through a free service made for Stremio. Only the movie’s or episode’s IMDb number is sent.")
             }
-            .translationTask(translation) { session in
-                // iOS asks before it downloads anything.
-                guard let language = translation?.source?.languageCode?.identifier, (try? await session.prepareTranslation()) != nil else { return }
-                translation = nil
-                await titles.canTranslate(language)
-            }
-            .placeTitle("Settings")
-            .navigationDestination(isPresented: $changesKey) {
-                ScrollView { KeyForm(.torbox, button: "Save") { changesKey = false }.padding(24) }
-                    .navigationTitle("TorBox key")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .background(Color(.systemGroupedBackground))
-            }
-            .navigationDestination(isPresented: $managesStremio) {
-                StremioSettingsView()
-                    .navigationTitle("Stremio addons")
-                    .navigationBarTitleDisplayMode(.inline)
-            }
-            .navigationDestination(isPresented: $addsMovieKey) {
-                ScrollView { KeyForm(.movieDatabase, button: "Save") { addsMovieKey = false }.padding(24) }
-                    .navigationTitle("The Movie Database key")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .background(Color(.systemGroupedBackground))
-            }
-            .navigationDestination(isPresented: $signsIn) {
-                ScrollView { TraktForm { signsIn = false }.padding(24) }
-                    .navigationTitle("Trakt")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .background(Color(.systemGroupedBackground))
-            }
-            .navigationDestination(isPresented: $signsInTV) {
-                ScrollView { TraktForm(isForTV: true) { signsInTV = false }.padding(24) }
-                    .navigationTitle("Trakt on the TV")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .background(Color(.systemGroupedBackground))
-            }
-    }
-
-    /// Settings is a place of its own. Removing the key or clearing the data leaves it for the Library.
-    private func goBack() {
-        navigation.section = .library
-        navigation.path = []
+        }
     }
 
     private var languages: some View {
         ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
+    }
+}
+
+private struct LibraryPage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        CardForm {
+            Toggle("Show hidden files", isOn: $settings.showHidden)
+                .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
+        }
+    }
+}
+
+private struct AboutPage: View {
+    var body: some View {
+        CardForm {
+            Section {
+                LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
+                LabeledContent("MPVKit", value: "1.1.1-av1")
+            } footer: {
+                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+            }
+        }
     }
 }

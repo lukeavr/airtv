@@ -105,6 +105,7 @@ final class AppModel {
         TraktStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
+        Appearance.shared.reset()
     }
 
     // MARK: Loading the library

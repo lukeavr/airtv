@@ -10,7 +10,10 @@ struct AirTVApp: App {
         _ = PlayerModel.shared
         ScreenLock.watch()
         #if DEBUG
+        // The notice about a new icon would cover the screens that the tests look at.
+        if ProcessInfo.processInfo.environment["AIRTV_TORBOX"] != nil { Appearance.shared.changesIcon = false }
         if ProcessInfo.processInfo.arguments.contains("-reset") { AppModel.shared.clearSavedData() }
+        if ProcessInfo.processInfo.arguments.contains("-wallpaper") { Task { await Appearance.shared.useSampleWallpaper() } }
         #endif
     }
 
@@ -24,6 +27,7 @@ struct AirTVApp: App {
                 TraktStore.shared.returned()
                 TVModel.shared.returned()
                 TVControls.shared.returned()
+                Appearance.shared.updateIcon()
             }
         }
     }

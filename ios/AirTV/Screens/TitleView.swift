@@ -48,8 +48,12 @@ struct TitleView: View {
             }
             .ignoresSafeArea(edges: .top)
             .searchesPlace()
-            .background(.black)
+            .background { TitleArt(path: card.summary?.backdrop ?? card.summary?.poster) }
             .environment(\.colorScheme, .dark)
+            // Its own background and text, whatever the wallpaper is.
+            .environment(\.cardScheme, nil)
+            .environment(\.isOverWallpaper, false)
+            .containerBackground(.black, for: .navigation)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -62,7 +66,7 @@ struct TitleView: View {
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
                     if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
-                .darkened()
+                .sheetLook(isDark: true)
             }
             .stremioChoice($choice)
             .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
@@ -88,7 +92,7 @@ struct TitleView: View {
                 episodes[0] = await titles.episodes(title, season: 0)
             }
         } else {
-            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
+            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film").pageBackground(isGrouped: false)
         }
     }
 
@@ -132,8 +136,10 @@ struct TitleView: View {
             LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
         .frame(height: width == .regular ? 620 : 560)
+        // The picture fades into its own frosted copy behind the page.
+        .mask { LinearGradient(stops: [.init(color: .black, location: 0.35), .init(color: .clear, location: 0.98)], startPoint: .top, endPoint: .bottom) }
         .overlay {
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 1)],
+            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black.opacity(0.45), location: 0.75), .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .overlay(alignment: .bottomLeading) {
@@ -196,8 +202,8 @@ struct TitleView: View {
                     .frame(minWidth: 160, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
-                .foregroundStyle(Color.onAmber)
-                .tint(.amber)
+                .foregroundStyle(Color.onAccent)
+                .tint(.accentFill)
                 .contextMenu {
                     TorBoxButton(card: card, place: menuPlace)
                     StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
@@ -510,16 +516,18 @@ struct FixTitleView: View {
         NavigationStack {
             List {
                 Section(text.isEmpty ? "Suggestions" : "Results") {
-                    if isLooking { ProgressView().frame(maxWidth: .infinity) }
-                    if let problem { Text(problem).foregroundStyle(.secondary) }
+                    if isLooking { ProgressView().frame(maxWidth: .infinity).cardRows() }
+                    if let problem { Text(problem).foregroundStyle(.secondary).cardRows() }
                     ForEach(results, id: \.id) { result in
                         Button { choose(result) } label: { row(result) }.foregroundStyle(.primary)
                     }
+                    .cardRows()
                 }
                 if card.summary != nil {
-                    Section { Button("Use the TorBox name instead") { choose(nil) } }
+                    Section { Button("Use the TorBox name instead") { choose(nil) }.cardRows() }
                 }
             }
+            .pageBackground()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search The Movie Database")
             .autocorrectionDisabled()
             .navigationTitle(card.name)
@@ -552,7 +560,7 @@ struct FixTitleView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(result.name).font(.headline)
-                    if result.id == card.summary?.id { Image(systemName: "checkmark").foregroundStyle(Color.amberLine).accessibilityLabel("In use now") }
+                    if result.id == card.summary?.id { Image(systemName: "checkmark").foregroundStyle(Color.accentLine).accessibilityLabel("In use now") }
                 }
                 Text([result.id.kind == .show ? "TV show" : "Movie", result.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
                     .foregroundStyle(.secondary)

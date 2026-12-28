@@ -16,7 +16,7 @@ struct AddTVView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardForm {
                 if tv.needsCode { codeSection } else { findSections }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }

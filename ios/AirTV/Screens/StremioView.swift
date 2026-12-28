@@ -53,12 +53,13 @@ struct StremioView: View {
                     list
                 }
             }
-            .listSheetStyle()
+            .pickerPage()
             .navigationTitle(askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .tint(.amberLine)
+        .tint(.accentLine)
+        .pickerSheet()
         .task {
             // A show needs an episode. Without one, its first season and episode are used.
             var wanted = (season: season, episode: episode)
@@ -100,7 +101,7 @@ struct StremioView: View {
         List {
             if !problems.isEmpty {
                 Section {
-                    ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                    ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }.cardRows()
                 }
             }
             Section {
@@ -108,18 +109,18 @@ struct StremioView: View {
                     Button { choose(stream) } label: { row(stream) }
                         .buttonStyle(.plain)
                 }
+                .cardRows()
             } header: {
                 Text(streams.count == 1 ? "1 stream" : "\(streams.count) streams")
             }
         }
-        .scrollContentBackground(.hidden)
     }
 
     private func row(_ stream: StremioStream) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(StremioStore.describe(stream)).font(.headline).lineLimit(2)
             if !stream.quality.isEmpty {
-                Text(stream.quality).font(.footnote).foregroundStyle(Color.amberLine)
+                Text(stream.quality).font(.footnote).foregroundStyle(Color.accentLine)
             }
             HStack(spacing: 12) {
                 if let seeders = stream.seeders {
@@ -223,7 +224,7 @@ private struct StremioSheet: ViewModifier {
                     pending = video
                     isPresented = false
                 }
-                .darkened(isDark)
+                .sheetLook(isDark: isDark)
             }
         }
     }
@@ -261,8 +262,8 @@ struct StremioPlayButton: View {
                 Label("Play", systemImage: "play.fill").font(.headline).frame(minWidth: 160, minHeight: 36)
             }
             .buttonStyle(.glassProminent)
-            .foregroundStyle(Color.onAmber)
-            .tint(.amber)
+            .foregroundStyle(Color.onAccent)
+            .tint(.accentFill)
             .stremioSheet(isPresented: $shows, id: id, name: name, season: season, episode: episode, isDark: true, play: play)
         }
     }

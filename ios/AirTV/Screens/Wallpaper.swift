@@ -1,0 +1,416 @@
+import SwiftUI
+import UIKit
+
+extension Color {
+    // Views that read these are drawn again when the accent or the wallpaper changes.
+    /// The accent behind text and symbols.
+    @MainActor static var accentFill: Color { Appearance.shared.colours.fill }
+    /// The accent for lines, ticks and small text.
+    @MainActor static var accentLine: Color { Appearance.shared.colours.line }
+    /// Text and symbols on `accentFill`.
+    @MainActor static var onAccent: Color { Appearance.shared.colours.onFill }
+    /// Small text that sits straight on the background of a place.
+    @MainActor static var onBackground: Color { Appearance.shared.showsWallpaper ? .primary.opacity(ClearFrost.textOpacity) : .secondary }
+}
+
+/// Which page, if any, lies over the first page of a place. The wallpaper behind the screen has the
+/// frosting of a page while one is there.
+@MainActor
+@Observable
+final class OpenPage {
+    private(set) var isOpen = false
+    @ObservationIgnored private weak var owner: AnyObject?
+
+    func arrived(_ page: AnyObject) {
+        owner = page
+        isOpen = true
+    }
+
+    /// Only the page that is there can take itself away: a page that is thrown away late changes nothing.
+    func left(_ page: AnyObject) {
+        guard owner === page || owner == nil else { return }
+        owner = nil
+        isOpen = false
+    }
+
+    func showsFirstPage() {
+        owner = nil
+        isOpen = false
+    }
+}
+
+/// The wallpaper of a page opened from a list, shown only while the page slides in or out.
+///
+/// The first page of a place is clear, with the wallpaper of the screen behind it. A page that slides
+/// over it can't be clear while it moves, or the first page would show through. So it carries a copy of the
+/// wallpaper until it has arrived. Then the wallpaper of the screen takes the frosting of the page
+///, which matches the copy exactly, and the copy is taken away.
+private struct SlidingPageWallpaper: UIViewControllerRepresentable {
+    let image: UIImage?
+    let windowSize: CGSize
+    let openPage: OpenPage?
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.picture.image = image
+        controller.openPage = openPage
+        controller.windowSize = windowSize
+        controller.place()
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.restoreBackgrounds()
+        controller.openPage?.left(controller)
+    }
+
+    final class Controller: UIViewController {
+        let picture = UIImageView()
+        var openPage: OpenPage?
+        var windowSize: CGSize = .zero
+        /// The backgrounds that iOS gave the navigation stack, to put back when the wallpaper is switched off.
+        private var cleared: [(view: UIView, colour: UIColor)] = []
+        /// Whether the page has arrived and isn't leaving.
+        private var isInPlace = false
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            view.clipsToBounds = true
+            picture.contentMode = .scaleAspectFill
+            picture.clipsToBounds = true
+            view.addSubview(picture)
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            clearBackgrounds()
+            place()
+            if isFirstPage { showCopy(false) }
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            clearBackgrounds()
+            place()
+            showCopy(!isFirstPage)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            clearBackgrounds()
+            isInPlace = true
+            guard navigationController != nil, !isFirstPage else {
+                showCopy(false)
+                if navigationController != nil { openPage?.showsFirstPage() }
+                return
+            }
+            openPage?.arrived(self)
+            // The copy goes once the wallpaper behind it has changed, so that nothing flashes.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, isInPlace else { return }
+                showCopy(false)
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            isInPlace = false
+            showCopy(!isFirstPage)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !isInPlace else { return }
+                openPage?.left(self)
+            }
+        }
+
+        /// The first page of a stack never slides over another one, so it is always clear.
+        private var isFirstPage: Bool {
+            guard let first = navigationController?.viewControllers.first else { return false }
+            var controller: UIViewController? = self
+            while let current = controller {
+                if current === first { return true }
+                controller = current.parent
+            }
+            return false
+        }
+
+        private func showCopy(_ shown: Bool) {
+            picture.isHidden = !shown
+        }
+
+        /// Lines the copy up with the still wallpaper, as seen once the page has arrived.
+        func place() {
+            // On iPad a page can start part of the way across the window. A screen that is off to the side is
+            // a whole window width away, which is left out.
+            let stack = navigationController?.view.convert(CGPoint.zero, to: nil) ?? .zero
+            let width = max(windowSize.width, 1)
+            let across = stack.x - (stack.x / width).rounded(.down) * width
+            picture.frame = CGRect(origin: CGPoint(x: -across, y: -stack.y), size: windowSize)
+        }
+
+        /// UIKit gives a navigation stack and its pages an opaque background, which is white in Light mode.
+        private func clearBackgrounds() {
+            guard let stack = navigationController?.view else { return }
+            var current: UIView? = view.superview
+            while let ancestor = current {
+                if let colour = ancestor.backgroundColor, colour.cgColor.alpha > 0 {
+                    if !cleared.contains(where: { $0.view === ancestor }) { cleared.append((ancestor, colour)) }
+                    ancestor.backgroundColor = .clear
+                }
+                if ancestor === stack { break }
+                current = ancestor.superview
+            }
+        }
+
+        func restoreBackgrounds() {
+            for (view, colour) in cleared { view.backgroundColor = colour }
+            cleared = []
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the wallpaper of a place is behind this view. Sheets have none behind them, so they draw their own.
+    @Entry var isOverWallpaper = false
+    /// The open page of the place that this view belongs to.
+    @Entry var openPage: OpenPage?
+    /// Light or dark mode as it really is, where the text is white over a dark wallpaper.
+    @Entry var cardScheme: ColorScheme?
+    /// How much the wallpaper behind this view is frosted.
+    @Entry var frostDepth = FrostDepth.page
+}
+
+/// The wallpaper with the frosting of one depth, as large as the window.
+struct WallpaperPicture: View {
+    var depth: FrostDepth
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let appearance = Appearance.shared
+        if let image = appearance.wallpaper(depth, dark: scheme == .dark) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: appearance.windowSize.width, height: appearance.windowSize.height)
+                .clipped()
+        }
+    }
+}
+
+/// Behind the pages of one place: the wallpaper with the frosting of what the place shows.
+struct PlaceBackground: View {
+    var depth: FrostDepth
+    var openPage: OpenPage
+
+    var body: some View {
+        if Appearance.shared.showsWallpaper {
+            WallpaperPicture(depth: openPage.isOpen ? .page : depth).ignoresSafeArea().accessibilityHidden(true)
+        }
+    }
+}
+
+/// The wallpaper of a sheet. It stays still on the screen while the sheet moves.
+private struct SheetWallpaper: View {
+    var body: some View {
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                WallpaperPicture(depth: .page).visualEffect { content, space in
+                    let start = space.frame(in: .global).origin
+                    return content.offset(x: -start.x, y: -start.y)
+                }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
+private struct PageBackground: ViewModifier {
+    var depth: FrostDepth
+    var isGrouped: Bool
+    @Environment(\.isOverWallpaper) private var isOverWallpaper
+    @Environment(\.openPage) private var openPage
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let appearance = Appearance.shared
+        let shows = appearance.showsWallpaper
+        content
+            .environment(\.frostDepth, depth)
+            .scrollContentBackground(shows ? .hidden : .automatic)
+            .background {
+                if !shows {
+                    if isGrouped { Color(.systemGroupedBackground).ignoresSafeArea() }
+                } else if isOverWallpaper {
+                    SlidingPageWallpaper(image: appearance.wallpaper(depth, dark: scheme == .dark), windowSize: appearance.windowSize, openPage: openPage)
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
+                } else {
+                    SheetWallpaper().ignoresSafeArea()
+                }
+            }
+            .containerBackground(for: .navigation) {
+                if shows, isOverWallpaper { Color.clear } else { Color(isGrouped ? .systemGroupedBackground : .systemBackground) }
+            }
+    }
+}
+
+/// White text over a dark wallpaper, in light mode too. Cards inside go back with `onCard()`.
+private struct TextOnWallpaper: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cardScheme, scheme)
+            .environment(\.colorScheme, Appearance.shared.usesWhiteText(scheme) ? .dark : .light)
+    }
+}
+
+private struct OnCard: ViewModifier {
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.environment(\.colorScheme, cardScheme ?? scheme) }
+}
+
+/// The soft shade behind small text on the wallpaper.
+private struct WallpaperShade: ViewModifier {
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shade = (scheme == .dark ? Color.black : .white).opacity(Appearance.shared.textShade(cardScheme ?? scheme))
+        content.shadow(color: shade, radius: 1.5).shadow(color: shade, radius: 5)
+    }
+}
+
+/// The top bar of a place over the wallpaper: a card with a little of the accent over it, up to the top of the screen.
+private struct FrostedTopBar: ViewModifier {
+    var depth: FrostDepth
+
+    func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).frame(maxWidth: .infinity)
+                .background {
+                    if Appearance.shared.showsWallpaper {
+                        Rectangle().fill(Appearance.shared.card(depth))
+                            .overlay { Rectangle().fill(Color.accentFill.opacity(FrostPlan.doneTint)) }
+                            .ignoresSafeArea(edges: [.top, .horizontal])
+                            .onCard()
+                    }
+                }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A card or capsule that lists and filters sit on. Glass is only for controls that float over content.
+private struct FrostedCard<S: Shape>: ViewModifier {
+    var shape: S
+    @Environment(\.frostDepth) private var depth
+
+    func body(content: Content) -> some View {
+        content
+            .background { shape.fill(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth) : Color(.tertiarySystemFill)) }
+            .onCard()
+    }
+}
+
+private struct CardRows: ViewModifier {
+    @Environment(\.frostDepth) private var depth
+
+    func body(content: Content) -> some View {
+        content.onCard().listRowBackground(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth) : nil)
+    }
+}
+
+/// A button on a frosted capsule, such as a filter.
+struct CapsuleButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .modifier(FrostedCard(shape: .capsule))
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension View {
+    /// The background of one of the places in the bottom bar.
+    func placeBackground(isGrouped: Bool = false) -> some View {
+        modifier(PageBackground(depth: .place, isGrouped: isGrouped)).textOnWallpaper()
+    }
+
+    /// The background of a page that opens from a place, or of a sheet.
+    func pageBackground(isGrouped: Bool = true) -> some View { modifier(PageBackground(depth: .page, isGrouped: isGrouped)) }
+
+    /// The background of the list of Settings.
+    func listBackground() -> some View { modifier(PageBackground(depth: .list, isGrouped: true)) }
+
+    func textOnWallpaper() -> some View { modifier(TextOnWallpaper()) }
+
+    /// Back to the colours of light or dark mode, for a card inside `textOnWallpaper()`.
+    func onCard() -> some View { modifier(OnCard()) }
+
+    func wallpaperShade() -> some View { modifier(WallpaperShade()) }
+
+    func frostedTopBar(_ depth: FrostDepth) -> some View { modifier(FrostedTopBar(depth: depth)) }
+
+    func frostedCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape)) }
+
+    /// Rows of a list or form, as frosted cards over the wallpaper.
+    func cardRows() -> some View { modifier(CardRows()) }
+
+    /// What every sheet starts with: its own wallpaper, and light or dark like the page that opened it.
+    func sheetLook(isDark: Bool = false) -> some View { modifier(SheetLook(isDark: isDark)).darkened(isDark) }
+}
+
+private struct SheetLook: ViewModifier {
+    var isDark: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.cardScheme) private var cardScheme
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.colorScheme, isDark ? .dark : cardScheme ?? scheme)
+            .environment(\.cardScheme, nil)
+            .environment(\.isOverWallpaper, false)
+            .environment(\.openPage, nil)
+            .tint(.accentLine)
+    }
+}
+
+/// A form of Settings, with frosted cards over the wallpaper.
+struct CardForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { Group { content }.cardRows() }.pageBackground()
+    }
+}
+
+// MARK: A title's own picture
+
+/// The title's picture, frosted and darkened, behind the page of a movie or show and behind the remote. Black without a picture, or when it is
+/// switched off.
+struct TitleArt: View {
+    var path: String?
+    @State private var art: UIImage?
+
+    var body: some View {
+        let appearance = Appearance.shared
+        let url = appearance.showsTitleArt && !appearance.reduceTransparency ? path.flatMap { MovieDatabase.picture($0, .wide) } : nil
+        Color.black
+            .overlay {
+                if url != nil, let art { Image(uiImage: art).resizable().scaledToFill().transition(.opacity) }
+            }
+            .clipped()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            .task(id: url) {
+                guard let url else { return }
+                let made = await Pictures.frosted(url)
+                if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.3)) { art = made } }
+            }
+    }
+}

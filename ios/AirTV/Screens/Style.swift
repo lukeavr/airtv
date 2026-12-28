@@ -1,19 +1,5 @@
 import SwiftUI
 
-extension Color {
-    static let amber = Color(red: 1, green: 0.69, blue: 0.125)
-    /// Darker on a light background, so that thin lines stay easy to see.
-    static let amberLine = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 0.69, blue: 0.125, alpha: 1)
-            : UIColor(red: 0.74, green: 0.45, blue: 0, alpha: 1)
-    })
-    /// Text and symbols on amber.
-    static let onAmber = Color(red: 0.114, green: 0.078, blue: 0)
-    /// Behind the lists of streams and of TorBox files: black in dark mode.
-    static let listSheet = Color(UIColor { traits in traits.userInterfaceStyle == .dark ? .black : .systemGroupedBackground })
-}
-
 extension View {
     /// Keeps a screen dark in light mode too, with everything that opens from it. When off, it follows the device.
     func darkened(_ isDark: Bool = true) -> some View {
@@ -22,11 +8,14 @@ extension View {
             .transformEnvironment(\.colorScheme) { if isDark { $0 = .dark } }
     }
 
-    /// The look that the lists of streams and of TorBox files share. The colour is set in full, because a sheet can
-    /// take over white text from the page that opened it.
-    func listSheetStyle() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).background(Color.listSheet)
+    /// The look that the lists of streams and of TorBox files share. The colour is set in full, because a sheet can take over white text from the
+    /// page that opened it.
+    func pickerPage() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).pageBackground()
     }
+
+    /// A half sheet that can be pulled up, or a form in the middle of an iPad.
+    func pickerSheet() -> some View { presentationDetents([.medium, .large]).presentationSizing(.form) }
 }
 
 /// 1:02:03 or 2:03.
@@ -53,7 +42,7 @@ private struct Tick: Shape {
 }
 
 extension View {
-    /// Darkens a picture, with an amber tick with a black border in its corner.
+    /// Darkens a picture, with a tick in the accent colour with a black border in its corner.
     func watchedMark(_ isWatched: Bool) -> some View {
         overlay {
             if isWatched {
@@ -61,7 +50,7 @@ extension View {
                     Color.black.opacity(0.6)
                     ZStack {
                         Tick().stroke(.black, style: .init(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                        Tick().stroke(Color.amber, style: .init(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                        Tick().stroke(Color.accentFill, style: .init(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
                     }
                     .frame(width: 24, height: 18)
                     .padding(14)
@@ -81,7 +70,7 @@ struct ProgressLine: View {
         GeometryReader { space in
             Capsule().fill(.quaternary)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(Color.amberLine).frame(width: space.size.width * share)
+                    Capsule().fill(Color.accentLine).frame(width: space.size.width * share)
                 }
         }
         .frame(height: 4)

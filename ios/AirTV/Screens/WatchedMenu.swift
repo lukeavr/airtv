@@ -154,12 +154,13 @@ struct FilesView: View {
                     ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
                 }
             }
-            .listSheetStyle()
+            .pickerPage()
             .navigationTitle((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .tint(.amberLine)
+        .tint(.accentLine)
+        .pickerSheet()
     }
 
     private func list(_ card: TitleCard) -> some View {
@@ -174,14 +175,13 @@ struct FilesView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
     }
 
     private func sorted(_ entries: [TitleCard.Entry]) -> [Video] { entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) } }
 
     private func files(_ card: TitleCard, _ videos: [Video], in season: String? = nil) -> some View {
         Section {
-            ForEach(videos) { FileRow(card: card, video: $0, play: play) }
+            ForEach(videos) { FileRow(card: card, video: $0, play: play) }.cardRows()
         } header: {
             Text([season, videos.count == 1 ? "1 file" : "\(videos.count) files"].compactMap { $0 }.joined(separator: ", "))
         }
@@ -204,7 +204,7 @@ private struct FileRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(video.fileName).font(.headline).lineLimit(3)
-                if !quality.isEmpty { Text(quality).font(.footnote).foregroundStyle(Color.amberLine) }
+                if !quality.isEmpty { Text(quality).font(.footnote).foregroundStyle(Color.accentLine) }
                 HStack(spacing: 12) {
                     if isWatched { Label("Watched", systemImage: "checkmark") }
                     Text(video.size.formatted(.byteCount(style: .file)))

@@ -30,8 +30,9 @@ struct PosterCard: View {
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.footnote).foregroundStyle(Color.onBackground).lineLimit(1)
                 }
+                .wallpaperShade()
             }
             .contentShape(.rect)
         }
@@ -197,8 +198,9 @@ private struct NextEpisodeCard: View {
                 .clipShape(.rect(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(.secondary)
+                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(Color.onBackground)
                 }
+                .wallpaperShade()
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
@@ -281,8 +283,9 @@ private struct ContinueCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text(entry?.season.map { "S\($0) E\(entry?.episodes.first ?? 1)" } ?? card?.year.map(String.init) ?? " ")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.onBackground)
                 }
+                .wallpaperShade()
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }

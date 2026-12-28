@@ -47,6 +47,7 @@ enum Route: Hashable {
     case explore(ExploreList)
     /// What Trakt answered for Up Next.
     case upNext
+    case settings(SettingsPage)
 
     /// For the problem report, without any names.
     var kind: String {
@@ -57,6 +58,7 @@ enum Route: Hashable {
         case .section: "section"
         case .explore: "explore"
         case .upNext: "up next"
+        case .settings: "settings"
         }
     }
 }
@@ -168,20 +170,20 @@ struct RootView: View {
                 WelcomeView()
             } else {
                 // Each place has its own stack. Changing the first page of one stack while it also closes a show's page can crash.
-                stack(navigation.section ?? .library).id(navigation.section ?? .library)
+                PlaceStack(section: navigation.section ?? .library).id(navigation.section ?? .library)
             }
         }
         .environment(navigation)
-        .tint(.amberLine)
+        .tint(.accentLine)
         .task(id: app.key) { await app.refreshIfOld() }
         .task { await tv.check() }
-        .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in }.darkened(navigation.isDarkened) }
+        .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in }.sheetLook(isDark: navigation.isDarkened) }
         .sheet(item: $navigation.files, onDismiss: playChosenFile) { choice in
             FilesView(id: choice.card, place: choice.place) { video, position in
                 chosenFile = (video, position)
                 navigation.files = nil
             }
-            .darkened(navigation.isDarkened)
+            .sheetLook(isDark: navigation.isDarkened)
         }
         .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
             switch watching {
@@ -228,6 +230,11 @@ struct RootView: View {
             Text("Connect to Wi-Fi, or allow mobile data in Settings.")
         }
         .darkened(navigation.isDarkened)
+        .background {
+            // The size of the whole window, so that every copy of the wallpaper lines up.
+            Color.clear.ignoresSafeArea()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { Appearance.shared.windowSize = $0 }
+        }
     }
 
     private func playChosenFile() {
@@ -250,8 +257,16 @@ struct RootView: View {
     private var asks: Binding<Bool> {
         Binding(get: { navigation.asking != nil }, set: { _ in })
     }
+}
 
-    private func stack(_ section: LibrarySection) -> some View {
+/// One place with the pages opened from it, over its own wallpaper.
+private struct PlaceStack: View {
+    @Environment(Navigation.self) private var navigation
+    var section: LibrarySection
+    @State private var openPage = OpenPage()
+
+    var body: some View {
+        @Bindable var navigation = navigation
         NavigationStack(path: $navigation.path) {
             page(section)
                 .navigationDestination(for: Route.self) { route in
@@ -262,9 +277,13 @@ struct RootView: View {
                     case .section(let section): page(section)
                     case .explore(let list): ExploreListView(list: list)
                     case .upNext: UpNextView()
+                    case .settings(let page): SettingsPageView(page: page)
                     }
                 }
         }
+        .environment(\.isOverWallpaper, true)
+        .environment(\.openPage, openPage)
+        .background { PlaceBackground(depth: section == .settings ? .list : .place, openPage: openPage) }
     }
 
     @ViewBuilder
@@ -275,41 +294,5 @@ struct RootView: View {
         // Each place starts with its own search text and filters.
         default: LibraryView(section: section).id(section)
         }
-    }
-}
-
-/// The places of the app, always along the bottom on both the iPad and the iPhone.
-private struct BottomBar: View {
-    var selected: LibrarySection
-    var select: (LibrarySection) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(LibrarySection.allCases, id: \.self) { section in
-                Button { select(section) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: section.symbol)
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(height: 22)
-                        Text(section.barTitle)
-                            .font(.system(size: 10, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(section == selected ? Color.amberLine : .primary)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(section.title)
-                .accessibilityAddTraits(section == selected ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 62)
-        .frame(maxWidth: 560)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
     }
 }

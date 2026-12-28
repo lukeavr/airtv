@@ -7,7 +7,7 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Image(systemName: "play.tv.fill")
                     .font(.system(size: 56))
-                    .foregroundStyle(Color.amberLine)
+                    .foregroundStyle(Color.accentLine)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Welcome to AirTV").font(.largeTitle.bold())
@@ -21,7 +21,14 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center)
-        .background(Color(.systemGroupedBackground))
+        .pageBackground()
+    }
+}
+
+/// Behind a field on a page of its own.
+struct FieldCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(Appearance.shared.showsWallpaper ? Appearance.shared.card(.page) : Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 }
 
@@ -47,7 +54,7 @@ struct KeyForm: View {
                 .submitLabel(.continue)
                 .onSubmit(check)
                 .padding()
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                .modifier(FieldCard())
                 .accessibilityIdentifier("key")
             if let problem {
                 Text(problem).foregroundStyle(.red).accessibilityIdentifier("keyProblem")
@@ -63,10 +70,10 @@ struct KeyForm: View {
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
-            .foregroundStyle(Color.onAmber)
+            .foregroundStyle(Color.onAccent)
             .disabled(text.isEmpty || isChecking)
         }
-        .tint(.amber)
+        .tint(.accentFill)
     }
 
     private func check() {

@@ -56,7 +56,7 @@ struct PlayerView: View {
         // Showing and hiding it with the controls made it flash and moved the top bar.
         .statusBarHidden()
         .darkened()
-        .tint(.amber)
+        .tint(.accentFill)
         .onAppear {
             session.begin()
             hideSoon()
@@ -66,7 +66,7 @@ struct PlayerView: View {
             if !session.isOnTV { TVModel.shared.cancelHandoff() }
             session.close()
         }
-        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) }.darkened() }
+        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) }.sheetLook(isDark: true) }
         .onChange(of: scene) { _, phase in
             if phase == .background { session.leftApp() }
             if phase == .active { session.returned() }
@@ -113,7 +113,7 @@ struct PlayerView: View {
             if let part = session.skippable, let label = session.skipLabel(part) {
                 Button(label, systemImage: "forward.end.fill") { session.skip(part) }
                     .font(.headline)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass(.clear))
                     .controlSize(.large)
                     .foregroundStyle(.white)
                     .padding(.trailing, 28)
@@ -124,7 +124,7 @@ struct PlayerView: View {
             } else if isShowingNextOnly {
                 Button("Next episode", systemImage: "forward.end.fill") { session.playNextEpisode() }
                     .font(.headline)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass(.clear))
                     .controlSize(.large)
                     .foregroundStyle(.white)
                     .padding(.trailing, 28)
@@ -143,25 +143,25 @@ struct PlayerView: View {
         switch session.phase {
         case .failed(let text):
             PlayerMessage(text: text) {
-                Button("Try again") { session.tryAgain() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
-                Button("Close") { dismiss() }.buttonStyle(.glass)
+                Button("Try again") { session.tryAgain() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
+                Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
             }
         case .ended:
             if let next = session.endedNext {
                 PlayerMessage(caption: session.endedNextIsEpisode ? "Next episode" : "Next in this folder", text: TitleStore.shared.name(of: next)) {
-                    Button("Play next") { session.playNext(next) }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
+                    Button("Play next") { session.playNext(next) }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
                         .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
             } else if session.hasNextEpisode {
                 PlayerMessage(caption: "Next episode", text: session.nextEpisodeName) {
-                    Button("Play next") { session.playNextEpisode() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Play next") { session.playNextEpisode() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
             } else if session.isCheckingNextEpisode {
                 VStack(spacing: 16) {
                     ProgressView().controlSize(.large).tint(.white)
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
                 .controlSize(.large)
                 .foregroundStyle(.white)
@@ -172,7 +172,7 @@ struct PlayerView: View {
                     ProgressView().controlSize(.large).tint(.white)
                     if session.isSlow {
                         Text("Slow connection")
-                        Button("Try again") { session.tryAgain() }.buttonStyle(.glass)
+                        Button("Try again") { session.tryAgain() }.buttonStyle(.glass(.clear))
                     }
                 }
                 .foregroundStyle(.white)
@@ -441,7 +441,7 @@ struct ScrubBar: View {
             let share = duration > 0 ? min(1, max(0, position / duration)) : 0
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.28)).frame(height: 5)
-                Capsule().fill(Color.amber).frame(width: width * share, height: 5)
+                Capsule().fill(Color.accentFill).frame(width: width * share, height: 5)
                 Circle().fill(.white).frame(width: 16, height: 16).offset(x: width * share - 8)
             }
             .frame(maxHeight: .infinity)
@@ -565,7 +565,7 @@ private struct TrackMenu: View {
             HStack {
                 Text(title).multilineTextAlignment(.leading)
                 Spacer(minLength: 16)
-                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.amber) }
+                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentFill) }
             }
             .padding(.horizontal, 20)
             .frame(minHeight: 46)

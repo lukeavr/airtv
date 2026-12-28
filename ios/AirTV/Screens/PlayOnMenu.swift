@@ -48,7 +48,7 @@ struct PlayOnMenu: View {
                     if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 16)
-                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.amber) }
+                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentLine) }
             }
             .padding(.horizontal, 20)
             .frame(minHeight: 56)

@@ -2,7 +2,10 @@ import SwiftUI
 
 extension View {
     /// The first page of a place: its large title is on the same line as the buttons at the top right.
-    func placeTitle(_ title: String) -> some View { navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge) }
+    /// Over the wallpaper the bar has a frosted background of its own.
+    func placeTitle(_ title: String, depth: FrostDepth = .place) -> some View {
+        frostedTopBar(depth).navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+    }
 
     /// Search at the top right: a button that opens a field on the iPhone, and the system search field on the iPad.
     func pageSearch(_ text: Binding<String>, prompt: String) -> some View { modifier(PageSearch(text: text, prompt: prompt)) }
@@ -61,7 +64,9 @@ private struct PlaceSearch: ViewModifier {
                         Group {
                             if isExplore { ExploreResults(text: text) } else { LibraryResults(text: text) }
                         }
-                        .background(Color(.systemBackground))
+                        // Over the page, which would show through a clear background.
+                        .background { if Appearance.shared.showsWallpaper { WallpaperPicture(depth: .page).ignoresSafeArea() } else { Color(.systemBackground) } }
+                        .environment(\.frostDepth, .page)
                     }
                 }
                 .pageSearch($text, prompt: isExplore ? ExploreResults.prompt : LibraryResults.prompt)

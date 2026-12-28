@@ -13,7 +13,7 @@ struct TVSettings: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        Section("TV") {
+        Section {
             if tv.paired != nil {
                 LabeledContent(tv.name, value: status)
                 Button("Rename") {
@@ -36,7 +36,7 @@ struct TVSettings: View {
             }
         }
         .task { await tv.check() }
-        .sheet(isPresented: $addsTV) { AddTVView() }
+        .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
         .alert("Name of the TV", isPresented: $asksName) {
             TextField("Name", text: $newName)
             Button("Save") { tv.rename(newName) }

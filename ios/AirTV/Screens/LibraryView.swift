@@ -18,8 +18,8 @@ struct LibraryView: View {
                 LibraryResults(text: search)
             } else if section == .folders {
                 List {
-                    notices
-                    if app.library.items.isEmpty { empty } else { ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) } }
+                    Group { notices }.cardRows()
+                    if app.library.items.isEmpty { empty } else { ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) }.cardRows() }
                 }
             } else {
                 ScrollView {
@@ -33,6 +33,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .placeBackground(isGrouped: section == .folders || isSearching)
         .placeTitle(section.title)
         .pageSearch($search, prompt: LibraryResults.prompt)
         .refreshable { await app.pullToRefresh() }
@@ -48,7 +49,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var notices: some View {
-        if app.isOffline { Label("Offline", systemImage: "wifi.slash").foregroundStyle(.secondary) }
+        if app.isOffline { Label("Offline", systemImage: "wifi.slash").foregroundStyle(Color.onBackground) }
         ForEach(app.problems, id: \.self) { problem in
             VStack(alignment: .leading) {
                 Text(problem)
@@ -69,7 +70,7 @@ struct LibraryView: View {
                     Button("Open Settings") { navigation.showsSettings = true }
                 }
             } else if titles.waiting > 0 {
-                Label("Finding details for \(titles.waiting) titles", systemImage: "sparkle.magnifyingglass").foregroundStyle(.secondary)
+                Label("Finding details for \(titles.waiting) titles", systemImage: "sparkle.magnifyingglass").foregroundStyle(Color.onBackground)
             }
         }
     }
@@ -198,14 +199,17 @@ struct LibraryResults: View {
                 ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
             }
             if !found.cards.isEmpty {
-                Section("Titles") { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) } }
+                Section("Titles") { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) }.cardRows() }
             }
             if !found.files.isEmpty {
                 Section("Files and folders") {
-                    ForEach(found.files.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
-                    if found.files.count > Self.resultLimit {
-                        Text("Showing \(Self.resultLimit) of \(found.files.count). Type more to narrow this down.").foregroundStyle(.secondary)
+                    Group {
+                        ForEach(found.files.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
+                        if found.files.count > Self.resultLimit {
+                            Text("Showing \(Self.resultLimit) of \(found.files.count). Type more to narrow this down.").foregroundStyle(.secondary)
+                        }
                     }
+                    .cardRows()
                 }
             }
         }
@@ -218,14 +222,15 @@ struct FolderView: View {
 
     var body: some View {
         if let folder = app.library.folder(id) {
-            List(app.settings.sort.sorted(folder.items)) { ItemRow(item: $0) }
+            List { ForEach(app.settings.sort.sorted(folder.items)) { ItemRow(item: $0) }.cardRows() }
+                .pageBackground()
                 .navigationTitle(folder.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .searchesPlace()
                 .toolbar { SortMenu() }
                 .refreshable { await app.pullToRefresh() }
         } else {
-            ContentUnavailableView("This folder is no longer in TorBox", systemImage: "folder")
+            ContentUnavailableView("This folder is no longer in TorBox", systemImage: "folder").pageBackground(isGrouped: false)
         }
     }
 }
@@ -237,7 +242,8 @@ struct CollectionView: View {
 
     var body: some View {
         if let card = TitleStore.shared.catalogue.card(id) {
-            List(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }
+            List { ForEach(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }.cardRows() }
+                .pageBackground()
                 .navigationTitle(card.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .searchesPlace()
@@ -248,7 +254,7 @@ struct CollectionView: View {
                 }
                 .refreshable { await app.pullToRefresh() }
         } else {
-            ContentUnavailableView("These videos have moved to another title", systemImage: "folder")
+            ContentUnavailableView("These videos have moved to another title", systemImage: "folder").pageBackground(isGrouped: false)
         }
     }
 }
@@ -315,7 +321,7 @@ struct VideoRow: View {
                 }
                 Spacer(minLength: 0)
                 if record?.watched == true {
-                    Image(systemName: "checkmark").foregroundStyle(Color.amberLine).accessibilityHidden(true)
+                    Image(systemName: "checkmark").foregroundStyle(Color.accentLine).accessibilityHidden(true)
                 }
             }
             .contentShape(.rect)

@@ -9,7 +9,7 @@ struct StremioSettingsView: View {
     private let stremio = StremioStore.shared
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 TextField("Addon address", text: $address)
                     .keyboardType(.URL)
