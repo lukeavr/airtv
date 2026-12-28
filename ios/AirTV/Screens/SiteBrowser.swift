@@ -65,6 +65,14 @@ final class SiteWeb: NSObject {
     @ObservationIgnored var opens: (URL) -> Bool = { _ in false }
 
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
+    /// Whether YouTube gets dark pages. The other sites follow the system by themselves.
+    @ObservationIgnored private var isDark = UITraitCollection.current.userInterfaceStyle == .dark
+    /// Whether the web view now has the name for YouTube's pages. Nil before the first page.
+    @ObservationIgnored private var isNamedSafari: Bool?
+    /// The page that waits until the name is set.
+    @ObservationIgnored private var waiting: URLRequest?
+    /// The web view's own name, without anything from AirTV.
+    @ObservationIgnored private var ownName: String?
 
     private init(_ site: OnlineSite) {
         self.site = site
@@ -92,7 +100,7 @@ final class SiteWeb: NSObject {
     }
 
     /// Opens the site's first page, unless one is open.
-    func start() { if view.url == nil { goHome() } }
+    func start() { if view.url == nil, waiting == nil { goHome() } }
 
     func goHome() {
         hasFailed = false
@@ -107,6 +115,51 @@ final class SiteWeb: NSObject {
     func pause() { view.pauseAllMediaPlayback(completionHandler: nil) }
 
     private func read() { (canGoBack, isLoading) = (view.canGoBack, view.isLoading) }
+
+    /// Changes the page on show at once. Pages that load later read the cookie.
+    func follow(isDark: Bool) {
+        guard site == .youTube, isDark != self.isDark || view.url != nil else { return }
+        self.isDark = isDark
+        let script = "if (/(^|\\.)youtube\\.com$/.test(location.hostname)) document.documentElement.toggleAttribute('dark', \(isDark)); true"
+        view.evaluateJavaScript(script, completionHandler: nil)
+        Task { await keepTheme() }
+    }
+
+    private func keepTheme() async {
+        let store = view.configuration.websiteDataStore.httpCookieStore
+        let old = await store.allCookies().first { $0.name == "PREF" && $0.domain.hasSuffix("youtube.com") }
+        let new = YouTubeSite.preferences(old?.value ?? "", isDark: isDark)
+        guard new != old?.value, let cookie = HTTPCookie(properties: [
+            .name: "PREF", .value: new, .domain: ".youtube.com", .path: "/", .secure: "TRUE", .expires: Date.now.addingTimeInterval(365 * 86400),
+        ]) else { return }
+        await store.setCookie(cookie)
+    }
+
+    /// YouTube's pages need another name for the browser than Google's sign-in, and the name has to be there before a page is asked for.
+    /// Returns true when the page is opened again with the right one.
+    private func renames(for request: URLRequest) -> Bool {
+        guard site == .youTube, request.httpMethod ?? "GET" == "GET", let host = request.url?.host(),
+              let wanted = YouTubeSite.isYouTube(host) else { return false }
+        if waiting != nil {
+            waiting = request
+            return true
+        }
+        guard wanted != isNamedSafari else { return false }
+        waiting = request
+        Task {
+            if ownName == nil { ownName = try? await view.evaluateJavaScript("navigator.userAgent") as? String }
+            let device = UIDevice.current
+            let safari = YouTubeSite.safari(system: device.systemVersion, isPad: device.userInterfaceIdiom == .pad)
+            await keepTheme()
+            // Another page can have been chosen meanwhile.
+            guard let request = waiting else { return }
+            let isYouTube = request.url?.host().flatMap(YouTubeSite.isYouTube) ?? wanted
+            view.customUserAgent = isYouTube ? ownName.map { $0 + " " + safari } : nil
+            (isNamedSafari, waiting) = (isYouTube, nil)
+            view.load(request)
+        }
+        return true
+    }
 
     private func moved() {
         address = view.url
@@ -129,6 +182,7 @@ extension SiteWeb: WKNavigationDelegate, WKUIDelegate {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         // Links that open another app, such as the site's own one.
         guard ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") else { return decisionHandler(.cancel) }
+        if action.targetFrame?.isMainFrame == true, renames(for: action.request) { return decisionHandler(.cancel) }
         if action.targetFrame?.isMainFrame ?? true, opens(url) {
             pause()
             return decisionHandler(.cancel)
@@ -151,6 +205,7 @@ extension SiteWeb: WKNavigationDelegate, WKUIDelegate {
 /// Shows a site's page.
 struct SiteBrowser: View {
     var web: SiteWeb
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Page(view: web.view)
@@ -170,6 +225,7 @@ struct SiteBrowser: View {
                 }
             }
             .onAppear { web.start() }
+            .onChange(of: scheme, initial: true) { web.follow(isDark: scheme == .dark) }
     }
 
     private struct Page: UIViewRepresentable {

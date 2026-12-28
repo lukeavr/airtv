@@ -9,6 +9,8 @@ final class YouTubeOnTV {
     static let shared = YouTubeOnTV()
 
     private(set) var isStarting = false
+    /// Set to show the remote for what YouTube plays on the TV.
+    var showsRemote = false
     /// What went wrong, or what to know, in a line above the bottom bar.
     var notice: String?
     /// The notice is about pairing, and gets a button for it.
@@ -34,6 +36,8 @@ final class YouTubeOnTV {
     /// After a visit to another app, AirTV looks for a video that it started this long ago at most.
     private static let memory: TimeInterval = 6 * 3600
     private static let startLimit = 25.0
+    /// How long YouTube's app gets to say what it plays, after it has been opened and asked for the video.
+    private static let answerLimit = 15.0
     /// A smaller difference between this device and the TV is not worth a jump.
     private static let closeEnough = 2.0
     /// About how long the TV takes to jump.
@@ -149,25 +153,42 @@ final class YouTubeOnTV {
             problem = await tv.openYouTube(video)
             try Task.checkCancellation()
             // The app starts the video from its link. Where it does not, it gets it once more over the remote control.
-            if try await !wait(8, remote, until: { remote.state.video == video.id }) { try await remote.play(video) }
+            if try await !wait(8, remote, until: { remote.state.video == video.id }) {
+                do { try await remote.play(video) } catch let error as YouTubeRemote.Problem {
+                    log("did not take the video, \(error.summary)")
+                }
+            }
         }
-        let hasStarted = try await wait(Self.startLimit, remote) {
-            remote.state.video == video.id && [.playing, .advert].contains(remote.state.status)
+        let hasStarted = try await wait(wasPlaying ? Self.startLimit : Self.answerLimit, remote) {
+            // An advert, or a TV that names the video in another way, counts too when YouTube has only just opened.
+            (remote.state.video == video.id || !wasPlaying) && [.playing, .advert].contains(remote.state.status)
+        }
+        if !hasStarted, !wasPlaying, problem == nil, page != nil, remote.state.video == nil {
+            // YouTube took the link, so the video most likely plays there. Only the remote control does not answer.
+            await pause(page)
+            offersPairing = true
+            notice = "\(tv.name) opened YouTube, but does not answer this device. Link them again to pause and skip from here."
+            return log("no answer after opening")
         }
         guard hasStarted else { throw Failure(text: problem ?? "\(tv.name) did not start the video. Try again.") }
         log("started \(Int(Date.now.timeIntervalSince(begun).rounded())) s after the tap")
-        guard let page, let place = await page.place(), place.video == video.id else { return }
+        // As with a video from the library, the remote opens after a handover. After a choice for the TV, browsing goes on.
+        if page != nil { showsRemote = true }
+        // The page stops in any case. Its place is only needed for going on from there.
+        if let place = await page?.place(), place.video == video.id, remote.state.video == video.id, remote.state.status == .playing,
+           !place.isLive, !place.isAdvert {
+            let gap = remote.position(at: .now) - place.position
+            log("\(Int(abs(gap).rounded())) s \(gap < 0 ? "behind" : "ahead")")
+            // The page does not wait for this.
+            if abs(gap) > Self.closeEnough { Task { try? await remote.seek(to: place.position + Self.jumpTime) } }
+        }
         await pause(page)
-        guard remote.state.status == .playing, !place.isLive, !place.isAdvert else { return }
-        let gap = remote.position(at: .now) - place.position
-        log("\(Int(abs(gap).rounded())) s \(gap < 0 ? "behind" : "ahead")")
-        if abs(gap) > Self.closeEnough { try? await remote.seek(to: place.position + Self.jumpTime) }
     }
 
     private func pause(_ page: YouTubePage?) async {
         guard let page else { return }
-        await page.pause()
         isPagePlaying = false
+        if await !page.pause() { log("the page did not stop") }
     }
 
     /// Waits for the TV, and connects again when YouTube's app has only just opened.

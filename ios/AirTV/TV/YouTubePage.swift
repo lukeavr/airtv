@@ -39,7 +39,28 @@ struct YouTubePage {
         )
     }
 
-    func pause() async { await view.pauseAllMediaPlayback() }
+    /// Stops the player, and looks whether it stays stopped, because YouTube can start it again by itself. Returns whether it did.
+    func pause() async -> Bool {
+        let script = """
+        (() => {
+          const player = document.querySelector('#movie_player');
+          const videos = [...document.querySelectorAll('video')];
+          const plays = videos.some((video) => !video.paused && !video.ended);
+          if (plays && player && player.pauseVideo) player.pauseVideo();
+          videos.forEach((video) => video.pause());
+          return plays;
+        })()
+        """
+        var quiet = 0
+        for _ in 0..<12 {
+            await view.pauseAllMediaPlayback()
+            let plays = (try? await view.evaluateJavaScript(script) as? Bool) ?? false
+            quiet = plays ? 0 : quiet + 1
+            if quiet == 4 { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
 
     func seek(to position: Double) async {
         _ = try? await view.evaluateJavaScript("(() => { const v = document.querySelector('#movie_player video') || document.querySelector('video'); if (v) v.currentTime = \(position); return true; })()")

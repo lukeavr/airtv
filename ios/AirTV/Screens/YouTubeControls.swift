@@ -1,42 +1,50 @@
 import SwiftUI
 
-/// Under YouTube's page while it shows a video: hands it to the TV.
-struct YouTubeSiteControls: View {
+/// Beside Back on YouTube's page: starts the page's video on the TV in use, and stops it here. Holding it shows the other TVs.
+struct YouTubeTVButton: View {
     var web: SiteWeb
-    @State private var showsPlayOn = false
     @State private var addsTV = false
     private let youTube = YouTubeOnTV.shared
+    private let tv = TVModel.shared
 
     var body: some View {
-        if let video = web.address.flatMap({ YouTubeVideo($0.absoluteString) }) {
-            HStack {
-                Spacer()
-                Button { showsPlayOn = true } label: { Label("Play on TV", systemImage: "tv").frame(minHeight: 32) }
-                    .buttonStyle(CapsuleButton())
-                    .popover(isPresented: $showsPlayOn) {
-                        PlayOnMenu(
-                            play: { youTube.play(video, from: YouTubePage(view: web.view)) }, addTV: { addsTV = true }, done: { showsPlayOn = false }
-                        )
-                        .presentationCompactAdaptation(.popover)
-                    }
-                    .disabled(youTube.isStarting)
-                Spacer()
+        let video = web.address.flatMap { YouTubeVideo($0.absoluteString) }
+        Menu {
+            ForEach(tv.allPaired) { one in
+                Button {
+                    if one.id != tv.paired?.id { tv.choose(one.id) }
+                    play(video)
+                } label: {
+                    Label(one.name, systemImage: one.symbol)
+                    if one.id == tv.paired?.id { Text("Connected TV") }
+                }
             }
-            .padding(.vertical, 8)
-            .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
+            Button(tv.paired == nil ? "Add a TV" : "Add another TV", systemImage: "plus") { addsTV = true }
+        } label: {
+            Label("Play on TV", systemImage: "tv")
+        } primaryAction: {
+            if tv.paired == nil { addsTV = true } else { play(video) }
         }
+        .disabled(video == nil || youTube.isStarting)
+        .accessibilityValue(tv.paired == nil ? "" : tv.name)
+        .accessibilityHint("Hold for other TVs")
+        .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
+    }
+
+    private func play(_ video: YouTubeVideo?) {
+        if let video { youTube.play(video, from: YouTubePage(view: web.view)) }
     }
 }
 
 /// What YouTube does on the TV, above the bottom bar in every place.
 struct YouTubeBar: View {
     var playHere: () -> Void
-    @State private var showsRemote = false
     @State private var isPairing = false
     private let youTube = YouTubeOnTV.shared
     private let tv = TVModel.shared
 
     var body: some View {
+        @Bindable var youTube = youTube
         VStack(spacing: 0) {
             if youTube.isStarting {
                 bar {
@@ -62,7 +70,7 @@ struct YouTubeBar: View {
             // AirTV's own bar comes first, should both be on the TV for a moment.
             if youTube.isPlaying, !youTube.isStarting, !tv.isPlaying {
                 bar {
-                    Button { showsRemote = true } label: {
+                    Button { youTube.showsRemote = true } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "play.tv").foregroundStyle(Color.accentLine)
                             VStack(alignment: .leading, spacing: 1) {
@@ -82,10 +90,10 @@ struct YouTubeBar: View {
             }
         }
         .task(id: youTube.video) { if let video = youTube.video { await youTube.findName(of: video) } }
-        .onChange(of: youTube.isPlaying) { _, plays in if !plays { showsRemote = false } }
-        .sheet(isPresented: $showsRemote) {
+        .onChange(of: youTube.isPlaying) { _, plays in if !plays { youTube.showsRemote = false } }
+        .sheet(isPresented: $youTube.showsRemote) {
             YouTubeRemoteView {
-                showsRemote = false
+                youTube.showsRemote = false
                 playHere()
             }
         }
