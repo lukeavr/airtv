@@ -150,6 +150,8 @@ struct FilesView: View {
                 }
             }
             .navigationTitle(card.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchesPlace()
         } else {
             ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
         }

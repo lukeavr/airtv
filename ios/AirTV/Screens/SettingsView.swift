@@ -118,30 +118,34 @@ struct SettingsView: View {
                 translation = nil
                 await titles.canTranslate(language)
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .placeTitle("Settings")
             .navigationDestination(isPresented: $changesKey) {
                 ScrollView { KeyForm(.torbox, button: "Save") { changesKey = false }.padding(24) }
                     .navigationTitle("TorBox key")
+                    .navigationBarTitleDisplayMode(.inline)
                     .background(Color(.systemGroupedBackground))
             }
             .navigationDestination(isPresented: $managesStremio) {
                 StremioSettingsView()
                     .navigationTitle("Stremio addons")
+                    .navigationBarTitleDisplayMode(.inline)
             }
             .navigationDestination(isPresented: $addsMovieKey) {
                 ScrollView { KeyForm(.movieDatabase, button: "Save") { addsMovieKey = false }.padding(24) }
                     .navigationTitle("The Movie Database key")
+                    .navigationBarTitleDisplayMode(.inline)
                     .background(Color(.systemGroupedBackground))
             }
             .navigationDestination(isPresented: $signsIn) {
                 ScrollView { TraktForm { signsIn = false }.padding(24) }
                     .navigationTitle("Trakt")
+                    .navigationBarTitleDisplayMode(.inline)
                     .background(Color(.systemGroupedBackground))
             }
             .navigationDestination(isPresented: $signsInTV) {
                 ScrollView { TraktForm(isForTV: true) { signsInTV = false }.padding(24) }
                     .navigationTitle("Trakt on the TV")
+                    .navigationBarTitleDisplayMode(.inline)
                     .background(Color(.systemGroupedBackground))
             }
     }

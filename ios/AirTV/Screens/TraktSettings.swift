@@ -61,6 +61,7 @@ struct UpNextView: View {
             }
         }
         .navigationTitle("Up Next on Trakt")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func detail(_ next: UpNextEpisode) -> String {

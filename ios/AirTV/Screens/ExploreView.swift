@@ -6,8 +6,6 @@ struct ExploreView: View {
     @Environment(Navigation.self) private var navigation
     @Environment(\.horizontalSizeClass) private var width
     @State private var search = ""
-    /// The text searched for, once typing pauses.
-    @State private var wanted = ""
     private let titles = TitleStore.shared
 
     var body: some View {
@@ -21,24 +19,13 @@ struct ExploreView: View {
                     Button("Open Settings") { navigation.showsSettings = true }
                 }
             } else {
-                ScrollView {
-                    if wanted.isEmpty {
-                        rows
-                    } else {
-                        ExploreGrid(list: .search(wanted)).padding(.horizontal, margin).padding(.vertical, 12)
-                    }
+                Group {
+                    if search.trimmingCharacters(in: .whitespaces).isEmpty { ScrollView { rows } } else { ExploreResults(text: search) }
                 }
-                .bottomSearch($search, prompt: "Search movies and TV shows")
-                .autocorrectionDisabled()
-                .task(id: search) {
-                    let text = search.trimmingCharacters(in: .whitespaces)
-                    // An emptied field shows the rows again at once.
-                    if !text.isEmpty { try? await Task.sleep(for: .milliseconds(350)) }
-                    if !Task.isCancelled { wanted = text }
-                }
+                .pageSearch($search, prompt: ExploreResults.prompt)
             }
         }
-        .navigationTitle("Explore")
+        .placeTitle("Explore")
     }
 
     private var margin: Double { width == .regular ? 28 : 18 }
@@ -59,6 +46,30 @@ struct ExploreView: View {
             ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
         }
         .padding(.vertical, 12)
+    }
+}
+
+/// What a search of The Movie Database finds.
+struct ExploreResults: View {
+    @Environment(\.horizontalSizeClass) private var width
+    var text: String
+    /// The text searched for, once typing pauses.
+    @State private var wanted = ""
+
+    static let prompt = "Search movies and TV shows"
+
+    var body: some View {
+        ScrollView {
+            if wanted.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            } else {
+                ExploreGrid(list: .search(wanted)).padding(.horizontal, width == .regular ? 28 : 18).padding(.vertical, 12)
+            }
+        }
+        .task(id: text) {
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { wanted = text.trimmingCharacters(in: .whitespaces) }
+        }
     }
 }
 
@@ -194,6 +205,7 @@ struct ExploreListView: View {
         }
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
+        .searchesPlace()
     }
 }
 
