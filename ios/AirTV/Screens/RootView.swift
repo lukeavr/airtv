@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The places of the app. The bottom bar has the first three, and More opens the others.
 enum LibrarySection: Hashable, CaseIterable {
-    case library, explore, continueWatching, recent, folders, settings
+    case library, explore, continueWatching, recent, folders, online, settings
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum LibrarySection: Hashable, CaseIterable {
         case .continueWatching: "Continue Watching"
         case .recent: "Recently added"
         case .folders: "Folders"
+        case .online: "Online"
         case .settings: "Settings"
         }
     }
@@ -31,6 +32,7 @@ enum LibrarySection: Hashable, CaseIterable {
         case .continueWatching: "clock"
         case .recent: "text.line.first.and.arrowtriangle.forward"
         case .folders: "folder"
+        case .online: "play.tv"
         case .settings: "slider.horizontal.3"
         }
     }
@@ -128,6 +130,22 @@ final class Navigation {
             }
         }
         open(video, from: position)
+    }
+
+    /// Plays a live channel. While the TV is playing, the channel goes there, as a video does.
+    func open(_ channel: TwitchChannel) {
+        // The site can name the same channel twice for one tap.
+        if case .live(let now) = watching, now.channel == channel { return }
+        let tv = TVModel.shared
+        guard tv.isPlaying, !tv.isReconnecting, tv.step == nil else { return watching = .live(LiveSession(channel)) }
+        if tv.channel == channel {
+            if tv.state?.status == "paused" { tv.control("live") }
+            tv.showsRemote = true
+            return
+        }
+        let session = LiveSession(channel, paused: true)
+        watching = .live(session)
+        tv.replace(with: session)
     }
 
     /// While the TV is playing, a video goes there instead of playing on this device.
@@ -308,6 +326,7 @@ private struct PlaceStack: View {
         switch section {
         case .explore: ExploreView()
         case .settings: SettingsView()
+        case .online: OnlineView()
         // Each place starts with its own search text and filters.
         default: LibraryView(section: section).id(section)
         }

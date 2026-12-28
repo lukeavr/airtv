@@ -492,6 +492,16 @@ final class TVModel {
         work = Task { await carry { try await self.move(session) } }
     }
 
+    /// Puts a live channel on a TV that is already playing something. If that does not work, or is cancelled, it plays here.
+    func replace(with session: LiveSession) {
+        notice = nil
+        step = .loading
+        work = Task {
+            await carry { try await self.move(session) }
+            if !session.isOnTV, !session.isClosed { session.playHere() }
+        }
+    }
+
     private func carry(_ session: PlayerSession) async { await carry { try await self.move(session) } }
 
     private func carry(_ moving: () async throws -> Void) async {

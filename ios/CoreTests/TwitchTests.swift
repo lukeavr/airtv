@@ -16,6 +16,16 @@ import Testing
         #expect(FileID("twitch:sample") == nil)
     }
 
+    @Test func site() throws {
+        let read = { (text: String) in URL(string: text).flatMap { TwitchChannel(site: $0) }?.name }
+        #expect(read("https://m.twitch.tv/Sample_1") == "sample_1")
+        #expect(read("https://www.twitch.tv/sample_1/?x=1#y") == "sample_1")
+        for text in ["https://m.twitch.tv/", "https://m.twitch.tv/directory", "https://m.twitch.tv/directory/following", "https://www.twitch.tv/login",
+                     "https://m.twitch.tv/sample_1/videos", "https://id.twitch.tv/sample_1", "https://example.com/sample_1"] {
+            #expect(read(text) == nil)
+        }
+    }
+
     @Test func passes() throws {
         let good = Data(#"{"data":{"streamPlaybackAccessToken":{"value":"{\"a\":1}","signature":"abc"}}}"#.utf8)
         let pass = try TwitchRule.pass(status: 200, good)

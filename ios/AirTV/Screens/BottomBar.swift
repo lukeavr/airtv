@@ -5,14 +5,14 @@ private enum BarItem: Hashable, CaseIterable {
     case library, explore, watching, more
 
     /// The choices of More, from top to bottom. Settings is nearest to the bar, so one swipe reaches it.
-    static let choices: [LibrarySection] = [.recent, .folders, .settings]
+    static let choices: [LibrarySection] = [.recent, .folders, .online, .settings]
 
     init(_ section: LibrarySection) {
         switch section {
         case .library: self = .library
         case .explore: self = .explore
         case .continueWatching: self = .watching
-        case .recent, .folders, .settings: self = .more
+        case .recent, .folders, .online, .settings: self = .more
         }
     }
 
@@ -162,7 +162,7 @@ struct BottomBar: View {
                     })
                     .accessibilityLabel(place.title)
                     .accessibilityValue(place == .more && BarItem(selected) == .more ? selected.title : "")
-                    .accessibilityHint(place == .more ? "Recently added, Folders and Settings" : "")
+                    .accessibilityHint(place == .more ? "Recently added, Folders, Online and Settings" : "")
                     .accessibilityAddTraits(place == BarItem(selected) ? .isSelected : [])
                     // At large text sizes, holding a place shows it large in the middle of the screen, as Apple's bar does.
                     .accessibilityShowsLargeContentViewer { Label(place.title, systemImage: place.symbol) }

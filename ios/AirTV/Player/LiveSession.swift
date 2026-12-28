@@ -39,7 +39,13 @@ final class LiveSession: Identifiable {
     /// After a longer pause the stream starts again at the live moment, because its old parts are gone.
     private static let longestPause: TimeInterval = 20
 
-    init(_ channel: TwitchChannel) { self.channel = channel }
+    /// Opens without playing, while the TV gets it.
+    @ObservationIgnored private var startsPaused: Bool
+
+    init(_ channel: TwitchChannel, paused: Bool = false) {
+        self.channel = channel
+        startsPaused = paused
+    }
 
     var isPlaying: Bool { phase == .playing && player.isPlaying }
 
@@ -93,7 +99,7 @@ final class LiveSession: Identifiable {
                 log("address after \(seconds(Date.now.timeIntervalSince(openedAt))), \(found.count) qualities")
                 quality = TwitchRule.choose(UserDefaults.standard.string(forKey: Self.qualityKey), from: found)
                 guard let quality else { return }
-                player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", isLive: true))
+                player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", paused: startsPaused, isLive: true))
             } catch {
                 guard !Task.isCancelled else { return }
                 let failure = error as? TwitchFailure ?? .noAnswer
@@ -102,6 +108,12 @@ final class LiveSession: Identifiable {
                 fail(failure.text, reason: failure.reason, code: failure.code)
             }
         }
+    }
+
+    /// The TV did not take it.
+    func playHere() {
+        startsPaused = false
+        open()
     }
 
     func choose(_ wanted: TwitchQuality) {
@@ -117,6 +129,8 @@ final class LiveSession: Identifiable {
         if !player.state.paused {
             pausedSince = .now
             player.pause()
+        } else if startsPaused {
+            playHere()
         } else if let pausedSince, Date.now.timeIntervalSince(pausedSince) > Self.longestPause {
             open()
         } else {

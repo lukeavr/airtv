@@ -2,6 +2,7 @@
 
 ## For the next build
 
+- **iPhone and iPad:** More has a new place, **Online**, with Twitch's own site and room for YouTube's. A channel that is tapped plays in AirTV, or on the TV when that is already playing.
 - **iPhone and iPad:** the Twitch test no longer has a button for Twitch's own app. A stream that is handed over plays in AirTV on the LG TV and the Apple TV, which do not change.
 
 ## Twitch streams that did not start (0.27, Apple TV 0.3)

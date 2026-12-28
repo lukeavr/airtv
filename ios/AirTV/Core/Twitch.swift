@@ -21,6 +21,22 @@ struct TwitchChannel: Hashable, Sendable {
         name = text
     }
 
+    /// Pages of Twitch's site whose address looks like that of a channel.
+    private static let pages: Set<String> = [
+        "about", "activate", "activity", "annual-recap", "bits", "broadcast", "browse", "categories", "clips", "creatorcamp", "directory", "discover",
+        "downloads", "drops", "explore", "feed", "following", "friends", "giftcards", "home", "inventory", "jobs", "legal", "login", "logout", "messages",
+        "moderator", "notifications", "p", "passport", "popout", "prime", "privacy", "products", "redeem", "search", "settings", "signup", "store",
+        "subscriptions", "team", "turbo", "user", "videos", "wallet",
+    ]
+
+    /// Reads the address of a channel's own page on Twitch's site. Its other pages, such as its old videos, are not the live stream.
+    init?(site address: URL) {
+        guard let host = address.host()?.lowercased(), ["twitch.tv", "www.twitch.tv", "m.twitch.tv"].contains(host) else { return nil }
+        let parts = address.pathComponents.filter { $0 != "/" }
+        guard parts.count == 1, let channel = TwitchChannel(parts[0]), !Self.pages.contains(channel.name) else { return nil }
+        self = channel
+    }
+
     /// Reads the ID that a TV uses for what it plays.
     init?(file: String) {
         guard file.hasPrefix(Self.filePrefix) else { return nil }
