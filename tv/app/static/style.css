@@ -58,6 +58,7 @@ header { display: flex; justify-content: space-between; align-items: center; }
 .panel .title { font-size: 48px; font-weight: 700; max-width: 1250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .offer { position: absolute; right: 84px; bottom: 96px; min-height: 96px; padding: 0 54px; border-radius: 48px; font-size: 36px; font-weight: 600; background: rgba(20, 21, 26, .86); border: 1px solid rgba(255, 255, 255, .14); }
 .offer.above { bottom: 380px; }
+.note { position: absolute; left: 160px; right: 160px; top: 84px; text-align: center; font-size: 36px; font-weight: 600; text-shadow: 0 2px 8px #000; }
 .offer:focus { background: #F5F5F7; }
 .round { width: 102px; height: 102px; border-radius: 51px; background: #33363F; display: flex; align-items: center; justify-content: center; }
 .icon { width: 46px; height: 46px; }

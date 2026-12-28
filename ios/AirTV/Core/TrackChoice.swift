@@ -27,6 +27,9 @@ enum TrackChoice {
     /// Whether two codes name the same language, such as `en`, `eng` and `en-GB`.
     static func same(_ first: String, _ second: String) -> Bool { short(first) == short(second) }
 
+    /// Whether a track is in English, or could be because it does not say.
+    static func isEnglish(_ code: String) -> Bool { code.isEmpty || code == "und" || same(code, "en") }
+
     static func short(_ code: String) -> String {
         let start = code.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
         return Locale.Language(identifier: start).languageCode?.identifier(.alpha2) ?? start

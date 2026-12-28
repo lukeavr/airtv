@@ -15,6 +15,7 @@ const BOX_PORT = 9200;
 const MOVIE_PORT = 9201;
 const TRAKT_PORT = 9202;
 const SKIP_PORT = 9203;
+const SUBTITLE_PORT = 9205;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -243,17 +244,36 @@ export function startMovieDatabase() {
   return movies;
 }
 
-/** TheIntroDB. Videos in the tests are 300 seconds long. */
+/** TheIntroDB, SkipDB and IntroDB. Videos in the tests are 300 seconds long. */
 export function startSkips() {
-  const skips = { asked: [], reply: null };
+  const skips = { asked: [], reply: null, others: [], skipDB: null, introDB: null };
   skips.server = http
     .createServer((request, response) => {
-      skips.asked.push(request.url);
-      response.writeHead(skips.reply ? 200 : 404);
-      response.end(JSON.stringify(skips.reply ?? { error: 'Not found' }));
+      const isMain = request.url.startsWith('/v4/');
+      const reply = isMain ? skips.reply : request.url.startsWith('/skipdb/') ? skips.skipDB : skips.introDB;
+      (isMain ? skips.asked : skips.others).push(request.url);
+      response.writeHead(reply ? 200 : 404);
+      response.end(JSON.stringify(reply ?? { error: 'Not found' }));
     })
     .listen(SKIP_PORT);
   return skips;
+}
+
+/** The search for subtitles, and its files. Files are lists of start times in seconds; each line says its own place in the list. */
+export function startSubtitles() {
+  const subtitles = { asked: [], listed: [], files: {}, down: false };
+  const clock = (time) => new Date(time * 1000).toISOString().slice(11, 23).replace('.', ',');
+  subtitles.server = http
+    .createServer((request, response) => {
+      subtitles.asked.push(request.url);
+      const file = subtitles.files[/\/file\/(\d+)$/.exec(request.url)?.[1]];
+      const found = request.url.startsWith('/subtitles/') || file;
+      response.writeHead(subtitles.down ? 503 : found ? 200 : 404);
+      if (file) response.end(file.map((time, index) => `${index + 1}\r\n${clock(time)} --> ${clock(time + 2)}\r\nWords ${index}\r\n`).join('\r\n'));
+      else response.end(JSON.stringify({ subtitles: subtitles.listed }));
+    })
+    .listen(SUBTITLE_PORT);
+  return subtitles;
 }
 
 /** Trakt, for one account. A refresh token works once. */
@@ -325,6 +345,9 @@ export class SimulatedTV {
         AIRTV_TORBOX: torbox,
         AIRTV_TRAKT: `http://localhost:${TRAKT_PORT}`,
         AIRTV_SKIPS: `http://localhost:${SKIP_PORT}`,
+        AIRTV_SKIPDB: `http://localhost:${SKIP_PORT}/skipdb`,
+        AIRTV_INTRODB: `http://localhost:${SKIP_PORT}/introdb`,
+        AIRTV_SUBTITLES: `http://localhost:${SUBTITLE_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });

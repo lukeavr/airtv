@@ -28,6 +28,15 @@ struct SettingsView: View {
                     LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
                     Button("Change") { changesKey = true }
                     Button("Remove", role: .destructive) { asksRemove = true }
+                        // On its own row, because the iPad opens the question beside what it is attached to.
+                        .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
+                            Button("Remove key", role: .destructive) {
+                                goBack()
+                                app.removeKey()
+                            }
+                        } message: {
+                            Text("Your watch positions stay on this device.")
+                        }
                 }
                 Section {
                     if titles.key.isEmpty {
@@ -47,7 +56,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Movie and show details")
                 } footer: {
-                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from TheIntroDB.")
+                    Text("Posters and descriptions come from The Movie Database. AirTV sends it the names of your movies and shows, never your files or links. Times for the skip buttons come from the video itself, TheIntroDB, SkipDB (skipdb.tv) and IntroDB (introdb.app). The data of the last two is available under the ODbL.")
                 }
                 TraktSettings(signsIn: $signsIn, signsInTV: $signsInTV)
                 Section {
@@ -62,7 +71,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Addons are read-only. Only the names of titles are sent to them, never your TorBox key.")
                 }
-                Section("Playing") {
+                Section {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
                     Picker("Subtitle language", selection: $settings.subtitleLanguage) {
                         Text("Off").tag("")
@@ -73,6 +82,10 @@ struct SettingsView: View {
                             ForEach(Settings.MobileData.allCases) { Text($0.title).tag($0) }
                         }
                     }
+                } header: {
+                    Text("Playing")
+                } footer: {
+                    Text("With English chosen, a video without English subtitles gets them from OpenSubtitles, through a free service made for Stremio. Only the movie’s or episode’s IMDb number is sent.")
                 }
                 TVSettings()
                 Section("Library") {
@@ -80,8 +93,16 @@ struct SettingsView: View {
                         .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
                 }
                 Section {
-                    ShareLink("Share a problem report", item: EventLog.shared.report)
+                    ReportShareButton()
                     Button("Clear saved data", role: .destructive) { asksClear = true }
+                        .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
+                            Button("Clear saved data", role: .destructive) {
+                                goBack()
+                                app.clearSavedData()
+                            }
+                        } message: {
+                            Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
+                        }
                 } footer: {
                     Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
                 }
@@ -122,22 +143,6 @@ struct SettingsView: View {
                 ScrollView { TraktForm(isForTV: true) { signsInTV = false }.padding(24) }
                     .navigationTitle("Trakt on the TV")
                     .background(Color(.systemGroupedBackground))
-            }
-            .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
-                Button("Remove key", role: .destructive) {
-                    goBack()
-                    app.removeKey()
-                }
-            } message: {
-                Text("Your watch positions stay on this device.")
-            }
-            .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
-                Button("Clear saved data", role: .destructive) {
-                    goBack()
-                    app.clearSavedData()
-                }
-            } message: {
-                Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
             }
     }
 

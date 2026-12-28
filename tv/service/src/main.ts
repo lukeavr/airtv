@@ -2,16 +2,19 @@ import { randomBytes } from 'crypto';
 import Service, { type Message } from 'webos-service';
 import type { AppEvent } from '../../../shared/internal';
 import { type Handoff, NO_TRACKS, type StreamOffer, type StreamSource } from '../../../shared/protocol';
+import { readWebSubtitle } from '../../../shared/subtitles';
 import { version } from '../../app/static/appinfo.json';
 import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
 import { Hub } from './hub';
 import { itemOf, Library } from './library';
 import { errorName, log, recentEvents } from './log';
+import { chapters } from './mkv';
 import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
 import { Skips } from './skips';
 import { type Config, DatabaseStore } from './store';
+import { Subtitles } from './subtitles';
 import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
@@ -19,7 +22,8 @@ import { UpNext } from './upnext';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
-const skips = new Skips(process.env.AIRTV_SKIPS);
+const skips = new Skips(process.env.AIRTV_SKIPS, process.env.AIRTV_SKIPDB, process.env.AIRTV_INTRODB);
+const subtitles = new Subtitles(process.env.AIRTV_SUBTITLES, process.env.AIRTV_SUBTITLES);
 const movies = new MovieDatabase(process.env.AIRTV_TMDB);
 
 const callDatabase = (method: string, params: object): Promise<any> =>
@@ -171,9 +175,18 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 
 /** The parts of a video that can be skipped. A video that came from an addon has its title in the saved sources. */
-method('skips', async ({ library, config }, { file, duration }) => {
-  const item = library.item(String(file)) ?? itemOf(config.sources?.[String(file)]);
-  return { parts: await skips.parts(item, Number(duration)) };
+method('skips', async ({ library, config }, { file, link, duration }) => {
+  const id = String(file);
+  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  return {
+    parts: await skips.parts({
+      file: id,
+      item,
+      duration: Number(duration),
+      imdb: async () => item && movies.imdb(`${item.kind}:${item.number}`, library.movieKey),
+      chapters: async () => (link ? chapters(String(link)) : []),
+    }),
+  };
 });
 
 /** The episode after the one playing, when The Movie Database knows it. */
@@ -294,6 +307,19 @@ method('renew', async ({ config }, { file, link }) => {
   return { refused: true, link: await torbox.link(file, config.torboxKey) };
 });
 
-method('subtitles', async ({ config }, { file }) => ({ text: await torbox.subtitles(file, config.torboxKey) }));
+/** The text of a separate subtitle file, or of one found online. */
+method('subtitles', async ({ config }, { file }) => {
+  const web = readWebSubtitle(String(file));
+  return { text: web ? await subtitles.text(web.file) : await torbox.subtitles(file, config.torboxKey) };
+});
+
+/** English subtitles for the movie or episode in a video, best first. */
+method('findSubtitles', async ({ library, config }, { file, link, folder, duration }) => {
+  const id = String(file);
+  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  const imdb = item && (await movies.imdb(`${item.kind}:${item.number}`, library.movieKey));
+  const name = library.title(id)?.files.find((other) => other.file === id)?.name ?? String(folder ?? '');
+  return { found: await subtitles.find(item, imdb, { file: id, link: String(link ?? ''), name, duration: Number(duration) || 0 }) };
+});
 
 method('log', () => ({ events: recentEvents() }));

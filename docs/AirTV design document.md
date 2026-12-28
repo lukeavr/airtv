@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.9**
+**Version 12.11**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -229,7 +229,7 @@ The TV app plays the video itself and keeps its own watch positions. From build 
 
 **Without the iPad.** Playback continues if the iPad sleeps, leaves the network or closes the app. The TV remote always works.
 
-**Finishing.** A video counts as watched at 90% and leaves Continue Watching. Playing more than 60 seconds of it again brings it back, at the new place. A Play next button then offers the next episode of a show, or the next file in the folder. From build 0.16, both players also have a button to skip a recap, intro, preview or credits, with times from TheIntroDB. For an episode with a later episode at The Movie Database, a Next episode button also shows throughout the video, even without skip times, hiding with the player controls; it uses the same route as the credits button. During the credits of an episode it says Next episode when The Movie Database lists a later episode, and plays the next one in your library, whichever folder it is in, or through an addon when it is not in TorBox; without a later episode it says Skip credits. Nothing starts automatically in the first release.
+**Finishing.** A video counts as watched at 90% and leaves Continue Watching. Playing more than 60 seconds of it again brings it back, at the new place. A Play next button then offers the next episode of a show, or the next file in the folder. From build 0.16, both players also have a button to skip a recap, intro, preview or credits, with times from the video’s own chapter names, TheIntroDB, SkipDB and IntroDB. For an episode with a later episode at The Movie Database, a Next episode button also shows throughout the video, even without skip times, hiding with the player controls; it uses the same route as the credits button. During the credits of an episode it says Next episode when The Movie Database lists a later episode, and plays the next one in your library, whichever folder it is in, or through an addon when it is not in TorBox; without a later episode it says Skip credits. Nothing starts automatically in the first release.
 
 ## Trakt
 
@@ -384,8 +384,8 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
-| 12.9 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.8 | None |
-| 12.8 | 28 Dec 2026 | The override also covers shows that are not in Up Next. | You asked for it after testing version 12.7 | None |
+| 12.11 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.10 | None |
+| 12.10 | 28 Dec 2026 | The override also covers shows that are not in Up Next. | You asked for it after testing version 12.7 | None |
 | 12.7 | 28 Dec 2026 | An earlier episode that was watched or marked last overrides Up Next, from Trakt’s watch history, so that every device agrees. | Your notes after testing Up Next | None |
 | 12.6 | 28 Dec 2026 | Trakt’s Up Next list decides the next episode of each show in Continue Watching, also for shows being rewatched and for episodes that are not in TorBox. | You approved it after comparing AirTV with Trakt’s own shelf | None |
 | 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does; it is not sent back to Trakt as a place. | Your question about the next episode not showing after a Trakt play | None |

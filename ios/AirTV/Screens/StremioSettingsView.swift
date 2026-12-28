@@ -35,13 +35,6 @@ struct StremioSettingsView: View {
                 Text("Your addons")
             }
         }
-        .confirmationDialog("Remove this addon?", isPresented: Binding(get: { removes != nil }, set: { if !$0 { removes = nil } }), titleVisibility: .visible) {
-            Button("Remove addon", role: .destructive) {
-                if let removes { stremio.remove(removes) }
-                removes = nil
-            }
-            Button("Cancel", role: .cancel) { removes = nil }
-        }
     }
 
     private func row(_ addon: String) -> some View {
@@ -61,6 +54,14 @@ struct StremioSettingsView: View {
                 Button("Test") { Task { await stremio.test(addon) } }
                     .disabled(stremio.checking.contains(addon))
                 Button("Remove", role: .destructive) { removes = addon }
+                    // On its own button, because the iPad opens the question beside what it is attached to.
+                    .confirmationDialog("Remove this addon?", isPresented: Binding(get: { removes == addon }, set: { if !$0, removes == addon { removes = nil } }), titleVisibility: .visible) {
+                        Button("Remove addon", role: .destructive) {
+                            stremio.remove(addon)
+                            removes = nil
+                        }
+                        Button("Cancel", role: .cancel) { removes = nil }
+                    }
             }
             .buttonStyle(.bordered)
             .font(.subheadline)

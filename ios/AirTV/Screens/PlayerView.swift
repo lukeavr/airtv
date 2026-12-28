@@ -38,6 +38,14 @@ struct PlayerView: View {
             VStack(spacing: 12) {
                 HandoffLine(session: session)
                 if let level { LevelIndicator(kind: level.kind, level: level.value) }
+                if let note = session.subtitleNote {
+                    Text(note)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .shadow(radius: 6)
+                        .padding(.horizontal, 20)
+                }
             }
             .padding(.top, 84)
         }
@@ -496,7 +504,7 @@ private struct TrackMenu: View {
                         row(track.menuName, chosen: track.selected) { session.chooseAudio(track) }
                     }
                 case .subtitles:
-                    let isOff = session.subtitleFile == nil && !session.subtitleTracks.contains(where: \.selected)
+                    let isOff = session.subtitleFile == nil && session.webSubtitle == nil && !session.isFindingSubtitles && !session.subtitleTracks.contains(where: \.selected)
                     row("Off", chosen: isOff) { session.chooseSubtitles(nil as PlayerTrack?) }
                     ForEach(session.subtitleTracks) { track in
                         row(track.menuName, chosen: track.selected) { session.chooseSubtitles(track) }
@@ -504,6 +512,7 @@ private struct TrackMenu: View {
                     ForEach(session.subtitleFiles, id: \.id) { file in
                         row(file.name, chosen: session.subtitleFile == file) { session.chooseSubtitles(file) }
                     }
+                    webSubtitles
                 case .playOn: EmptyView()
                 }
             }
@@ -511,6 +520,41 @@ private struct TrackMenu: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(minWidth: 280, maxWidth: 420, maxHeight: 420)
+    }
+
+    /// The English subtitles found online, or a way to find them, with buttons to move the one that is on.
+    @ViewBuilder
+    private var webSubtitles: some View {
+        let now = session.webSubtitle
+        ForEach(session.foundSubtitles, id: \.subtitle.file) { found in
+            let isOn = now?.subtitle.file == found.subtitle.file
+            row(found.name, chosen: isOn) { if !isOn { session.chooseSubtitles(found) } }
+        }
+        if let now, !session.foundSubtitles.contains(where: { $0.subtitle.file == now.subtitle.file }) {
+            row("English, found online", chosen: true) {}
+        }
+        if session.isFindingSubtitles {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Finding English subtitles…")
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 46)
+        } else if session.foundSubtitles.isEmpty {
+            row(now == nil ? "Find English subtitles" : "Find other English subtitles", chosen: false) { session.findSubtitles() }
+        }
+        if now != nil {
+            // The menu stays open, so that the words can be moved a few steps while they are read.
+            HStack {
+                Text("Timing")
+                Spacer(minLength: 16)
+                Button("Earlier") { session.moveSubtitles(by: -WebSubtitle.step) }.accessibilityLabel("Show subtitles earlier")
+                Button("Later") { session.moveSubtitles(by: WebSubtitle.step) }.accessibilityLabel("Show subtitles later")
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 46)
+        }
     }
 
     private func row(_ title: String, chosen: Bool, choose: @escaping () -> Void) -> some View {

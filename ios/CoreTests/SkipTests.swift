@@ -60,6 +60,62 @@ import Testing
         #expect(path == "v4/media" && items == ["tmdb_id": "7", "season": "1", "episode": "2", "duration_ms": "2800400"])
     }
 
+    private func times(_ parts: [SkipPart]) -> [String] { parts.map { "\($0.kind.rawValue) \(Int($0.start))-\(Int($0.end))" } }
+
+    @Test func otherDatabases() {
+        let skipDB = Data(#"""
+        {"imdb_id":"tt0000007","season":1,"episode":2,"segments":{"intro":{"start_ms":229500,"end_ms":246500,"match":"exact","confidence":0.9},"recap":null,
+         "outro":{"start_ms":2734000,"end_ms":2800000,"match":"shifted"},"preview":{"start_ms":1000,"end_ms":30000,"match":"out-of-range"}},"intro_length_estimate_ms":17000}
+        """#.utf8)
+        #expect(times(SkipPart.readSkipDB(skipDB, duration: 2800)) == ["intro 229-246", "credits 2734-2800"])
+        let introDB = Data(#"""
+        {"imdb_id":"tt0000007","is_movie":false,"season":1,"episode":2,"intro":{"start_ms":60000,"end_ms":90000,"start_sec":60,"confidence":1,"updated_at":"2026-01-01"},
+         "recap":null,"outro":{"start_ms":2700000,"end_ms":2790000},"post_credits":null,"no_intro":false}
+        """#.utf8)
+        #expect(times(SkipPart.readIntroDB(introDB, duration: 2800)) == ["intro 60-90", "credits 2700-2790"])
+        // These credits end after the video, so they are for another cut.
+        #expect(times(SkipPart.readIntroDB(introDB, duration: 2750)) == ["intro 60-90"])
+        #expect(SkipPart.readSkipDB(Data("no".utf8), duration: 2800).isEmpty && SkipPart.readIntroDB(Data("[]".utf8), duration: 2800).isEmpty)
+    }
+
+    @Test func addresses() {
+        let place = TitleCard.Place(season: 1, episode: 2)
+        func address(_ source: SkipPart.Source, _ place: TitleCard.Place?) -> String? {
+            SkipPart.address(at: source, imdb: "tt0000007", place: place, duration: 2800.4)?.absoluteString
+        }
+        #expect(address(.skipDB, place) == "https://api.skipdb.tv/api/segments?duration=2800&episode=2&imdb_id=tt0000007&season=1")
+        #expect(address(.skipDB, nil) == "https://api.skipdb.tv/api/segments?duration=2800&imdb_id=tt0000007")
+        #expect(address(.introDB, place) == "https://api.introdb.app/segments?episode=2&imdb_id=tt0000007&season=1")
+        #expect(address(.introDB, nil) == "https://api.introdb.app/segments?imdb_id=tt0000007&is_movie=true")
+        #expect(address(.introDB, .init(season: 0, episode: 1)) == nil)
+    }
+
+    @Test func chapters() {
+        func parts(_ list: [(Double, String)], isEpisode: Bool = true) -> [String] {
+            times(SkipPart.read(list.map { VideoChapter(start: $0.0, title: $0.1) }, duration: 2800, isEpisode: isEpisode))
+        }
+        #expect(parts([(0, "Previously on Sea Life"), (60, "02. Opening Credits"), (150, "Part 1"), (2700, "End Credits")]) == ["recap 0-60", "intro 60-150", "credits 2700-2800"])
+        #expect(parts([(0, "Prologue"), (90, "Intro Start"), (180, "Intro End"), (2600, "ED"), (2690, "Next Time")]) == ["intro 90-180", "credits 2600-2690", "preview 2690-2800"])
+        #expect(parts([(0, "Chapter 1"), (600, "Chapter 2"), (1200, "Opening Night"), (1300, "Ed Gein"), (1400, "The Credits Roll")]).isEmpty)
+        // Too long for an intro, and too early for credits.
+        #expect(parts([(0, "Opening"), (400, "Credits"), (500, "")]).isEmpty)
+        #expect(parts([(0, "Opening"), (100, "The Beach"), (2500, "Ending"), (2600, "Credits")], isEpisode: false) == ["credits 2600-2800"])
+        #expect(parts([]).isEmpty)
+    }
+
+    @Test func bestSource() {
+        func part(_ kind: SkipPart.Kind, _ start: Double, _ end: Double) -> SkipPart { SkipPart(kind: kind, start: start, end: end, isLast: false) }
+        let chosen = SkipPart.combine([
+            (.chapters, [part(.credits, 2700, 2790)]),
+            (.theIntroDB, [part(.intro, 60, 120), part(.credits, 2600, 2650)]),
+            // The same minute, called something else.
+            (.skipDB, [part(.recap, 62, 118), part(.intro, 0, 50)]),
+            (.introDB, [part(.recap, 0, 55)]),
+        ])
+        #expect(times(chosen.map(\.part)) == ["recap 0-55", "intro 60-120", "credits 2700-2790"])
+        #expect(chosen.map(\.source) == [.introDB, .theIntroDB, .chapters])
+    }
+
     @Test func leavingDuringTheCredits() {
         var viewing = Viewing(isWatched: false)
         viewing.moved(to: 2400, duration: 2800)
