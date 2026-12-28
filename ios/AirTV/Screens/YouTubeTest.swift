@@ -16,6 +16,7 @@ struct YouTubeTestPage: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                PasteButton(payloadType: String.self) { if let first = $0.first { link = first } }
                 if !link.isEmpty, video == nil { Text("AirTV cannot read this link.").foregroundStyle(.red) }
             } header: {
                 Text("What to play")

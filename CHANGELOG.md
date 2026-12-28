@@ -1,5 +1,27 @@
 # Changelog
 
+## Freeze when typing on the iPad (0.26)
+
+### What changed
+
+- On the iPad, 0.25 froze when a channel name was tapped in Settings, Twitch test, and iOS closed AirTV. The report shows a layout that never finished. The suspected cause is the space of 4 points that 0.23 put around every page to lower the top bar, together with the keyboard. That space is gone, so the iPad's titles and top buttons are 4 points higher again. The cause is not proven.
+- The Twitch test and YouTube test have a **Paste** button, which needs no keyboard.
+- Only the iPad and iPhone app changes. The Apple TV and LG TV apps have neither the space nor these pages.
+
+### Files
+
+- `Wallpaper.swift`, `RootView.swift`, `LibraryView.swift`, `LivePlayerView.swift`, `YouTubeTest.swift`, `ios/project.yml`
+
+### Test steps
+
+1. On the iPad, tap the channel name in Settings, Twitch test, and type. AirTV does not freeze.
+2. Do the same in Settings, YouTube test, and in Settings, Stremio.
+3. Copy a channel's name and tap Paste.
+
+### What has not run on a device
+
+All of it.
+
 ## Twitch test (0.25, Apple TV 0.2, LG TV 0.10.0)
 
 ### What changed

@@ -311,18 +311,6 @@ private struct OnCard: ViewModifier {
     func body(content: Content) -> some View { content.environment(\.colorScheme, cardScheme ?? scheme) }
 }
 
-/// Moves the system's top bar down a little on the iPad, so that titles and buttons are half way between the status bar and the end of the
-/// frosting. The iPhone's status bar is taller, which already puts them there.
-struct TopBarDrop: ViewModifier {
-    @MainActor static let height: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 4 : 0
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            if Self.height > 0 { Color.clear.frame(height: Self.height).allowsHitTesting(false).accessibilityHidden(true) }
-        }
-    }
-}
-
 /// The top bar of a page over the wallpaper: clearer than a card, up to the top of the screen, behind the title and the buttons.
 private struct FrostedTopBar: ViewModifier {
     /// How far the frosting goes on below the system's bar, so that it does not end close under the title.
@@ -330,12 +318,10 @@ private struct FrostedTopBar: ViewModifier {
 
     var depth: FrostDepth
     var isShown = true
-    /// Sheets have no status bar above them, so their bar isn't moved.
-    @Environment(\.isOverWallpaper) private var isInPlace
 
     func body(content: Content) -> some View {
         content.safeAreaBar(edge: .top, spacing: 0) {
-            Color.clear.frame(height: isShown ? Self.extra - (isInPlace ? TopBarDrop.height : 0) : 0).frame(maxWidth: .infinity)
+            Color.clear.frame(height: isShown ? Self.extra : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
                         Rectangle().fill(Appearance.shared.bar(depth))

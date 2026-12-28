@@ -298,7 +298,6 @@ private struct PlaceStack: View {
                     }
                 }
         }
-        .modifier(TopBarDrop())
         .environment(\.isOverWallpaper, true)
         .environment(\.openPage, openPage)
         .background { PlaceBackground(depth: section == .settings ? .list : .place, openPage: openPage) }

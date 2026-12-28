@@ -12,8 +12,8 @@ struct LibraryView: View {
 
     private static let recentLimit = 60
     /// From the end of the top bar's frosting to the first heading. The frosting then ends half way between the page's title and that heading:
-    /// the title's letters end 14 to 21 points above the system's bar edge, and `FrostedTopBar.extra` comes on top of that. The iPad's title is lower.
-    private static let topSpace: CGFloat = 20 - TopBarDrop.height
+    /// the title's letters end 14 to 21 points above the system's bar edge, and `FrostedTopBar.extra` comes on top of that.
+    private static let topSpace: CGFloat = 20
 
     var body: some View {
         // Not a group: the search field around it has to stay the same view when the results replace the page.

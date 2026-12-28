@@ -143,6 +143,7 @@ struct TwitchTestPage: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                PasteButton(payloadType: String.self) { if let first = $0.first { text = first } }
                 Button("Play") { if let channel { navigation.watching = .live(LiveSession(channel)) } }.disabled(channel == nil)
             } header: {
                 Text("1. Play in AirTV")
