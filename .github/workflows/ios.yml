@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
     paths: ["ios/**", "scripts/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      devices:
+        description: Simulators to test on
+        default: iPad iPhone
+      tests:
+        description: Tests to run, or empty for all
 
 permissions:
   contents: read
@@ -122,7 +128,10 @@ jobs:
       # Every step has its own time limit. A Mac that hangs past the job's limit is lost together with its log.
       - name: Use the app on a simulated iPad and iPhone
         timeout-minutes: 22
-        run: ../scripts/simulator-tests.sh
+        env:
+          DEVICES: ${{ inputs.devices || 'iPad iPhone' }}
+          TESTS: ${{ inputs.tests }}
+        run: ../scripts/simulator-tests.sh $DEVICES
 
       - uses: actions/upload-artifact@v4
         if: always()

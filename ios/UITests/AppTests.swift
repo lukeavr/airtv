@@ -17,14 +17,9 @@ final class AppTests: XCTestCase {
         XCTAssert(app.staticTexts["keyProblem"].waitForExistence(timeout: 10))
         takePicture("welcome")
         enterKey("sample-box-pass")
-        let folder = app.staticTexts["Drakensberg holiday"].firstMatch
-        XCTAssert(folder.waitForExistence(timeout: 15))
-        XCTAssert(app.staticTexts["Grans 80th birthday"].exists, "A single video appears by itself")
-
-        folder.tap()
-        let part = app.staticTexts["Part 1"].firstMatch
-        XCTAssert(part.waitForExistence(timeout: 5))
-        part.tap()
+        XCTAssert(item("Drakensberg holiday").waitForExistence(timeout: 15))
+        XCTAssert(item("Grans 80th birthday").exists, "A single video appears by itself")
+        open("Drakensberg holiday", "Part 1")
         waitForPosition(past: 2)
         takePicture("player")
 
@@ -48,7 +43,7 @@ final class AppTests: XCTestCase {
         waitForPosition(past: 80)
         takePicture("player-subtitles")
         press("close")
-        XCTAssert(app.staticTexts["Part 1"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(item("Part 1").waitForExistence(timeout: 5))
         takePicture("folder")
 
         // The library and the position are still there after a restart.
@@ -58,7 +53,7 @@ final class AppTests: XCTestCase {
         XCTAssert(app.staticTexts["Continue Watching"].firstMatch.waitForExistence(timeout: 10))
         sleep(2)
         takePicture("library")
-        app.staticTexts["Part 1"].firstMatch.tap()
+        item("Part 1").tap()
         waitForPosition(past: 80)
         press("close")
     }
@@ -161,7 +156,7 @@ final class AppTests: XCTestCase {
         XCTAssert(app.staticTexts["Part 3"].firstMatch.waitForExistence(timeout: 10))
         waitForPosition(past: 1)
         press("close")
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Watched'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(item("Watched").waitForExistence(timeout: 5))
     }
 
     // MARK: Steps
@@ -177,12 +172,15 @@ final class AppTests: XCTestCase {
     }
 
     private func open(_ folder: String, _ video: String) {
-        let row = app.staticTexts[folder].firstMatch
-        XCTAssert(row.waitForExistence(timeout: 15))
-        row.tap()
-        let item = app.staticTexts[video].firstMatch
-        XCTAssert(item.waitForExistence(timeout: 5))
-        item.tap()
+        XCTAssert(item(folder).waitForExistence(timeout: 15))
+        item(folder).tap()
+        XCTAssert(item(video).waitForExistence(timeout: 5))
+        item(video).tap()
+    }
+
+    /// A card or row. Each is one button, and its label holds all of its texts.
+    private func item(_ text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func goBack() {
