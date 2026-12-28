@@ -840,7 +840,8 @@ test('every season and episode is shown, with Specials and their length filter',
   await tv.page.keyboard.type('sea life');
   await until('the result', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:7"]')));
   await open('found:show:7');
-  await until('the page of the show', () => tv.page.evaluate(() => !!document.querySelector('[data-id="season:1"]')));
+  // The seasons in TorBox show at once, and the others when The Movie Database answers.
+  await until('every season', () => tv.page.evaluate(() => !!document.querySelector('[data-id="season:0"]')));
   const seasons = await tv.page.evaluate(() => Array.from(document.querySelectorAll('[data-id^="season:"]'), (node) => node.dataset.id));
   assert.deepEqual(seasons, ['season:1', 'season:2', 'season:3', 'season:0'], 'Specials come last, as before');
   assert.match(await tv.text(), /3 seasons/, 'Specials are not counted as a season');
