@@ -4,7 +4,7 @@ import Translation
 /// The pages of Settings.
 enum SettingsPage: Hashable {
     case torBox, torBoxKey, details, detailsKey, trakt, traktSignIn, traktTVSignIn, stremio
-    case appearance, background, dailyWallpaper, playing, tv, library
+    case appearance, background, dailyWallpaper, playing, tv, library, youTubeTest
     case about
 
     var title: String {
@@ -22,6 +22,7 @@ enum SettingsPage: Hashable {
         case .playing: "Playing"
         case .tv: "TV"
         case .library: "Library"
+        case .youTubeTest: "YouTube test"
         case .about: "About"
         }
     }
@@ -51,6 +52,7 @@ struct SettingsView: View {
                     row(.playing, "play.rectangle")
                     row(.tv, "tv", tv.main?.name ?? "None")
                     row(.library, "square.stack")
+                    row(.youTubeTest, "play.tv")
                 }
                 Section {
                     ReportShareButton()
@@ -111,6 +113,7 @@ struct SettingsPageView: View {
             case .playing: PlayingPage()
             case .tv: TVSettings()
             case .library: LibraryPage()
+            case .youTubeTest: YouTubeTestPage()
             case .about: AboutPage()
             }
         }

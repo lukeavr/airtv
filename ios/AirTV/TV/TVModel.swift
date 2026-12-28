@@ -709,6 +709,34 @@ final class TVModel {
         }
     }
 
+    // MARK: YouTube test
+
+    enum YouTubeWay: String { case first = "way 1", second = "way 2", appOnly = "app only" }
+
+    /// Opens YouTube's own app on the TV. Returns what went wrong, or nil. The TV has to be on.
+    func openYouTube(_ video: YouTubeVideo?, _ way: YouTubeWay) async -> String? {
+        let video = way == .appOnly ? nil : video
+        do {
+            try await openRemote()
+            if !isAppleTV {
+                try await remote.launchYouTube(video, asLink: way == .second)
+            } else if let video {
+                try await appleRemote.wake()
+                try await appleRemote.openLink("youtube://www.youtube.com/watch?v=\(video.id)" + (video.start > 0 ? "&t=\(video.start)" : ""))
+            } else {
+                try await appleRemote.wake()
+                try await appleRemote.launch("com.google.ios.youtube")
+            }
+            log("opened YouTube, \(way.rawValue)")
+            return nil
+        } catch {
+            let reason = (error as? TVError)?.summary ?? "pairing"
+            log("could not open YouTube, \(way.rawValue), \(reason)")
+            if case TVError.refused("notOpen") = error { return "Set up “Switch on and open from here” first, in Settings, under TV." }
+            return "That did not work: \(reason)."
+        }
+    }
+
     /// Returns nil when `changed` says that the video has to be sent again.
     private func waitForStart(limit: Double, changed: @escaping () -> Bool) async throws -> Message.Started? {
         var again = false
@@ -983,6 +1011,7 @@ final class TVModel {
     }
 
     func forgetAll() {
+        YouTubeRemote.forgetAll()
         if isRecognised { connection.send("device.forget", Message.Empty()) }
         allPaired = []
         PairedTV.save([])

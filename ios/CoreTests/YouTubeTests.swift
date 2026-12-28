@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+@testable import AirTVCore
+
+struct YouTubeTests {
+    @Test func linksAndIDsAreRead() {
+        let id = "aqz-KE-bpKQ"
+        for text in [id, " \(id)\n", "https://www.youtube.com/watch?v=\(id)", "youtube.com/watch?app=desktop&v=\(id)", "https://youtu.be/\(id)?si=abc",
+                     "https://www.youtube.com/live/\(id)?feature=share", "https://m.youtube.com/watch?v=\(id)", "https://youtube.com/shorts/\(id)"] {
+            #expect(YouTubeVideo(text) == YouTubeVideo(id: id), "\(text)")
+        }
+        #expect(YouTubeVideo("https://youtu.be/\(id)?t=90")?.start == 90)
+        #expect(YouTubeVideo("https://www.youtube.com/watch?v=\(id)&t=1h2m3s")?.start == 3723)
+        for text in ["", "hello", "https://example.com/watch?v=\(id)", "https://notyoutube.com/watch?v=\(id)", "https://www.youtube.com/@someone", "https://youtu.be/short"] {
+            #expect(YouTubeVideo(text) == nil, "\(text)")
+        }
+    }
+
+    @Test func timesAreRead() {
+        #expect(YouTubeVideo.seconds("45s") == 45)
+        #expect(YouTubeVideo.seconds("2m") == 120)
+        #expect(YouTubeVideo.seconds("-5") == 0)
+        #expect(YouTubeVideo.seconds("1x") == 0)
+        #expect(YouTubeVideo.seconds("m") == 0)
+        #expect(YouTubeVideo.seconds("99999999999999999999s") == 0)
+    }
+
+    @Test func answersInSeveralLinesAreRead() {
+        let answer = """
+        98
+        [[0,["c","session-1","",8]]
+        ,[1,["S","session-2"]]
+        ,[2,["nowPlaying",{"videoId":"aqz-KE-bpKQ","currentTime":"12.5","duration":"634.6","state":"1"}]]
+        ]
+        15
+        [[3,["noop"]]
+        ]
+        """
+        let events = YouTubeEventReader.events(in: answer)
+        #expect(events.map(\.name) == ["c", "S", "nowPlaying", "noop"])
+        #expect(events[0].text == "session-1" && events[1].text == "session-2" && events[3].number == 3)
+        var state = YouTubeState()
+        events.forEach { state.take($0) }
+        #expect(state == YouTubeState(status: .playing, video: "aqz-KE-bpKQ", position: 12.5, duration: 634.6))
+    }
+
+    @Test func aPartialAnswerWaitsForTheRest() {
+        var reader = YouTubeEventReader()
+        #expect(reader.add("20").isEmpty)
+        #expect(reader.add(#"[[4,["onStateChange",{"state":"2","currentTime":"30"}]]"#).isEmpty)
+        #expect(reader.add("]").map(\.name) == ["onStateChange"])
+        #expect(reader.add("9").isEmpty)
+        #expect(reader.add(#"[[5,["x"]]]"#).map(\.number) == [5])
+    }
+
+    @Test func theStateFollowsTheTV() {
+        var state = YouTubeState(status: .playing, video: "aqz-KE-bpKQ", position: 5, duration: 100)
+        state.take(YouTubeEvent(number: 1, name: "onStateChange", values: ["state": "2", "currentTime": "30"]))
+        #expect(state.status == .paused && state.position == 30 && state.duration == 100)
+        state.take(YouTubeEvent(number: 2, name: "onStateChange", values: ["state": "1081"]))
+        #expect(state.status == .advert)
+        state.take(YouTubeEvent(number: 3, name: "nowPlaying"))
+        #expect(state == YouTubeState())
+    }
+}

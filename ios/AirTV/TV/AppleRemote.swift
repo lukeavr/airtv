@@ -90,8 +90,13 @@ final class AppleRemote {
         return state != 1
     }
 
-    func launch(_ app: String) async throws {
-        let reply = try await ask("_launchApp", [("_bundleID", .string(app))])
+    func launch(_ app: String) async throws { try await launch(("_bundleID", .string(app))) }
+
+    /// Opens the app that a link belongs to.
+    func openLink(_ link: String) async throws { try await launch(("_urlS", .string(link))) }
+
+    private func launch(_ what: (String, Opack)) async throws {
+        let reply = try await ask("_launchApp", [what])
         if let problem = reply["_ec"]?.int, problem != 0 { throw TVError.refused("open \(problem)") }
     }
 
