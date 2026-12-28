@@ -415,7 +415,7 @@ test('holding OK marks episodes, seasons and shows as watched', async () => {
   await tv.key('Enter');
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
   assert.deepEqual(await hold('episode:2:1'), [
-    'TorBox', 'Play from the beginning', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched', 'Remove from Continue Watching',
+    'Add to Library', 'TorBox', 'Play from the beginning', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched', 'Remove from Continue Watching',
   ]);
   ipad.received.length = 0;
   await press('Mark all up to here as watched');
@@ -496,7 +496,8 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await tv.page.evaluate(() => document.querySelector('[data-id="browse-movie:movie:201"]').focus());
   await tv.key('Enter');
   await until('the page of a movie', async () => (await tv.text()).includes('Not in TorBox'));
-  await tv.key('Enter');
+  // The first button is Add to Library, so Back on the remote leaves the page.
+  await tv.key('Escape');
   await until('the list again', async () => (await focused()) === 'browse-movie:movie:201');
   await tv.key('Escape');
   await open('library');
@@ -1053,7 +1054,7 @@ test('every season and episode is shown, with Specials and their length filter',
   await until('the library', async () => (await tv.text()).includes('Recently added'));
   // "Go to show" is in the episode's menu from Continue Watching, above TorBox.
   const menu = await hold('continue:torrent:8:4');
-  assert.deepEqual(menu.slice(0, 3), ['Play from the beginning', 'Go to show', 'TorBox']);
+  assert.deepEqual(menu.slice(0, 4), ['Play from the beginning', 'Remove from Library', 'Go to show', 'TorBox']);
   await tv.key('Escape');
   await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:8:4"]').focus());
   await hold('continue:torrent:8:4');

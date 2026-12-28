@@ -28,9 +28,11 @@ final class LocalStore {
 
     // This must not use the other stores, which ask for the library while they are being made.
     private init(profile: String = "1") {
-        name = "local-library-\(profile)"
-        saved = Self.load(name) ?? Saved()
+        let name = "local-library-\(profile)"
+        var saved = Self.load(name) ?? Saved()
         saved.library.prune(now: Self.now)
+        self.name = name
+        self.saved = saved
     }
 
     func contains(_ id: TitleID) -> Bool { library.contains(id) }
