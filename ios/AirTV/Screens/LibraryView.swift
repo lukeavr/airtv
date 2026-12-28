@@ -173,9 +173,9 @@ struct LibraryResults: View {
                 // A new letter cancels this, so a search only starts when typing pauses for a moment.
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
-                let (text, catalogue) = (text, TitleStore.shared.catalogue)
-                async let files = app.search(text)
-                let cards = await Task.detached { catalogue.search(text) }.value
+                let (wanted, catalogue) = (text, TitleStore.shared.catalogue)
+                async let files = app.search(wanted)
+                let cards = await Task.detached { catalogue.search(wanted) }.value
                 let result = Found(cards: cards, files: await files)
                 if !Task.isCancelled { found = result }
             }
