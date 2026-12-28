@@ -84,55 +84,20 @@ jobs:
           name: build-log
           path: ios/build-device.log
 
-  # Started by hand, or for a release. The simulators have hung GitHub's Macs, which then keeps the next build waiting.
+  # The app's rules need no Mac. Its screens are tested on real devices: a simulated one hangs GitHub's Macs, which then keeps the next
+  # build waiting. The latest tests for that are on the branch simulator-tests.
   test:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    needs: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create the project
-        run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
-
-      - uses: actions/cache@v4
-        with:
-          path: ios/build/packages
-          key: packages-${{ hashFiles('ios/project.yml', 'ios/VideoEngine/Package.swift') }}
-
       - name: Test the rules
         run: swift test
-
-      - name: Build for the simulator
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing -project AirTV.xcodeproj -scheme AirTV -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/simulator \
-            -clonedSourcePackagesDirPath build/packages ARCHS=arm64 \
-            | tee build-simulator.log | grep -E 'error:|warning: .*AirTV/|BUILD'
-
-      # Every step has its own time limit. A Mac that hangs past the job's limit is lost together with its log.
-      - name: Use the app on a simulated iPad and iPhone
-        timeout-minutes: 22
-        run: ../scripts/simulator-tests.sh
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test
-          path: |
-            ios/*.log
-            ios/build/pictures/*.png
-            ~/Library/Logs/DiagnosticReports/AirTV*
-          retention-days: 30
 
   # A tag such as v0.1.0 publishes the app as a GitHub release.
   release:
