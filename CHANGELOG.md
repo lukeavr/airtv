@@ -1,5 +1,24 @@
 # Changelog
 
+## Questions that open in the wrong place on the iPad
+
+### What changed
+
+- **Clear saved data** in Settings opens its question beside its own row. It was attached to the whole page, so the iPad opened it elsewhere. The same is done for removing the TorBox key, forgetting the TV and removing a Stremio addon.
+
+### Files
+
+`ios/AirTV/Screens/SettingsView.swift`, `ios/AirTV/Screens/TVSettings.swift`, `ios/AirTV/Screens/StremioSettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. On the iPad, choose Clear saved data, Remove under TorBox, Forget this TV, and Remove on a Stremio addon. Each question opens beside what was tapped. Tap outside it to cancel.
+2. With two addons, choose Remove on the second one: the question is beside that one.
+
+### What has not run on a device
+
+None of this has run on a device.
+
 ## Sharing a problem report
 
 ### What changed

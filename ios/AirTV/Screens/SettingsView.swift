@@ -28,6 +28,15 @@ struct SettingsView: View {
                     LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
                     Button("Change") { changesKey = true }
                     Button("Remove", role: .destructive) { asksRemove = true }
+                        // On its own row, because the iPad opens the question beside what it is attached to.
+                        .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
+                            Button("Remove key", role: .destructive) {
+                                goBack()
+                                app.removeKey()
+                            }
+                        } message: {
+                            Text("Your watch positions stay on this device.")
+                        }
                 }
                 Section {
                     if titles.key.isEmpty {
@@ -82,6 +91,14 @@ struct SettingsView: View {
                 Section {
                     ReportShareButton()
                     Button("Clear saved data", role: .destructive) { asksClear = true }
+                        .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
+                            Button("Clear saved data", role: .destructive) {
+                                goBack()
+                                app.clearSavedData()
+                            }
+                        } message: {
+                            Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
+                        }
                 } footer: {
                     Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
                 }
@@ -122,22 +139,6 @@ struct SettingsView: View {
                 ScrollView { TraktForm(isForTV: true) { signsInTV = false }.padding(24) }
                     .navigationTitle("Trakt on the TV")
                     .background(Color(.systemGroupedBackground))
-            }
-            .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
-                Button("Remove key", role: .destructive) {
-                    goBack()
-                    app.removeKey()
-                }
-            } message: {
-                Text("Your watch positions stay on this device.")
-            }
-            .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
-                Button("Clear saved data", role: .destructive) {
-                    goBack()
-                    app.clearSavedData()
-                }
-            } message: {
-                Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
             }
     }
 

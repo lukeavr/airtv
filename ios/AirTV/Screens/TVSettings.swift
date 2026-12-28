@@ -26,6 +26,11 @@ struct TVSettings: View {
                 }
                 .disabled(tv.power != .ready || sentKey)
                 Button("Forget this TV", role: .destructive) { asksForget = true }
+                    .confirmationDialog("Forget this TV?", isPresented: $asksForget, titleVisibility: .visible) {
+                        Button("Forget this TV", role: .destructive) { tv.forget() }
+                    } message: {
+                        Text("You need a new code to use it again.")
+                    }
             } else {
                 Button("Add a TV") { addsTV = true }
             }
@@ -36,11 +41,6 @@ struct TVSettings: View {
             TextField("Name", text: $newName)
             Button("Save") { tv.rename(newName) }
             Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Forget this TV?", isPresented: $asksForget, titleVisibility: .visible) {
-            Button("Forget this TV", role: .destructive) { tv.forget() }
-        } message: {
-            Text("You need a new code to use it again.")
         }
         if tv.paired != nil {
             Section {
