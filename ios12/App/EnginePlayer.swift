@@ -1,0 +1,254 @@
+import AVFoundation
+import MobileVLCKit
+import UIKit
+
+/// Plays a video on this iPad with VLC's engine, and counts how many of its pictures were shown in a minute.
+final class EnginePlayer: UIViewController {
+    private struct Sample {
+        var wall: Double
+        var position: Double
+        var shown: Int
+        var lost: Int
+        var soundLost: Int
+    }
+
+    private static let length = 60.0
+
+    private let link: URL
+    private let hint: String
+    private let isFast: Bool
+    private let player = VLCMediaPlayer()
+    private var media: VLCMedia?
+    private let picture = UIView()
+    private let label = UILabel()
+    private let bar = UIStackView()
+    private var timer: Timer?
+    private let openedAt = ProcessInfo.processInfo.systemUptime
+    private var startedAt: Double?
+    private var measureFrom: Double?
+    private var first: Sample?
+    private var result = ""
+    private var hasFailed = false
+    private let log = DecoderLog()
+
+    init(link: URL, hint: String, isFast: Bool) {
+        (self.link, self.hint, self.isFast) = (link, hint, isFast)
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var prefersStatusBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        picture.frame = view.bounds
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(picture)
+
+        label.numberOfLines = 0
+        label.textColor = .white
+        label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
+        label.backgroundColor = UIColor(white: 0, alpha: 0.6)
+        view.addSubview(label)
+
+        bar.spacing = 12
+        bar.distribution = .fillEqually
+        for (title, action) in [
+            ("Close", #selector(close)), ("Pause", #selector(pause)), ("Back 10 s", #selector(back)), ("On 5 min", #selector(jump)),
+            ("Measure again", #selector(again)),
+        ] {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.setTitleColor(.white, for: .normal)
+            button.backgroundColor = UIColor(white: 0.2, alpha: 0.8)
+            button.layer.cornerRadius = 8
+            button.addTarget(self, action: action, for: .touchUpInside)
+            bar.addArrangedSubview(button)
+        }
+        view.addSubview(bar)
+        picture.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggle)))
+
+        for item in [label, bar] { item.translatesAutoresizingMaskIntoConstraints = false }
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            label.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -12),
+            bar.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+            bar.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            bar.heightAnchor.constraint(equalToConstant: 44),
+        ])
+        begin()
+    }
+
+    private func begin() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        VLCLibrary.shared().loggers = [log]
+        let media: VLCMedia? = VLCMedia(url: link)
+        media?.addOption(":network-caching=3000")
+        // Leaves out the last step of cleaning up each picture. That is less exact, and much less work.
+        if isFast { media?.addOption(":avcodec-skiploopfilter=4") }
+        self.media = media
+        player.media = media
+        player.drawable = picture
+        player.play()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        timer?.invalidate()
+        VLCLibrary.shared().loggers = nil
+        player.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    // MARK: Buttons
+
+    @objc private func close() {
+        if startedAt == nil, !hasFailed { Report.add("Here, \(mode): closed before it started, after \(seconds(now - openedAt))") }
+        dismiss(animated: true)
+    }
+
+    @objc private func pause() {
+        if player.isPlaying { player.pause() } else { player.play() }
+        restart()
+    }
+
+    @objc private func back() { move(by: -10) }
+    @objc private func jump() { move(by: 300) }
+
+    @objc private func again() { restart() }
+
+    @objc private func toggle() {
+        bar.isHidden.toggle()
+        label.isHidden = bar.isHidden
+    }
+
+    private func move(by step: Int32) {
+        let end = media?.length.intValue ?? 0
+        let place = max(0, player.time.intValue + step * 1000)
+        guard end == 0 || place < end else { return }
+        player.time = VLCTime(int: place)
+        restart()
+    }
+
+    private func restart() {
+        guard startedAt != nil else { return }
+        (first, result) = (nil, "")
+        measureFrom = now + 5
+    }
+
+    // MARK: Measuring
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+    private var mode: String { isFast ? "faster decoding" : "normal" }
+    private func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }
+
+    private func sample() -> Sample {
+        let numbers = media?.statistics
+        return Sample(
+            wall: now, position: Double(player.time.intValue) / 1000, shown: Int(numbers?.displayedPictures ?? 0),
+            lost: Int(numbers?.lostPictures ?? 0), soundLost: Int(numbers?.lostAudioBuffers ?? 0)
+        )
+    }
+
+    private func tick() {
+        let sample = self.sample()
+        if startedAt == nil, sample.shown > 0, sample.position > 0 {
+            startedAt = now
+            // The first seconds are never even, so they do not count.
+            measureFrom = now + 5
+        }
+        if startedAt == nil, !hasFailed, player.state == .error || player.state == .ended {
+            hasFailed = true
+            result = "This video could not be played."
+            Report.add("Here, \(mode): could not be played, \(hint)")
+        }
+        if let from = measureFrom, sample.wall >= from, player.isPlaying {
+            if first == nil { first = sample }
+            if let first = first, sample.wall - first.wall >= Self.length { finish(first, sample) }
+        }
+        let progress = first.map { "Measuring: \(Int(sample.wall - $0.wall)) of 60 s" } ?? (measureFrom == nil ? "" : "Measuring starts in a moment")
+        label.text = [
+            " \(format)  \(startedAt == nil ? "opening, \(seconds(now - openedAt))" : "started after \(seconds(startedAt! - openedAt))") ",
+            " Shown \(sample.shown), lost \(sample.lost), memory \(Report.memory) MB, \(Report.heat) ",
+            result.isEmpty ? " \(progress) " : " \(result) ",
+        ].joined(separator: "\n")
+    }
+
+    private func finish(_ first: Sample, _ last: Sample) {
+        measureFrom = nil
+        self.first = nil
+        let time = last.wall - first.wall
+        let shown = last.shown - first.shown
+        let moved = last.position - first.position
+        var words = "\(shown) pictures in \(Int(time)) s"
+        if let rate = rate {
+            let share = Double(shown) / (rate * time) * 100
+            let verdict = share >= 97 && moved >= time * 0.97 ? "smooth" : share >= 85 && moved >= time * 0.9 ? "some stutter" : "stutters"
+            words = "\(verdict), \(Int(share.rounded()))% of the pictures shown (\(shown) of \(Int(rate * time)))"
+        }
+        result = "Result: \(words)"
+        Report.add([
+            "Here, \(mode): \(words)", format, "moved \(seconds(moved)) in \(seconds(time))", "lost \(last.lost - first.lost)",
+            "sound lost \(last.soundLost - first.soundLost)", "started after \(seconds((startedAt ?? openedAt) - openedAt))",
+            "memory \(Report.memory) MB", Report.heat,
+        ].joined(separator: ", "))
+    }
+
+    private var track: [String: Any]? {
+        (media?.tracksInformation as? [[String: Any]])?.first { $0[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeVideo }
+    }
+
+    private func whole(_ name: String) -> Int { (track?[name] as? NSNumber)?.intValue ?? 0 }
+
+    /// Pictures a second, when the file says so.
+    private var rate: Double? {
+        let (top, bottom) = (whole(VLCMediaTracksInformationFrameRate), whole(VLCMediaTracksInformationFrameRateDenominator))
+        guard top > 0, bottom > 0 else { return nil }
+        let rate = Double(top) / Double(bottom)
+        return (5...130).contains(rate) ? rate : nil
+    }
+
+    private var format: String {
+        guard track != nil else { return hint }
+        let code = UInt32(truncatingIfNeeded: whole(VLCMediaTracksInformationCodec))
+        let name = String(decoding: (0..<4).map { UInt8((code >> ($0 * 8)) & 0xFF) }, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        let decoder = log.decoder
+        return [
+            name, "profile \(whole(VLCMediaTracksInformationCodecProfile))",
+            "\(whole(VLCMediaTracksInformationVideoWidth))x\(whole(VLCMediaTracksInformationVideoHeight))",
+            rate.map { String(format: "%.3f a second", $0) } ?? "unknown rate", "decoder \(decoder.isEmpty ? "?" : decoder)",
+        ].joined(separator: " ")
+    }
+}
+
+/// Listens for which decoder VLC chose. Only that name is kept, because the messages can hold links.
+final class DecoderLog: NSObject, VLCLogging {
+    var level = VLCLogLevel(rawValue: 3)!
+
+    /// VLC writes from its own threads.
+    private let lock = NSLock()
+    private var name = ""
+
+    var decoder: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return name
+    }
+
+    func handleMessage(_ message: String, logLevel level: VLCLogLevel, context: VLCLogContext?) {
+        let start = "using video decoder module \""
+        guard message.hasPrefix(start) else { return }
+        lock.lock()
+        name = String(message.dropFirst(start.count).prefix { $0 != "\"" })
+        lock.unlock()
+    }
+}

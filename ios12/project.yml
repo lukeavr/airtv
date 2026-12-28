@@ -1,0 +1,41 @@
+# A throwaway test app for the first iPad Air on iOS 12. It answers what a real port could do there.
+# Xcode 27 refuses iOS 12, so this one is built with Xcode 16.4.
+name: AirTVTest
+options:
+  bundleIdPrefix: app.airtv
+  deploymentTarget:
+    iOS: "12.2"
+targets:
+  AirTVTest:
+    type: application
+    platform: iOS
+    sources: [App, Link]
+    dependencies:
+      - framework: Vendor/MobileVLCKit.framework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.test12
+        PRODUCT_NAME: AirTVTest
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        ARCHS: arm64
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: AirTV Test
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes: [audio]
+        NSLocalNetworkUsageDescription: AirTV Test connects to your TV on your home network.
+        NSBonjourServices: [_airtv._tcp]
