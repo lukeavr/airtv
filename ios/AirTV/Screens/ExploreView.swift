@@ -232,10 +232,20 @@ private struct ExploreCard: View {
                         Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.onAmber, Color.amber).padding(8).accessibilityHidden(true)
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(3)
-                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                ZStack(alignment: .topLeading) {
+                    // Reserves room for three lines of name and one line of details, without drawing anything.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "Title\nTitle\nTitle").font(.subheadline.weight(.medium)).lineLimit(3)
+                        Text(verbatim: "Details").font(.footnote).lineLimit(1)
+                    }
+                    .hidden()
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(3)
+                        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .contentShape(.rect)
         }

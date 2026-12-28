@@ -108,6 +108,10 @@ struct RemoteView: View {
             }
             .buttonStyle(.glass)
             .controlSize(.large)
+        } else if episode, nextEpisode == .yes {
+            Button("Next episode", systemImage: "forward.end.fill") { tv.control("next") }
+                .buttonStyle(.glass)
+                .controlSize(.large)
         }
     }
 

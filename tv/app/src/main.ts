@@ -67,6 +67,8 @@ let partsAskedFor = '';
 let offer: SkipPart | undefined;
 let offerUntil = 0;
 let offerShown = false;
+/** An episode with a later one at The Movie Database shows Next episode even when it has no part to offer. */
+let nextOnlyOffer = false;
 /** What The Movie Database lists after this episode: `known` is false when it could not be read. */
 let nextInfo: { file: string; known: boolean; next?: Place } | undefined;
 let nextAskedFor = '';
@@ -192,14 +194,14 @@ function playNextEpisode(): void {
   if (!title) return playNext();
   const found = library.nextEpisode(title, place, job.file);
   if (found) {
-    if (offer) player.endEarly();
+    if (offer || nextOnlyOffer) player.endEarly();
     void openFile({ file: found.file.file, title: found.file.title, folder: found.title.name, srt: found.file.srt, next: library.titles.following(found.file.file), ...carriedTracks() });
     return;
   }
   if (library.canAddon(title)) {
     // The end of the credits counts as watched while the next stream is chosen.
     screen = 'streams';
-    if (offer) {
+    if (offer || nextOnlyOffer) {
       player.pause();
       player.endEarly();
     }
@@ -270,6 +272,7 @@ function forgetParts(): void {
   partsAskedFor = '';
   offer = undefined;
   offerShown = false;
+  nextOnlyOffer = false;
   nextInfo = undefined;
   nextAskedFor = '';
 }
@@ -298,7 +301,10 @@ async function askForNextEpisode(): Promise<void> {
   const reply = await call(`${SERVICE}/next`, { file });
   if (player.job?.file !== file || nextAskedFor !== file) return;
   nextInfo = reply.returnValue ? { file, known: !!reply.known, next: reply.next } : { file, known: false };
-  if (screen === 'player' && offer) drawPlayer();
+  if (screen === 'player') {
+    updateOffer();
+    drawPlayer();
+  }
 }
 
 function updateOffer(): void {
@@ -313,7 +319,14 @@ function updateOffer(): void {
     offer = next;
     offerUntil = Number.POSITIVE_INFINITY;
   }
-  if ((changed || isOffering() !== offerShown) && screen === 'player') drawPlayer();
+  const info = nextInfo?.file === player.job?.file ? nextInfo : undefined;
+  const nextOnly = isPlaying && !next && isEpisode() && !!info?.known && !!info.next;
+  const nextOnlyChanged = nextOnly !== nextOnlyOffer;
+  if (nextOnlyChanged) {
+    nextOnlyOffer = nextOnly;
+    offerUntil = Number.POSITIVE_INFINITY;
+  }
+  if ((changed || nextOnlyChanged || isOffering() !== offerShown) && screen === 'player') drawPlayer();
 }
 
 const isEpisode = () => !!player.job && (library.titles.isEpisode(player.job.file) || player.job.source?.kind === 'show');
@@ -334,10 +347,14 @@ function leadsOn(part: SkipPart): boolean {
   return job.next.length > 0 && (part.isLast || (part.kind === 'credits' && episode));
 }
 
-const isOffering = () => !!offer && !menu && (panelOpen || Date.now() < offerUntil);
+const isOffering = () => (!!offer || nextOnlyOffer) && !menu && (panelOpen || Date.now() < offerUntil);
 
 function takeOffer(): void {
-  if (!offer) return;
+  if (!offer) {
+    if (!nextOnlyOffer) return;
+    player.endEarly();
+    return playNextEpisode();
+  }
   if (leadsOn(offer)) return isEpisode() ? playNextEpisode() : playNext();
   player.seek(offer.end);
   updateOffer();
@@ -484,7 +501,8 @@ function drawPlayer(): void {
   if (panelOpen && job && !(player.status === 'loading')) nodes.push(drawPanel(job));
   offerShown = isOffering();
   if (offerShown) {
-    const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, leadsOn(offer!) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer!.kind]);
+    const label = offer ? (leadsOn(offer) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer.kind]) : 'Next episode';
+    const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, label);
     node.dataset.id = 'offer';
     nodes.push(node);
   }

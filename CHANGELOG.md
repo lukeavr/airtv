@@ -1,5 +1,25 @@
 # Changelog
 
+## Stremio testing round 3 (version 12.4)
+
+### What changed
+
+- Explore title cards on the iPad and iPhone are all the same size again: the name takes up to three lines and wraps, and the year, seasons and “In TorBox” stay directly below the name, with blank space below shorter names. Library cards are unchanged. No extra The Movie Database requests.
+- A **Next episode** button shows for an episode throughout the video, controls hidden or shown, whenever The Movie Database lists a later episode, even when no skip times were found. Pressing it uses the existing TorBox-first, then addon route with the chosen audio and subtitles; the credits rules are unchanged.
+
+### Files
+
+`ios/AirTV/Screens/ExploreView.swift`, `ios/AirTV/Screens/PlayerView.swift`, `ios/AirTV/Screens/RemoteView.swift`, `tv/app/src/main.ts`, `tv/test/tv.test.mjs`, `docs/AirTV functional spec.md`, `docs/AirTV design document.md`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Open Explore on the iPad and iPhone; every card in a row and in a full list (View all / search) is the same size; a long name wraps to up to three lines and the card height does not grow; the detail line sits immediately below the name; short names leave blank space under the detail; no extra TMDB requests; Library cards keep their current look.
+2. Play an episode that has no skip times but a later episode at The Movie Database: Next episode shows with the controls shown and hidden on the iPad, iPhone and TV; pressing it plays the next episode. Play a last episode with no next one: no Next episode button.
+
+### What has not run on a device
+
+iOS was not compiled or run here (no Xcode); it was reviewed by hand, and CI is the first Swift build. TV checks (`tsc`, `node scripts/build.mjs`, `node --test test/tv.test.mjs test/stremio.test.mjs`) ran locally and passed (36/36); the real TV has not run.
+
 ## Stremio testing round 2 (version 12.3)
 
 The changes you asked for after testing the Stremio build on the iPad, iPhone and TV.

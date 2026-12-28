@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.3 (1.0 approved)**
+**Version 12.4 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -253,7 +253,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 | Rows | Movies and TV shows people are watching; Because you watched, for the last two titles; In cinemas; New to watch at home, released in the last 90 days in the United States; Coming soon, in the next 120 days; New episodes this week; Highest rated movies and TV shows; Hidden gems, rated 7.3 or higher by 150 to 900 people. A row opens as a full list. |
 | Movies and TV shows | Every title, most popular first, by genre, decade back to the 1920s, theme from a fixed list of 34, lowest rating with at least 50 votes, and language |
 | Search bar | Movies and TV shows by name, a moment after you stop typing. People are left out. |
-| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card. The name takes up to three lines, and the details sit directly below its last line, so no blank space is kept for shorter names and cards can differ in height: the year, the number of seasons when known, and “In TorBox” when present. No extra requests are made to The Movie Database for this. |
+| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card. Every title card on the Explore page is the same size. The name takes up to three lines and wraps, and the details sit directly below its last line, so shorter names leave blank space below the details: the year, the number of seasons when known, and “In TorBox” when present. Library cards are unchanged. No extra requests are made to The Movie Database for this. |
 
 - **A title you have** opens its usual page, where it plays.
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
@@ -358,6 +358,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 - **Where the next episode comes from.** First the next episode in your TorBox library. If it is not in TorBox, the Stremio addons are asked: when the current video came from an addon, the best stream from the same addon is chosen by itself; otherwise the existing stream list opens. The audio track and subtitle choice carry on to the next episode.
 - **Skip times button.** A menu like the audio and subtitle menus lists the parts found for the current video, with their times, such as “Recap 0:00–1:20” and “Intro 1:20–2:00”. It is only for looking; nothing in it changes playback. When nothing was found it says “No skip times found.” Skip times are looked up for every video, whether it came from the Library, Explore or an addon.
 - **When it shows.** The button appears whenever the video reaches a found skip time. With the player controls hidden, only the skip or Next episode button remains on screen. Parts shorter than 5 seconds have no button.
+- **Next episode without skip times.** For an episode, **Next episode** also shows on its own throughout the video whenever The Movie Database lists a later episode, with the player controls shown or hidden, even when no skip times were found. While a skip part’s own button is showing, it takes the place of this button. A tap plays the next episode by the usual route: TorBox first, then addons, carrying the chosen audio track and subtitles, and marks the current one as watched.
 - **On the TV,** OK presses the button while the panel is hidden, and Back puts it away. With the panel open, Up reaches it. The direct skip-times menu lists the known times, or says “No skip times found.” The remote screen on the iPad and iPhone has the button too.
 
 **Swipes near the edges.** Swipes that start within 40 points of the top or bottom are left to iPadOS and iOS.
@@ -803,12 +804,12 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A51 | Open a show on the iPad and the TV | Every season and episode from TorBox and The Movie Database is listed; an episode not in TorBox opens the stream list |
 | A52 | Open a show with Specials | A Specials section is below the episodes, a length filter sits beside the season menu, and Specials are also in the season menu |
 | A53 | Look at an episode where The Movie Database has its release date | The first release date is below the runtime, on the iPad and the TV |
-| A54 | Look at the Explore page on the iPad | Superseded by A59: cards take up to three lines and differ in height |
+| A54 | Look at the Explore page on the iPad | Superseded by A67: every Explore card is the same size, with up to three lines of name |
 | A55 | Open the stream list for Torrentio streams | The languages are to the right of the peers, no more than three then a count; a subtitle icon shows when Torrentio gives a hash and is absent otherwise |
 | A56 | Open a movie or show on the iPad, iPhone and TV | All six places are in a glass bar at the bottom on both sizes; the sidebar is gone; Settings opens as a place; the iPhone search field sits above the bar |
 | A57 | Pull down in the iPad or iPhone library with the TV playing another video | Trakt and TorBox are refreshed before the pull finishes, Continue Watching updates, and the TV bar appears above the bottom bar |
 | A58 | Touch and hold a play button, a Library card, an Explore card and a Continue Watching episode on the iPad and TV | A Library card shows Play first, then TorBox, Stremio Addons (when add-ons are added) and the rest; a play button puts TorBox first; Continue Watching keeps Play from the beginning and Go to show first; Explore cards not in the library show only Stremio Addons; no Browse TorBox files or file-version list remains |
-| A59 | Look at the Explore page on the iPad | Title cards take up to three lines with the date, seasons and “In TorBox” directly below the last line, with no blank lines, cards of different heights, and no extra requests to The Movie Database |
+| A59 | Look at the Explore page on the iPad | Superseded by A67: every Explore card is the same size, with the details directly below the name and blank space below shorter names |
 | A60 | Choose the skip-times option in the player on the iPad and TV | It lists the found parts with times, or says “No skip times found.”; the video plays on unchanged |
 | A61 | Play a video from Explore or an addon on the iPad, iPhone or TV | Skip times appear at the right times although the title is not in the library |
 | A62 | Reach a skip part with the player controls hidden | Only the skip or Next episode button is shown; it stays for the whole part |
@@ -816,6 +817,8 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A64 | Mark a movie or episode as watched by hand on the iPad, iPhone or TV | Trakt gets a play with the current date and time; a second sync does not add another |
 | A65 | Press Refresh on the TV Library and Explore pages | The TV asks the paired iPad or iPhone to refresh; Explore lists are fetched again; with no device, a message says to connect one |
 | A66 | Open the addon wait screen in light mode on the iPad | All text is white on black, as in dark mode |
+| A67 | Look at the Explore page on the iPad and iPhone | Every title card is the same size; the name takes up to three lines and wraps; the details sit directly below the name, with blank space below shorter names; no extra requests to The Movie Database |
+| A68 | Play an episode on the iPad, iPhone or TV that has no skip times, but The Movie Database lists a later episode | A Next episode button shows throughout the video, with the player controls hidden or shown; pressing it plays the next episode by the usual TorBox-first, then addons route |
 
 ## Version history
 
@@ -823,6 +826,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it. A Next episode button shows for an episode whenever The Movie Database lists a later episode, even with no skip times, with the player controls hidden or shown. A67 and A68 added. | Your notes after testing the Stremio build |
 | 12.3 | 27 Dec 2026 | Bottom navigation on the iPad and iPhone with Settings as a place, and the iPhone search field above it. Pulling down refreshes Trakt and checks the TV. TorBox and Stremio Addons in the play button, card and episode menus. Icon-only remote buttons and trailer. Three-line Explore cards without blank lines. Always-dark addon streams and wait screen (replaces the 12.2 light-mode rule). Skip times for every video, a skip-times menu, only the skip button with the UI hidden, and Next episode from The Movie Database, TorBox and addons with carried tracks. Manual marks add a Trakt play at the current time. The TV has Refresh on Library and Explore, the same menus, the skip-times menu and Next episode. A56 to A66 added. | Your notes after testing the Stremio build |
 | 12.2 | 27 Dec 2026 | The addon wait screen follows light and dark mode on the iPad. An episode in Continue Watching has **Go to show**. Shows list every season and episode, with a Specials section and a length filter. Episodes show their first release date. Explore cards are all one size. Streams show their languages and, when known, a subtitle icon. A49 to A55 added. | Your notes after testing the Stremio build |
 | 12.1 | 26 Dec 2026 | A debrid resolve link from an addon is read as a torrent, so addons set up with a TorBox key show their streams. Explore cards keep one play mark, at the top right of the picture. On the TV, Play comes first and Back is on its right. | Your notes after testing the first build |

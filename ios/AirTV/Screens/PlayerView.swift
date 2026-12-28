@@ -91,7 +91,10 @@ struct PlayerView: View {
     }
 
     /// Only the skip button shows over the video while the other controls are hidden.
-    private var isShowingSkip: Bool { session.skippable != nil }
+    private var isShowingSkip: Bool {
+        if session.skippable != nil { return true }
+        return session.phase == .playing && session.hasNextEpisode
+    }
     /// Restarts the end timer when what comes next is known or changes.
     private var endKey: String {
         "\(session.phase == .ended) \(session.isCheckingNextEpisode) \(session.canPlayNext)"
@@ -99,17 +102,30 @@ struct PlayerView: View {
 
     @ViewBuilder
     private var skipButton: some View {
-        if isShowingSkip, let part = session.skippable, let label = session.skipLabel(part) {
-            Button(label, systemImage: "forward.end.fill") { session.skip(part) }
-                .font(.headline)
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .foregroundStyle(.white)
-                .padding(.trailing, 28)
-                // Stays above the scrub bar.
-                .padding(.bottom, isShowingControls ? 96 : 40)
-                .transition(.opacity)
-                .accessibilityIdentifier("skip")
+        if isShowingSkip {
+            if let part = session.skippable, let label = session.skipLabel(part) {
+                Button(label, systemImage: "forward.end.fill") { session.skip(part) }
+                    .font(.headline)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .foregroundStyle(.white)
+                    .padding(.trailing, 28)
+                    // Stays above the scrub bar.
+                    .padding(.bottom, isShowingControls ? 96 : 40)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("skip")
+            } else if session.phase == .playing, session.hasNextEpisode {
+                Button("Next episode", systemImage: "forward.end.fill") { session.playNextEpisode() }
+                    .font(.headline)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .foregroundStyle(.white)
+                    .padding(.trailing, 28)
+                    // Stays above the scrub bar.
+                    .padding(.bottom, isShowingControls ? 96 : 40)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("skip")
+            }
         }
     }
 

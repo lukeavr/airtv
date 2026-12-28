@@ -278,7 +278,8 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
   assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
 
-  // Back returns to the show, then to the library.
+  // Back puts the Next episode button away, then returns to the show, then to the library.
+  await tv.tvKey(461);
   await tv.tvKey(461);
   await tv.tvKey(461);
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
@@ -922,6 +923,50 @@ test('the credits of an episode with no next one say Skip credits, and Next epis
   assert.equal(box.added.length, 1, 'the stream came from the addon');
   assert.equal(box.added[0].cachedOnly, false);
   skips.reply = null;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('Next episode shows without skip times when there is a later episode, and not on the last one', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  // No skip times found; The Movie Database lists a later episode.
+  skips.reply = null;
+  ipad.send('handoff', video({
+    file: 'torrent:103:1', position: 10, next: [], audio: 1, subtitle: 'text:0',
+    source: { id: 'show:9', name: 'Sea Shore', kind: 'show', season: 1, episode: 1, provider: 'Sample Addon' },
+  }));
+  await until('the next episode button', async () => (await tv.text()).includes('Next episode'), 15000);
+  // With the panel closed it is the only button, and takes the focus.
+  await tv.key('Escape');
+  assert.equal(await focused(), 'offer', 'the button has the focus without the panel');
+  const alone = await tv.page.evaluate(() => Array.from(document.querySelectorAll('#stage button'), (node) => node.dataset.id));
+  assert.deepEqual(alone, ['offer'], 'only the Next episode button is left without the panel');
+  // With the panel open it is still there above the controls.
+  await tv.key('ArrowUp');
+  await tv.key('ArrowUp');
+  assert.ok(await tv.page.evaluate(() => !!document.querySelector('.offer.above[data-id="offer"]')), 'shown above the panel');
+  assert.equal(await focused(), 'offer');
+  // Pressing it plays the next episode from TorBox, carrying the tracks.
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  const { records } = await ipad.next('positions', (body) => body.records[0].file === 'torrent:103:1' && body.records[0].watched);
+  assert.ok(records[0].position < 270, 'watched when the next episode is chosen early');
+  const state = await ipad.next('state', (body) => body.file !== 'torrent:103:1' && playing(body), 20000);
+  assert.equal(state.title, 'Sea Shore, S1 E2');
+  assert.equal(state.audio, 1, 'the chosen audio track carries on');
+  assert.equal(state.subtitle, 'text:0', 'the chosen subtitles carry on');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The last episode The Movie Database lists: no Next episode button without skip times.
+  ipad.send('handoff', video({
+    file: 'torrent:105:1', position: 10, next: [],
+    source: { id: 'show:7', name: 'Sea Life', kind: 'show', season: 3, episode: 1, provider: 'Sample Addon' },
+  }));
+  await ipad.next('state', (body) => body.file === 'torrent:105:1' && playing(body), 15000);
+  await sleep(1500);
+  assert.doesNotMatch(await tv.text(), /Next episode/);
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
