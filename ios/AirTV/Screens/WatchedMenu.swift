@@ -35,6 +35,11 @@ extension TitleCard {
     func menuPlace(_ positions: Positions) -> Place? {
         kind == .show && !isCollection ? current(positions) : nil
     }
+
+    /// Where a movie or an episode carries on, whichever of its files was used before.
+    func start(season: Int?, episode: Int?, _ positions: Positions) -> Double {
+        record(season: season, episode: episode, positions).map { $0.watched ? 0 : $0.position } ?? 0
+    }
 }
 
 /// Opens the list of a title's files. For a show, the files start at the episode that was watched last or comes next.
@@ -45,7 +50,7 @@ struct TorBoxButton: View {
 
     var body: some View {
         if let card, !card.entries.isEmpty {
-            Button("TorBox", systemImage: "shippingbox") { navigation.path.append(.files(card.id, place)) }
+            Button("TorBox", systemImage: "shippingbox") { navigation.files = FilesChoice(card: card.id, place: place) }
         }
     }
 }
@@ -87,7 +92,7 @@ private struct StremioChoiceSheet: ViewModifier {
         content
             .stremioSheet(isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
                           id: choice?.title, name: choice?.name ?? "", season: choice?.season, episode: choice?.episode,
-                          preferProvider: choice?.provider) { video in
+                          preferProvider: choice?.provider, isDark: navigation.isDarkened) { video in
                 choice = nil
                 navigation.play(video)
             }
@@ -131,62 +136,97 @@ struct LibraryCardMenu: View {
     }
 }
 
-/// Every file of a movie, a show or one episode, as it is named in TorBox.
+/// What the TorBox option opens: every file of a movie, a show or one episode, in the same look as the addons' streams.
 struct FilesView: View {
+    @Environment(\.dismiss) private var dismiss
     var id: String
     var place: TitleCard.Place?
+    /// Plays a file from a position. The presenter closes this sheet first.
+    var play: (Video, Double) -> Void
 
     var body: some View {
-        if let card = TitleStore.shared.catalogue.card(id) {
-            List {
-                if let place {
-                    Section("Season \(place.season), episode \(place.episode)") { files(card, card.versions(season: place.season, episode: place.episode)) }
-                } else if card.seasons.isEmpty {
-                    files(card, sorted(card.entries))
+        let card = TitleStore.shared.catalogue.card(id)
+        NavigationStack {
+            Group {
+                if let card {
+                    list(card)
                 } else {
-                    ForEach(card.seasons, id: \.self) { season in
-                        Section(season == 0 ? "Specials" : "Season \(season)") { files(card, sorted(card.entries.filter { $0.season == season })) }
-                    }
+                    ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
                 }
             }
-            .navigationTitle(card.name)
-        } else {
-            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
+            .listSheetStyle()
+            .navigationTitle((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .tint(.amberLine)
+    }
+
+    private func list(_ card: TitleCard) -> some View {
+        List {
+            if let place {
+                files(card, card.versions(season: place.season, episode: place.episode))
+            } else if card.seasons.isEmpty {
+                files(card, sorted(card.entries))
+            } else {
+                ForEach(card.seasons, id: \.self) { season in
+                    files(card, sorted(card.entries.filter { $0.season == season }), in: season == 0 ? "Specials" : "Season \(season)")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
     }
 
     private func sorted(_ entries: [TitleCard.Entry]) -> [Video] { entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) } }
 
-    private func files(_ card: TitleCard, _ videos: [Video]) -> some View {
-        ForEach(videos) { FileRow(card: card, video: $0) }
+    private func files(_ card: TitleCard, _ videos: [Video], in season: String? = nil) -> some View {
+        Section {
+            ForEach(videos) { FileRow(card: card, video: $0, play: play) }
+        } header: {
+            Text([season, videos.count == 1 ? "1 file" : "\(videos.count) files"].compactMap { $0 }.joined(separator: ", "))
+        }
     }
 }
 
 private struct FileRow: View {
     @Environment(AppModel.self) private var app
-    @Environment(Navigation.self) private var navigation
     var card: TitleCard
     var video: Video
+    var play: (Video, Double) -> Void
 
     var body: some View {
         let entry = TitleStore.shared.catalogue.entry(for: video.id)
+        let quality = Title.quality(of: "\(video.fileName) \(video.path.first ?? "")")
+        let isWatched = app.positions[video.id]?.watched == true
         Button {
-            // Another file of the same episode carries on from the same place.
-            navigation.play(card, video, season: entry?.season, episode: entry?.episodes.first)
+            // Another file of the same episode carries on from the same place. The videos of a folder each have their own.
+            play(video, card.isCollection ? app.positions.start(of: video.id) : card.start(season: entry?.season, episode: entry?.episodes.first, app.positions))
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "play.fill").foregroundStyle(.secondary).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(video.fileName).foregroundStyle(.primary)
-                    Text(video.detail).font(.subheadline).foregroundStyle(.secondary)
-                    Text(video.path.joined(separator: " / ")).font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(video.fileName).font(.headline).lineLimit(3)
+                if !quality.isEmpty { Text(quality).font(.footnote).foregroundStyle(Color.amberLine) }
+                HStack(spacing: 12) {
+                    if isWatched { Label("Watched", systemImage: "checkmark") }
+                    Text(video.size.formatted(.byteCount(style: .file)))
+                    if !video.path.isEmpty { Text(video.path.joined(separator: " / ")).lineLimit(1).truncationMode(.middle) }
                 }
-                Spacer(minLength: 0)
-                if app.positions[video.id]?.watched == true { Image(systemName: "checkmark").foregroundStyle(Color.amberLine).accessibilityLabel("Watched") }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
+            .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
-        .videoMenu(video)
+        .contextMenu {
+            Button("Play from the beginning", systemImage: "backward.end") { play(video, 0) }
+            if !card.isCollection {
+                WatchedButtons(card: card, range: entry?.place.map { .place($0) } ?? .all)
+            } else {
+                Button(isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: isWatched ? "circle" : "checkmark.circle") {
+                    app.mark(video, watched: !isWatched)
+                }
+            }
+        }
     }
 }

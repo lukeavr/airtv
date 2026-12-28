@@ -53,17 +53,12 @@ struct StremioView: View {
                     list
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(.white)
-            .background(Color.black)
+            .listSheetStyle()
             .navigationTitle(askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        // The stream list is always dark, with white text, even when the rest of the app is in light mode.
-        .preferredColorScheme(.dark)
-        .environment(\.colorScheme, .dark)
-        .tint(.amber)
+        .tint(.amberLine)
         .task {
             // A show needs an episode. Without one, its first season and episode are used.
             var wanted = (season: season, episode: episode)
@@ -112,15 +107,12 @@ struct StremioView: View {
                 ForEach(streams) { stream in
                     Button { choose(stream) } label: { row(stream) }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.white)
                 }
             } header: {
                 Text(streams.count == 1 ? "1 stream" : "\(streams.count) streams")
             }
         }
-        .foregroundStyle(.white)
         .scrollContentBackground(.hidden)
-        .background(Color.black)
     }
 
     private func row(_ stream: StremioStream) -> some View {
@@ -168,10 +160,7 @@ struct StremioView: View {
                     Button("Close") { self.adding = nil }
                 }
             }
-            .foregroundStyle(.white)
             .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
         } else {
             VStack(spacing: 20) {
                 ProgressView().controlSize(.large)
@@ -182,10 +171,7 @@ struct StremioView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            .foregroundStyle(.white)
             .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
         }
     }
 
@@ -221,6 +207,7 @@ private struct StremioSheet: ViewModifier {
     var season: Int?
     var episode: Int?
     var preferProvider: String?
+    var isDark: Bool
     var play: (Video) -> Void
     @State private var pending: Video?
 
@@ -236,6 +223,7 @@ private struct StremioSheet: ViewModifier {
                     pending = video
                     isPresented = false
                 }
+                .darkened(isDark)
             }
         }
     }
@@ -244,17 +232,19 @@ private struct StremioSheet: ViewModifier {
 extension View {
     /// The title's addon streams, presented as a sheet. `play` runs after the sheet has closed.
     /// With `preferProvider`, a stream from that addon is added at once instead of listing the streams, when it has one.
+    /// `isDark` is for the screens that are dark in light mode too: a title's page and the player.
     func stremioSheet(
         isPresented: Binding<Bool>, id: TitleID?, name: String, season: Int?, episode: Int?,
-        preferProvider: String? = nil, play: @escaping (Video) -> Void
+        preferProvider: String? = nil, isDark: Bool, play: @escaping (Video) -> Void
     ) -> some View {
         modifier(StremioSheet(
-            isPresented: isPresented, id: id, name: name, season: season, episode: episode, preferProvider: preferProvider, play: play
+            isPresented: isPresented, id: id, name: name, season: season, episode: episode, preferProvider: preferProvider,
+            isDark: isDark, play: play
         ))
     }
 }
 
-/// The title's addon Play button: opens the stream list when an addon is configured.
+/// The addon Play button of a title's page: opens the stream list when an addon is configured.
 struct StremioPlayButton: View {
     var id: TitleID?
     var name: String
@@ -273,7 +263,7 @@ struct StremioPlayButton: View {
             .buttonStyle(.glassProminent)
             .foregroundStyle(Color.onAmber)
             .tint(.amber)
-            .stremioSheet(isPresented: $shows, id: id, name: name, season: season, episode: episode, play: play)
+            .stremioSheet(isPresented: $shows, id: id, name: name, season: season, episode: episode, isDark: true, play: play)
         }
     }
 }

@@ -55,7 +55,7 @@ struct PlayerView: View {
         .persistentSystemOverlays(.hidden)
         // Showing and hiding it with the controls made it flash and moved the top bar.
         .statusBarHidden()
-        .environment(\.colorScheme, .dark)
+        .darkened()
         .tint(.amber)
         .onAppear {
             session.begin()
@@ -66,7 +66,7 @@ struct PlayerView: View {
             if !session.isOnTV { TVModel.shared.cancelHandoff() }
             session.close()
         }
-        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) } }
+        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) }.darkened() }
         .onChange(of: scene) { _, phase in
             if phase == .background { session.leftApp() }
             if phase == .active { session.returned() }
@@ -84,7 +84,7 @@ struct PlayerView: View {
             isPresented: Binding(get: { session.nextStreams != nil }, set: { if !$0 { session.dismissNextStreams() } }),
             id: session.nextStreams?.title, name: session.nextStreams?.name ?? "",
             season: session.nextStreams?.place.season, episode: session.nextStreams?.place.episode,
-            preferProvider: session.nextStreams?.provider
+            preferProvider: session.nextStreams?.provider, isDark: true
         ) { video in session.playNextEpisodeVideo(video) }
         .alert("Next episode", isPresented: Binding(get: { session.nextProblem != nil }, set: { if !$0 { session.clearNextProblem() } })) {
             Button("OK", role: .cancel) { session.clearNextProblem() }

@@ -43,8 +43,6 @@ enum Route: Hashable {
     case folder(String)
     /// Videos with similar names, by the ID of their card.
     case collection(String)
-    /// The files of a movie or show, or of one episode.
-    case files(String, TitleCard.Place?)
     case section(LibrarySection)
     case explore(ExploreList)
     /// What Trakt answered for Up Next.
@@ -56,7 +54,6 @@ enum Route: Hashable {
         case .title(let id): id.hasPrefix("show") ? "show" : "movie"
         case .folder: "folder"
         case .collection: "videos"
-        case .files: "files"
         case .section: "section"
         case .explore: "explore"
         case .upNext: "up next"
@@ -70,6 +67,14 @@ enum Watching: Identifiable {
     case remote
 
     var id: Int { 0 }
+}
+
+/// The TorBox files to choose from: all of a title, or those of one episode.
+struct FilesChoice: Identifiable, Equatable {
+    var card: String
+    var place: TitleCard.Place?
+
+    var id: String { "\(card) \(place.map { "\($0.season) \($0.episode)" } ?? "")" }
 }
 
 /// What the screens open, and how.
@@ -93,6 +98,15 @@ final class Navigation {
     var showsMobileDataOff = false
     /// The card whose title is being changed.
     var matching: TitleCard?
+    /// The TorBox files shown over the page.
+    var files: FilesChoice?
+
+    /// A movie's or show's page is dark in light mode too. So is everything around it and everything that opens from it.
+    var isDarkened: Bool {
+        guard case .title(let id) = path.last else { return false }
+        // Without its title, the page is only a message, in the device's own colours.
+        return TitleStore.shared.card(id) != nil
+    }
 
     private static let samePlace = 30.0
 
@@ -131,8 +145,7 @@ final class Navigation {
 
     /// Plays one file of a title from where that title was left, even when another file was used then.
     func play(_ card: TitleCard, _ video: Video, season: Int?, episode: Int?) {
-        let record = card.record(season: season, episode: episode, AppModel.shared.positions)
-        play(video, from: record.map { $0.watched ? 0 : $0.position } ?? 0)
+        play(video, from: card.start(season: season, episode: episode, AppModel.shared.positions))
     }
 
     func answer(allow: Bool) {
@@ -145,6 +158,8 @@ final class Navigation {
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = Navigation()
+    /// The file chosen from the TorBox list, which plays once the list has closed. The system refuses it before that.
+    @State private var chosenFile: (video: Video, position: Double)?
     private let tv = TVModel.shared
 
     var body: some View {
@@ -160,7 +175,14 @@ struct RootView: View {
         .tint(.amberLine)
         .task(id: app.key) { await app.refreshIfOld() }
         .task { await tv.check() }
-        .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in } }
+        .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in }.darkened(navigation.isDarkened) }
+        .sheet(item: $navigation.files, onDismiss: playChosenFile) { choice in
+            FilesView(id: choice.card, place: choice.place) { video, position in
+                chosenFile = (video, position)
+                navigation.files = nil
+            }
+            .darkened(navigation.isDarkened)
+        }
         .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
             switch watching {
             case .player(let session): PlayerView(session: session).id(ObjectIdentifier(session))
@@ -205,6 +227,13 @@ struct RootView: View {
         } message: {
             Text("Connect to Wi-Fi, or allow mobile data in Settings.")
         }
+        .darkened(navigation.isDarkened)
+    }
+
+    private func playChosenFile() {
+        guard let chosenFile else { return }
+        self.chosenFile = nil
+        navigation.play(chosenFile.video, from: chosenFile.position)
     }
 
     /// Moves the video back to this device. The TV plays on until this one can take over at the same moment.
@@ -230,7 +259,6 @@ struct RootView: View {
                     case .title(let id): TitleView(id: id).id(id)
                     case .folder(let id): FolderView(id: id)
                     case .collection(let id): CollectionView(id: id)
-                    case .files(let id, let place): FilesView(id: id, place: place)
                     case .section(let section): page(section)
                     case .explore(let list): ExploreListView(list: list)
                     case .upNext: UpNextView()
