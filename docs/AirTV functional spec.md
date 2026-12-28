@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.4 (1.0 approved)**
+**Version 13.5 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.5 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -457,7 +457,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its three choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open at full height on the iPhone and iPad.
-- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card at 70% of the strength of the others; the page of a title keeps its picture there. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
+- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card at 70% of the strength of the others; the page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
 - **No system background shows.** The wallpaper is measured from the whole window, with the parts under the status bar and the Home indicator, and a stretched copy lies under it.
 - **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
 
@@ -921,6 +921,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A96 | On the iPhone, search on a place and on a folder: type a word, delete all of it and type again. Open the keyboard on the iPad too | The keyboard stays open throughout, and the wallpaper does not move |
 | A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a white border |
 | A98 | In Explore, open Providers and choose each one in turn, on the iPad or iPhone and on the TV | Each list has titles that belong to that provider. Movies are offered for the eight that have them |
+| A99 | With a wallpaper on, open every place, a folder and a page of Settings on the iPhone and iPad | The frosting ends a little below each title. In the Library it ends half way between the title and Continue Watching |
 
 ## Version history
 
@@ -928,6 +929,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 13.5 | 28 Dec 2026 | The frosting of the top bar ends 8 points lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. A99 added. | Your notes on build 0.21 |
 | 13.4 | 28 Dec 2026 | Providers in Explore, from build 0.21 and TV app 0.9.0. A98 added. | You asked for it |
 | 13.3 | 28 Dec 2026 | Large titles of 30 points in full, a top bar at 70% of a card, a white border around the tick on the iPad and iPhone. A97 added. | Your notes on build 0.19 |
 | 13.2 | 28 Dec 2026 | Top bar and filters exchange their frosting. Titles stay put. No shade behind text. Files and streams at full height. The wallpaper fills the whole window. A93 to A96 added. | Your notes on builds 0.17 and 0.18 |
