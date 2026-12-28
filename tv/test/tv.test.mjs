@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startSubtitles, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -12,6 +12,7 @@ let movies;
 let trakt;
 let skips;
 let addon;
+let subtitles;
 
 before(async () => {
   box = startTorBox();
@@ -19,6 +20,7 @@ before(async () => {
   trakt = startTrakt();
   skips = startSkips();
   addon = startStremio();
+  subtitles = startSubtitles();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -36,6 +38,8 @@ after(async () => {
   skips.server.close();
   addon.server.closeAllConnections();
   addon.server.close();
+  subtitles.server.closeAllConnections();
+  subtitles.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -1018,6 +1022,53 @@ test('a mark by hand on the TV adds a play to Trakt at the current time, and an 
   assert.equal(trakt.plays.length, before + 1);
   await tv.key('Escape');
   await until('the library without the menu', () => tv.page.evaluate(() => !document.querySelector('.choice')));
+});
+
+test('English subtitles are found online, lined up with the video, and can be moved', async () => {
+  const cue = () => tv.page.evaluate(() => document.getElementById('cue').textContent);
+  const listed = (file, movieReleaseName, lang = 'eng') => ({ lang, url: `http://localhost/file/${file}`, movieReleaseName });
+  // The sample's own subtitles start at 1, 11, 21 and so on. These are 3 seconds late, and for another title.
+  subtitles.files[31] = Array.from({ length: 30 }, (_, index) => index * 10 + 4);
+  subtitles.files[32] = Array.from({ length: 40 }, (_, index) => index * 7.3 + Math.sin(index) * 3 + 5);
+  subtitles.listed = [listed(33, 'Sample.Matrix', 'fre'), listed(32, 'Sample.Matrix.1999.BluRay-SAMPLE'), listed(31, 'Other.Release')];
+  const source = { id: 'movie:603', name: 'Sample Matrix', kind: 'movie' };
+  ipad.received.length = 0;
+  ipad.send('handoff', video({ file: 'torrent:60:1', position: 100, subtitle: 'web:auto', source, srt: [], tracks: { audio: [], text: [] } }));
+  const found = await ipad.next('state', (body) => playing(body) && /^web:\d/.test(body.subtitle), 15000);
+  assert.match(found.subtitle, /^web:31:-30\d\d:1$|^web:31:-29\d\d:1$/);
+  assert.ok(subtitles.asked.includes('/subtitles/movie/tt0133093.json'));
+  assert.ok(!subtitles.asked.some((path) => path.endsWith('/33')), 'other languages are not downloaded');
+  ipad.send('control', { action: 'pause' });
+  await ipad.next('state', (body) => body.status === 'paused');
+  ipad.send('control', { action: 'seek', value: 111.5 });
+  await until('the words at their place in the video', async () => (await cue()) === 'Words 11');
+  // Moved a second and a half later, they are not there yet.
+  ipad.send('control', { action: 'subtitle', value: found.subtitle.replace(/:-(\d+):/, (_, shift) => `:${1500 - shift}:`) });
+  await until('no words', async () => (await cue()) === '');
+  // The menu names the subtitle, and moves it without closing.
+  await tv.key('ArrowUp');
+  await tv.page.evaluate(() => document.querySelector('[data-id="subtitles"]').click());
+  assert.ok((await tv.text()).includes('English, synced, Other.Release'), await tv.text());
+  for (let step = 0; step < 6; step += 1) await tv.page.evaluate(() => document.querySelector('[data-id="subtitles-earlier"]').click());
+  await until('the words again', async () => (await cue()) === 'Words 11');
+  assert.ok(await tv.page.evaluate(() => !!document.querySelector('.menu')));
+  // It is on again when the TV starts the video by itself.
+  const { subtitle } = await ipad.next('state', (body) => body.subtitle === found.subtitle);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  const { handoff } = await tv.call('open', { file: 'torrent:60:1' });
+  assert.equal(handoff.subtitle, subtitle);
+  // None that fit and none at all are said, and the video plays on.
+  subtitles.listed = [];
+  ipad.send('handoff', video({ file: 'torrent:60:2', subtitle: 'web:auto', source, srt: [] }));
+  await ipad.next('state', (body) => playing(body) && body.file === 'torrent:60:2' && body.subtitle === 'off', 15000);
+  await until('the message', async () => (await tv.text()).includes('No English subtitles were found.'));
+  subtitles.down = true;
+  ipad.send('control', { action: 'subtitle', value: 'web:auto' });
+  await until('the message', async () => (await tv.text()).includes('could not be loaded'));
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {

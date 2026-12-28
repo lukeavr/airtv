@@ -207,6 +207,8 @@ struct RootView: View {
     /// Moves the video back to this device. The TV plays on until this one can take over at the same moment.
     private func playHere(_ video: Video, _ position: Double) {
         let isMoving = tv.state?.status == "playing"
+        // Subtitles that were found or moved on the TV carry on here.
+        if let subtitle = tv.state?.subtitle, subtitle != WebSubtitle.auto { SubtitleFinder.shared.keep(WebSubtitle(subtitle), for: video.id) }
         let session = PlayerSession(video, from: position + (isMoving ? tv.openingTime : 0), paused: isMoving)
         navigation.watching = .player(session)
         tv.showsRemote = false

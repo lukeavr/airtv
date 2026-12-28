@@ -97,6 +97,7 @@ final class AppModel {
         SavedFile<[String: FolderTracks]>("tracks").delete()
         TitleStore.shared.clear()
         StremioStore.shared.clear()
+        SubtitleFinder.shared.clear()
         TraktStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
