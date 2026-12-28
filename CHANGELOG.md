@@ -19,6 +19,32 @@
 
 Nothing in this change has run on an iPad, iPhone or TV. The rules tests pass.
 
+## Light and dark menus, and the TorBox list
+
+### What changed
+
+- In light mode, the page of a movie or show is dark. Now everything opened from it is dark too: the touch-and-hold menus, the season and length menus, the stream list, the TorBox list, Change this title and all questions. The bottom bar and the TV bar are dark while such a page is open.
+- Opened from anywhere else, such as Continue Watching, all of these follow the device’s setting. The stream list and its wait screen used to be dark everywhere.
+- What opens from the player and the full-screen remote is dark, as those screens are.
+- **TorBox** in every touch-and-hold menu opens its files over the page, in the look of the stream list, instead of on a page of its own. Touch and hold a file there to play it from the beginning or mark it.
+- The TV app has not changed. It is always dark, and its TorBox list already looks like its stream list.
+
+### Files
+
+`RootView.swift`, `StremioView.swift`, `WatchedMenu.swift`, `TitleView.swift`, `PlayerView.swift`, `RemoteView.swift` and `Style.swift` in `ios/AirTV/Screens`, both documents in `docs`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Set the device to light mode. Touch and hold a video in Continue Watching: the menu, **TorBox** and **Stremio Addons** are all light.
+2. Open a movie or show from the Library and from Explore. The bottom bar turns dark, and so does the TV bar while the TV is playing. Touch and hold Play and an episode: the menu and both lists are dark.
+3. Go back, also by swiping from the edge. Everything is light again.
+4. Choose a file in the TorBox list. The list closes and the file plays from where that title was left.
+5. Set the device to dark mode. Everything is dark everywhere.
+
+### What has not run on a device
+
+None of this has run on a device.
+
 ## Episodes that are not out yet (version 12.11)
 
 ### What changed

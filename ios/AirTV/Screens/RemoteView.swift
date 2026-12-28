@@ -52,7 +52,7 @@ struct RemoteView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
         .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
+        .darkened()
         .tint(.amber)
         .disabled(tv.isReconnecting)
         .contentShape(.rect)

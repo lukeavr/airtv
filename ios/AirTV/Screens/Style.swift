@@ -10,6 +10,23 @@ extension Color {
     })
     /// Text and symbols on amber.
     static let onAmber = Color(red: 0.114, green: 0.078, blue: 0)
+    /// Behind the lists of streams and of TorBox files: black in dark mode.
+    static let listSheet = Color(UIColor { traits in traits.userInterfaceStyle == .dark ? .black : .systemGroupedBackground })
+}
+
+extension View {
+    /// Keeps a screen dark in light mode too, with everything that opens from it. When off, it follows the device.
+    func darkened(_ isDark: Bool = true) -> some View {
+        // The first covers the menus and questions that the system draws, the second the views themselves.
+        preferredColorScheme(isDark ? .dark : nil)
+            .transformEnvironment(\.colorScheme) { if isDark { $0 = .dark } }
+    }
+
+    /// The look that the lists of streams and of TorBox files share. The colour is set in full, because a sheet can
+    /// take over white text from the page that opened it.
+    func listSheetStyle() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).background(Color.listSheet)
+    }
 }
 
 /// 1:02:03 or 2:03.

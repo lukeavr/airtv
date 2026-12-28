@@ -62,6 +62,7 @@ struct TitleView: View {
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
                     if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
+                .darkened()
             }
             .stremioChoice($choice)
             .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
