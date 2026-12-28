@@ -1,5 +1,32 @@
 # Changelog
 
+## A local library (all apps, next version)
+
+### What changed
+
+- **All apps:** a local library, which has only the movies and shows that you add yourself. It is separate from TorBox: nothing is downloaded, and adding or removing a title changes nothing in TorBox. It is shown first, so the Library is empty after the update until something is added.
+- **All apps:** **Add to Library** is in the menu of every movie and show, directly below Play, or at the top of a menu without Play. It is also a button on a title's page. It is **Remove from Library** once the title is in the library. Something The Movie Database does not know cannot be added.
+- **iPhone and iPad:** Settings, Library chooses between the local library and the TorBox library. The empty page offers it too. Sorting, filters, Recently added and search use the chosen one. Folders always shows TorBox, and Continue Watching is the same in both.
+- **Apple TV and LG TV:** a button on the first page makes the same choice, because they have no Settings. Each device and TV chooses for itself.
+- **All apps:** a main TV and the devices linked to it share one local library. A new message, `local`, carries it. For each title, whatever was done last counts, also when a device was away. Another TV than the main TV is left out, as with positions.
+- A title in the local library that is also in TorBox has its files, so it plays and shows what was watched. Another one plays through the Stremio addons, as in Explore.
+- **LG TV:** the page of a title that is not in TorBox starts on Add to Library or Play instead of Back.
+
+### Files
+
+- New: `Core/LocalLibrary.swift`, `Services/LocalStore.swift`, `CoreTests/LocalLibraryTests.swift`, `shared/local.ts`, `tv/service/src/local.ts`, `tv/app/src/local.ts`
+- `Catalogue.swift`, `TitleStore.swift`, `AppModel.swift`, `TVModel.swift`, `Cards.swift`, `WatchedMenu.swift`, `TitleView.swift`, `LibraryView.swift`, `PageSearch.swift`, `ExploreView.swift`, `SettingsView.swift`
+- `AppleTV/Hub.swift`, `LibraryScreens.swift`, `Cards.swift`, `TitleScreen.swift`
+- `shared/protocol.ts`, `shared/internal.ts`, `tv/service/src/hub.ts`, `main.ts`, `moviedb.ts`, `tv/app/src/library.ts`, `main.ts`
+
+### Test steps
+
+See `airtv-local-library-test.md`.
+
+### What has not run on a device
+
+All of it. The rules and the LG TV app have passed their tests on a computer. The screens of the iPhone, iPad and Apple TV have not been tried.
+
 ## YouTube and Twitch in the bottom bar (0.31, Apple TV 0.6, LG TV 0.12.0)
 
 ### What changed

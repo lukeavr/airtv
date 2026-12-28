@@ -1,8 +1,8 @@
 # AirTV design document
 
-28 Dec 2026 · @Luke
+29 Dec 2026 · @Luke
 
-**Version 14.3**
+**Version 14.4**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -69,6 +69,12 @@ The limits behind D3 and D4 are documented: webOS apps [cannot see embedded subt
 | ID | Question | Recommendation | Why | Status |
 | --- | --- | --- | --- | --- |
 | D19 | How do the iPad and iPhone control each other? | Directly over the home network, with the TorBox key that both already have as the proof that they are yours | Nothing has to be paired, and no server or paid Apple account is needed. Both need AirTV open, because iOS stops an app that is neither on screen nor playing. | Accepted, after your test of build 0.26 |
+
+### Raised in version 14.4
+
+| ID | Question | Recommendation | Why | Status |
+| --- | --- | --- | --- | --- |
+| D20 | Does each device have its own local library? | One list, shared by a main TV and the devices linked to it | It works like Continue Watching, and a profile on the TV can own it later | Accepted |
 
 **Smaller defaults, used unless you object**
 
@@ -207,7 +213,7 @@ The app has six places, and two more for YouTube and Twitch. A Liquid Glass bar 
 
 | Screen | What it does |
 | --- | --- |
-| Library | Continue Watching at the top, then a poster for each movie and show. Filter by movies, shows, genre, year, theme, rating, language, watched, or titles without details. A watched title is darker, with an amber tick. Search, and sort by name, date added or size. Pull down to refresh. Recently added and Folders have their own places. |
+| Library | The titles you added yourself, or everything in TorBox, as chosen in Settings. Continue Watching at the top, then a poster for each movie and show. Filter by movies, shows, genre, year, theme, rating, language, watched, or titles without details. A watched title is darker, with an amber tick. Search, and sort by name, date added or size. Pull down to refresh. Recently added and Folders have their own places. |
 | Folder | Video files as they are in TorBox, with the title, season and episode from The Movie Database where known, or else a tidy name, and their quality, size and progress. The original file name is one tap away. |
 | Player | Full-screen video with play/pause, 10-second skips, a scrub bar, audio and subtitle menus, and the TV icon. |
 | Remote | For the TV, or another iPhone or iPad. Replaces the player after handoff: title, live position, play/pause, skip, scrub, tracks, volume, Stop, and a button that says where the video plays and moves it. Swipe down to close it; the video plays on. |
@@ -239,6 +245,8 @@ The TV app plays the video itself and keeps its own watch positions. From build 
 **Handoff.** A new video replaces the current one after saving its position. The title and the app’s icon, large, appear at once, so the TV never looks frozen.
 
 **Without the iPad.** Playback continues if the iPad sleeps, leaves the network or closes the app. The TV remote always works.
+
+**Local library.** A button on the first page chooses between the titles you added yourself and everything in TorBox. The TV shares the first list with the devices linked to it, and a title can be added or removed on any of them.
 
 **Finishing.** A video counts as watched at 90% and leaves Continue Watching. Playing more than 60 seconds of it again brings it back, at the new place. A Play next button then offers the next episode of a show, or the next file in the folder. From build 0.16, both players also have a button to skip a recap, intro, preview or credits, with times from the video’s own chapter names, TheIntroDB, SkipDB and IntroDB. For an episode with a later episode at The Movie Database, a Next episode button also shows throughout the video, even without skip times, hiding with the player controls; it uses the same route as the credits button. During the credits of an episode it says Next episode when The Movie Database lists a later episode, and plays the next one in your library, whichever folder it is in, or through an addon when it is not in TorBox; without a later episode it says Skip credits. Nothing starts automatically in the first release.
 
@@ -407,6 +415,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 14.4 | 29 Dec 2026 | A local library of titles that you add yourself, beside the TorBox library and shown first. A main TV and its devices share it. D20 added. | You asked for it | D20 |
 | 14.3 | 28 Dec 2026 | YouTube and Twitch have their own places in the bottom bar, each with a switch in Settings that is off at first. While either is on, Watching is under More. The TVs show their YouTube button only while YouTube is on. | You asked for it after testing build 0.29 | None |
 | 14.2 | 28 Dec 2026 | The iPad and iPhone show, control and take over what plays on each other, and move videos between themselves and the TV. D19 added, D11 extended. | You asked for it after testing it in build 0.26 | See D19 |
 | 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. The watched tick has a frosted border on the iPad, iPhone and Apple TV. | Your notes on build 0.22 | None |
