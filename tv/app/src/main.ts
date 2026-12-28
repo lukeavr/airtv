@@ -308,7 +308,7 @@ async function askForParts(): Promise<void> {
   const duration = player.duration;
   if (!file || file === partsAskedFor || !(duration > 0)) return;
   partsAskedFor = file;
-  const reply = await call(`${SERVICE}/skips`, { file, duration });
+  const reply = await call(`${SERVICE}/skips`, { file, link: player.job?.link, duration });
   if (player.job?.file !== file || partsAskedFor !== file) return;
   parts = reply.parts ?? [];
   updateOffer();

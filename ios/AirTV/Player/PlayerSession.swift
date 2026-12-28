@@ -56,7 +56,7 @@ final class PlayerSession: Identifiable {
 
     /// The intro, recap or credits playing now, when it can be skipped.
     private(set) var skippable: SkipPart?
-    /// The parts of the video that can be skipped, once TheIntroDB has answered.
+    /// The parts of the video that can be skipped, once they have been looked up.
     private(set) var skipParts: [SkipPart] = []
     /// The skip times are still being looked up.
     private(set) var isCheckingSkips = true
@@ -791,7 +791,7 @@ final class PlayerSession: Identifiable {
             (skipsAsked, skipParts, isCheckingSkips) = (video.id, [], true)
             let video = video
             Task { [video] in
-                let parts = await SkipTimes.shared.parts(of: video, duration: state.duration)
+                let parts = await SkipTimes.shared.parts(of: video, duration: state.duration, chapters: state.chapters)
                 guard !Task.isCancelled, self.video == video else { return }
                 skipParts = parts
                 isCheckingSkips = false
