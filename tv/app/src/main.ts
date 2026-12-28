@@ -3,13 +3,14 @@ import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../
 import { AUTO_SUBTITLE, moveSubtitle, readWebSubtitle } from '../../../shared/subtitles';
 import { languageName } from './filters';
 import { showLook } from './look';
+import { ProfileScreens, avatar } from './profiles';
 import { LibraryScreens, type PlayRequest, type StreamRequest } from './library';
-import { call, SERVICE, subscribe } from './luna';
+import { askFor, call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
 import { type Place } from './titles';
 import { button, clock, type Direction, el, icon, moveFocus, timeLeft } from './ui';
 
-type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error' | 'adding' | 'streams';
+type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error' | 'adding' | 'streams' | 'who' | 'profiles';
 
 const SKIP = 10;
 const LONG_SKIP = 30;
@@ -25,6 +26,8 @@ const NEXT_TIME = 5 * 60 * 1000;
 const HOLD_TIME = 700;
 /** The first screen shows up after this long, even without an answer about the library. */
 const START_LIMIT = 8000;
+/** An iPad or iPhone that opened AirTV to hand over a video has this long before the question who is watching. */
+const HANDOVER_TIME = 20000;
 
 const KEYS: Record<number, string> = {
   13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down', 461: 'back', 27: 'back',
@@ -43,6 +46,9 @@ const PROBLEMS: Record<FailReason, string> = {
   cancelled: 'Adding to Torbox was cancelled.',
   offline: 'This channel is not live.',
   twitch: 'Twitch did not give a stream. Try again, or open the Twitch app.',
+  // These two are only for the iPad or iPhone that handed over.
+  busy: 'The TV could not play this video.',
+  noProfile: 'The TV could not play this video.',
 };
 
 const stage = document.getElementById('stage')!;
@@ -59,6 +65,12 @@ let serviceFailed = false;
 let addingTitle = '';
 /** Until the library is here, or it is certain that there is none, the screen shows only the app's icon. */
 let isStarting = true;
+let startTimer = 0;
+/** The question who is watching has been asked, or was not needed. Coming back while AirTV is still running does not ask again. */
+let hasAsked = false;
+let askTimer = 0;
+/** The profile that the video in the player was started for. */
+let playingFor = '';
 
 let panelOpen = false;
 let menu: 'audio' | 'subtitles' | 'skiptimes' | null = null;
@@ -86,16 +98,78 @@ let nextOnlyOffer = false;
 let nextInfo: { file: string; known: boolean; next?: Place } | undefined;
 let nextAskedFor = '';
 
-const library = new LibraryScreens(
-  stage,
-  (request) => void openFile(request),
-  () => {
+const profiles = new ProfileScreens(stage, () => show('ready'));
+
+/** Each profile gets screens of its own, so that nothing of another one can stay behind in them. */
+function makeLibrary(): LibraryScreens {
+  const made: LibraryScreens = new LibraryScreens(
+    stage,
+    (request) => void openFile(request),
+    () => {
+      if (made !== library) return;
+      isStarting = false;
+      if (screen === 'ready' && !code) draw();
+    },
+    (request) => void addStream(request),
+    () => void refresh(),
+    openProfiles,
+  );
+  return made;
+}
+
+let library = makeLibrary();
+
+function openProfiles(): void {
+  profiles.open('list');
+  show('profiles');
+}
+
+/** Asks who is watching. */
+function ask(): void {
+  clearTimeout(askTimer);
+  // The service has not answered yet, and its first answer asks.
+  if (!profiles.current) return;
+  hasAsked = true;
+  if (profiles.all.length < 2 || screen !== 'ready') return;
+  profiles.open('who');
+  show('who');
+}
+
+/** Another profile is on the screen now. The service has already saved where the video was. */
+function changeProfile(): void {
+  library.close();
+  library = makeLibrary();
+  player.stop();
+  forgetParts();
+  showNote('');
+  foundSubtitles = undefined;
+  cards = [];
+  retry = () => {};
+  panelOpen = false;
+  menu = null;
+  clearTimeout(nextTimer);
+  waitForLibrary();
+  screen = 'ready';
+}
+
+/** The icon stays until the library is here, but not forever. */
+function waitForLibrary(): void {
+  isStarting = true;
+  clearTimeout(startTimer);
+  startTimer = window.setTimeout(() => {
     isStarting = false;
-    if (screen === 'ready' && !code) draw();
-  },
-  (request) => void addStream(request),
-  () => void refresh(),
-);
+    if (screen === 'ready') draw();
+  }, START_LIMIT);
+}
+
+/** Whether an iPad or iPhone opened AirTV, to start a video in it. */
+function isHandover(): boolean {
+  try {
+    return JSON.parse((window.webOSSystem ?? window.PalmSystem)?.launchParams || '{}').handover === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Reloads the TV's library and Trakt history through the paired iPad or iPhone, with a new snapshot when it answers.
@@ -104,7 +178,9 @@ const library = new LibraryScreens(
 async function refresh(): Promise<void> {
   library.note = '';
   if (screen === 'ready' && !code) draw();
+  const { current } = profiles;
   const reply = await call(`${SERVICE}/refresh`);
+  if (current !== profiles.current) return;
   library.refreshExplore();
   if (screen !== 'ready' || code) return;
   library.note = reply.returnValue && reply.devices ? '' : reply.returnValue ? 'Connect your iPad or iPhone to refresh the library.' : 'The TV service is not responding.';
@@ -114,7 +190,7 @@ async function refresh(): Promise<void> {
 // Telling the service
 
 function report(extra: Partial<AppReport> = {}): void {
-  const body: AppReport = { visible: !document.hidden, state: player.state, ...extra };
+  const body: AppReport = { visible: !document.hidden, state: player.state, profile: player.job && playingFor, ...extra };
   void call(`${SERVICE}/report`, { report: body });
 }
 
@@ -160,13 +236,14 @@ setInterval(() => {
 
 // Actions
 
-function begin(handoff: Handoff): void {
+function begin(handoff: Handoff, profile = profiles.current): void {
   panelOpen = false;
   menu = null;
   skipTarget = null;
   forgetParts();
   library.leave();
   show('player');
+  playingFor = profile;
   player.open(handoff);
 }
 
@@ -175,8 +252,9 @@ async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> 
   player.stop();
   forgetParts();
   show('player');
+  const { current } = profiles;
   const reply = await call(`${SERVICE}/open`, { folder: '', ...request });
-  if (screen !== 'player' || player.job) return;
+  if (screen !== 'player' || player.job || current !== profiles.current) return;
   if (reply.returnValue) return begin(reply.handoff);
   problem = reply.reason ?? 'torbox';
   retry = () => void openFile(request);
@@ -246,8 +324,9 @@ async function addStream(request: StreamRequest): Promise<void> {
   forgetParts();
   addingTitle = request.title;
   show('adding');
+  const { current } = profiles;
   const reply = await call(`${SERVICE}/playStream`, request);
-  if (screen !== 'adding') return;
+  if (screen !== 'adding' || current !== profiles.current) return;
   if (reply.returnValue && reply.handoff) return begin(reply.handoff);
   problem = reply.reason ?? 'torbox';
   retry = () => void addStream(request);
@@ -256,7 +335,8 @@ async function addStream(request: StreamRequest): Promise<void> {
 
 function stop(): void {
   player.stop();
-  show('ready');
+  // Leaving AirTV does not answer the question who is watching.
+  show(screen === 'who' ? 'who' : 'ready');
 }
 
 function control({ action, value }: Control): void {
@@ -411,6 +491,7 @@ function draw(): void {
   if (screen === 'next') drawNext();
   if (screen === 'error') drawError();
   if (screen === 'adding') drawAdding();
+  if (screen === 'who' || screen === 'profiles') profiles.draw();
 }
 
 /** The wait while a chosen stream is added to TorBox. */
@@ -458,14 +539,19 @@ function drawReady(): void {
     );
     return index === Math.min(at, cards.length - 1) ? first(node) : node;
   });
+  const { active } = profiles;
   const hint = serviceFailed
     ? 'AirTV could not start fully. Close it and open it again.'
+    : active && !active.devices.length
+    ? `No iPhone or iPad is linked to ${active.name} yet. In AirTV on that device, open Settings, choose this TV, and then ${active.name}.`
     : 'Start a video on your iPad or iPhone, then tap the TV icon.';
+  const icon = active && button('who', openProfiles, avatar(active));
+  icon?.setAttribute('aria-label', `Profile: ${active!.name}`);
   replace(
     el(
       'main',
       'page',
-      el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', tvName)),
+      el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', tvName), icon),
       el('div', 'headline', el('h1', '', 'Ready to play'), el('p', '', hint)),
       el('section', '', ...(cards.length ? [el('h2', '', 'Continue Watching'), el('div', 'cards', ...row)] : [])),
     ),
@@ -800,6 +886,7 @@ function otherKey(key: string, isRepeat: boolean): void {
   else if (['left', 'right', 'up', 'down'].includes(key)) moveFocus(stage, key as Direction);
   else if (key === 'back') {
     if (code) void call(`${SERVICE}/cancelPairing`);
+    else if (screen === 'who' || screen === 'profiles') return void (profiles.back() || window.close());
     else if (screen === 'ready') window.close();
     else stop();
   }
@@ -840,6 +927,7 @@ document.addEventListener('keydown', (event) => {
     return library.move('down', false);
   }
   event.preventDefault();
+  if (isTyping && key === 'ok' && screen !== 'ready') return void (event.repeat || profiles.save());
   if (screen === 'player' && !code) playerKey(key);
   else if (screen === 'streams' && !code) streamsKey(key, event.repeat);
   else otherKey(key, event.repeat);
@@ -869,10 +957,15 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
   serviceFailed = false;
   switch (message.event) {
     case 'snapshot':
+      if (profiles.current && profiles.current !== message.profile) changeProfile();
+      profiles.all = message.profiles;
+      profiles.current = message.profile;
+      askFor(message.profile);
       ({ tvName, cards } = message);
-      Object.assign(library, { cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false });
+      if (!hasAsked && !isHandover()) ask();
+      Object.assign(library, { profile: profiles.active, cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false });
       library.setAddons(message.stremio ?? []);
-      if (screen === 'ready' && !code) draw();
+      if (['ready', 'who', 'profiles'].includes(screen) && !code) draw();
       void library.refresh(message.library, message.local);
       break;
     case 'look':
@@ -885,7 +978,8 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
       draw();
       break;
     case 'handoff':
-      begin(message.handoff);
+      hasAsked = true;
+      begin(message.handoff, message.profile);
       break;
     case 'control':
       control(message.control);
@@ -894,10 +988,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
 }
 
 draw();
-setTimeout(() => {
-  if (!isStarting) return;
-  isStarting = false;
-  if (screen === 'ready') draw();
-}, START_LIMIT);
+waitForLibrary();
+askTimer = window.setTimeout(() => hasAsked || ask(), HANDOVER_TIME);
 subscribe(`${SERVICE}/events`, receive);
 report();

@@ -395,7 +395,8 @@ export class SimulatedTV {
     return reply.json();
   }
 
-  async openApp() {
+  /** `launch` is what a device gives along when it opens the app. */
+  async openApp(launch) {
     this.browser ??= await chromium.launch({
       executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
       args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
@@ -429,6 +430,7 @@ export class SimulatedTV {
       this.streams.push(request);
       return null;
     });
+    if (launch) await page.addInitScript((params) => (window.webOSSystem = { launchParams: JSON.stringify(params) }), launch);
     await page.addInitScript((stand) => {
       // Chrome does not play Twitch's lists as the TV does.
       const { set: setSource, get: getSource } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');

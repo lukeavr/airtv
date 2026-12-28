@@ -1,12 +1,17 @@
-import type { Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
+import type { Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, Profile, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean }
-  | { event: 'look'; look: Appearance }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean; profile: string; profiles: ProfileCard[] }
+  | { event: 'look'; look?: Appearance }
   | { event: 'pairing'; code: string | null }
-  | { event: 'handoff'; handoff: Handoff }
+  | { event: 'handoff'; handoff: Handoff; profile: string }
   | { event: 'control'; control: Control };
+
+/** A profile, with the names of its iPads and iPhones. */
+export interface ProfileCard extends Profile {
+  devices: string[];
+}
 
 /** The next episode of a show, for Continue Watching. */
 export interface NextCard extends UpNextEpisode {
@@ -99,6 +104,8 @@ export interface ExplorePage {
 export interface AppReport {
   visible: boolean;
   state: PlaybackState;
+  /** The profile that the video in `state` was started for. */
+  profile?: string;
   started?: { file: string; position: number; loadTime: number };
   failed?: { file: string; reason: FailReason };
 }

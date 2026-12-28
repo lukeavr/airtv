@@ -7,12 +7,12 @@ import { version } from '../../app/static/appinfo.json';
 import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
 import { Hub } from './hub';
-import { itemOf, Library } from './library';
-import { LocalLibrary, localId } from './local';
+import { type Home, openHome } from './home';
+import { itemOf } from './library';
+import { localId } from './local';
 import { errorName, log, recentEvents } from './log';
 import { chapters } from './mkv';
 import { MovieDatabase } from './moviedb';
-import { Positions } from './positions';
 import { Skips } from './skips';
 import { type Config, DatabaseStore } from './store';
 import { Subtitles } from './subtitles';
@@ -20,7 +20,6 @@ import { addStream, allStreams, manifestName, normalizeAddon, StremioError } fro
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
 import { Twitch, TwitchError } from './twitch';
-import { UpNext } from './upnext';
 import { twitchChannel } from '../../../shared/twitch';
 
 const service = new Service('app.airtv.tv.service');
@@ -40,12 +39,11 @@ const callDatabase = (method: string, params: object): Promise<any> =>
 
 interface Running {
   hub: Hub;
-  config: Config;
-  positions: Positions;
-  library: Library;
-  local: LocalLibrary;
-  /** Saves the config after something outside the hub changed it. */
-  saveConfig: () => void;
+}
+
+/** What a method works with: the profile that was on the screen when it was asked. It stays that one, also when the TV changes to another. */
+interface Parts extends Running, Pick<Home, 'positions' | 'library' | 'local' | 'settings'> {
+  home: Home;
 }
 
 let running: Promise<Running> | undefined;
@@ -66,36 +64,28 @@ async function start(): Promise<Running> {
     await store.save('config', config);
   }
   const settings = config;
-  // A configuration from before addons existed has none yet.
-  settings.stremio ??= [];
-  const positions = new Positions(store, saved);
-  const library = new Library(store, saved);
-  const local = new LocalLibrary(store, saved);
+  const saveConfig = () => void store.save('config', settings);
+  const stand = process.env.AIRTV_TRAKT;
   let discovery: Discovery | undefined;
-  const hub = new Hub(
+  const hub: Hub = new Hub(
     settings,
-    positions,
-    library,
-    new UpNext(store, saved),
-    local,
+    (profile) => {
+      const home = openHome(profile, store, saved, settings, saveConfig);
+      home.trakt = new Trakt(home.store, home.store.saved, () => hub.look(home), () => hub.traktChanged(home), stand, stand);
+      return home;
+    },
     store.kind,
     version,
-    () => void store.save('config', settings),
+    saveConfig,
     (name) => discovery?.rename(name),
   );
-  const stand = process.env.AIRTV_TRAKT;
-  hub.trakt = new Trakt(store, saved, () => hub.look(), () => hub.traktChanged(), stand, stand);
   hub.twitch = twitch;
-  hub.appearance = saved.get('appearance');
-  hub.saveAppearance = (appearance) => void store.save('appearance', appearance);
-  hub.online = saved.get('online');
-  hub.saveOnline = (online) => void store.save('online', online);
   await hub.listen();
   discovery = new Discovery(settings.tvId, settings.tvName, hub.port);
   discovery.start();
   // Without this, the TV stops the service soon after the app closes.
   service.activityManager.create('airtv', () => {});
-  return { hub, config: settings, positions, library, local, saveConfig: () => void store.save('config', settings) };
+  return { hub };
 }
 
 /** Starts the service once. A failed start can be tried again. */
@@ -110,11 +100,19 @@ function ready(): Promise<Running> {
   return running;
 }
 
-/** Registers a method that answers with a promise. */
-function method(name: string, work: (parts: Running, payload: any) => Promise<object | void> | object | void): void {
+/**
+ * Registers a method that answers with a promise. The app says which profile it shows. When another one has just taken over,
+ * what was asked for the old one is refused.
+ */
+function method(name: string, work: (parts: Parts, payload: any) => Promise<object | void> | object | void): void {
   service.register(name, async (message) => {
     try {
-      const reply = await work(await ready(), message.payload ?? {});
+      const { hub } = await ready();
+      const payload = message.payload ?? {};
+      const { home } = hub;
+      if (payload.profile !== undefined && payload.profile !== home.profile.id) throw Object.assign(new Error('profile'), { code: 'PROFILE' });
+      const { positions, library, local, settings } = home;
+      const reply = await work({ hub, home, positions, library, local, settings }, payload);
       message.respond({ returnValue: true, ...reply });
     } catch (error) {
       log(`${name} failed: ${errorName(error)}`);
@@ -149,10 +147,20 @@ method('report', ({ hub }, payload) => hub.report(payload.report));
 
 method('cancelPairing', ({ hub }) => hub.cancelPairing());
 
+// Profiles. The app gets a new snapshot after each change.
+
+method('chooseProfile', ({ hub }, { id }) => hub.chooseProfile(String(id)));
+
+method('addProfile', ({ hub }, { name }) => ({ id: hub.addProfile(name) }));
+
+method('renameProfile', ({ hub }, { id, name }) => hub.renameProfile(String(id), name));
+
+method('removeProfile', ({ hub }, { id }) => hub.removeProfile(String(id)));
+
 /** Starts a video that the TV already knows, with a link it asks for itself. */
-method('open', async ({ hub, config, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
+method('open', async ({ hub, home, settings, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
   const channel = twitchChannel(file);
-  const link = channel ? await twitch.address(channel) : await torbox.link(file, config.torboxKey);
+  const link = channel ? await twitch.address(channel) : await torbox.link(file, settings.torboxKey);
   const known = positions.get(file);
   const handoff: Handoff = {
     file,
@@ -167,9 +175,9 @@ method('open', async ({ hub, config, positions }, { file, title, folder, positio
     next: next ?? known?.extras?.next ?? [],
     tracks: known?.extras?.tracks ?? NO_TRACKS,
     deviceName: known?.device ?? '',
-    source: source ?? config.sources?.[file],
+    source: source ?? settings.sources?.[file],
   };
-  hub.playing(handoff);
+  hub.playing(home, handoff);
   return { handoff };
 });
 
@@ -180,24 +188,24 @@ method('library', ({ library }, { from }) => library.page(Number(from) || 0));
 method('local', ({ local }, { from }) => local.page(Number(from) || 0));
 
 /** Adds a title to the local library, or removes it. Nothing changes in TorBox. */
-method('keep', async ({ hub, library }, { title, isIn }) => {
+method('keep', async ({ hub, home, library }, { title, isIn }) => {
   const id = localId(title?.id);
   if (!id) return;
-  if (!isIn) return hub.keep({ ...title, id }, false);
+  if (!isIn) return hub.keep(home, { ...title, id }, false);
   // Trakt only gives the name of a show. Anything else has its picture, and does not have to wait.
   const known = title.poster && title.genres ? title : { ...title, ...(await movies.title(id, library.movieKey)) };
-  hub.keep({ ...known, id }, true);
+  hub.keep(home, { ...known, id }, true);
   // A list in Explore does not say what a title is about, which is one of the filters.
-  if (!known.themes) void movies.title(id, library.movieKey).then((details) => details && hub.learn(id, details));
+  if (!known.themes) void movies.title(id, library.movieKey).then((details) => details && hub.learn(home, id, details));
 });
 
-method('showLibrary', ({ hub }, { source }) => hub.showLibrary(source === 'torbox' ? 'torbox' : 'local'));
+method('showLibrary', ({ hub, home }, { source }) => hub.showLibrary(home, source === 'torbox' ? 'torbox' : 'local'));
 
 /** Marks files as watched or not, in this order, so that the last one is the newest. */
-method('mark', ({ hub }, { files, watched }) => hub.mark(files, !!watched));
+method('mark', ({ hub, home }, { files, watched }) => hub.mark(home, files, !!watched));
 
 /** Removes the next episode of a show from Continue Watching. */
-method('hideNext', ({ hub }, { show }) => hub.hideNext(Number(show)));
+method('hideNext', ({ hub, home }, { show }) => hub.hideNext(home, Number(show)));
 
 method('watched', ({ positions }) => ({ watched: positions.all() }));
 
@@ -205,9 +213,9 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 
 /** The parts of a video that can be skipped. A video that came from an addon has its title in the saved sources. */
-method('skips', async ({ library, config }, { file, link, duration }) => {
+method('skips', async ({ library, settings }, { file, link, duration }) => {
   const id = String(file);
-  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  const item = library.item(id) ?? itemOf(settings.sources?.[id]);
   return {
     parts: await skips.parts({
       file: id,
@@ -220,8 +228,8 @@ method('skips', async ({ library, config }, { file, link, duration }) => {
 });
 
 /** The episode after the one playing, when The Movie Database knows it. */
-method('next', async ({ library, config }, { file }) => {
-  const item = library.item(String(file)) ?? itemOf(config.sources?.[String(file)]);
+method('next', async ({ library, settings }, { file }) => {
+  const item = library.item(String(file)) ?? itemOf(settings.sources?.[String(file)]);
   return await movies.next(item, library.movieKey);
 });
 
@@ -235,41 +243,41 @@ method('refresh', ({ hub }) => {
 // Stremio addons
 
 /** The addons kept on the TV. */
-method('addons', ({ config }) => ({ addons: config.stremio ?? [] }));
+method('addons', ({ settings }) => ({ addons: settings.stremio ?? [] }));
 
 /** Checks a new addon's address and name, and keeps it. Returns the addon's name. */
-method('addAddon', async ({ config, saveConfig }, { address }) => {
+method('addAddon', async ({ settings, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
   if (!normalized) throw new StremioError('badUrl');
-  const existing = (config.stremio ?? []).find((addon) => addon.address === normalized);
+  const existing = (settings.stremio ?? []).find((addon) => addon.address === normalized);
   if (existing?.name) return { address: normalized, name: existing.name };
   const name = await manifestName(normalized);
-  config.stremio = [...(config.stremio ?? []).filter((addon) => addon.address !== normalized), { address: normalized, name }];
-  saveConfig();
+  settings.stremio = [...(settings.stremio ?? []).filter((addon) => addon.address !== normalized), { address: normalized, name }];
+  home.saveSettings();
   return { address: normalized, name };
 });
 
 /** Forgets an addon. */
-method('removeAddon', ({ config, saveConfig }, { address }) => {
+method('removeAddon', ({ settings, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
-  config.stremio = (config.stremio ?? []).filter((addon) => addon.address !== normalized);
-  saveConfig();
+  settings.stremio = (settings.stremio ?? []).filter((addon) => addon.address !== normalized);
+  home.saveSettings();
 });
 
 /** Asks an addon for its manifest again, to show its name or why it did not answer. */
-method('testAddon', async ({ config, saveConfig }, { address }) => {
+method('testAddon', async ({ settings, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
   if (!normalized) throw new StremioError('badUrl');
   const name = await manifestName(normalized);
-  const found = (config.stremio ?? []).find((addon) => addon.address === normalized);
+  const found = (settings.stremio ?? []).find((addon) => addon.address === normalized);
   if (found) found.name = name;
-  saveConfig();
+  home.saveSettings();
   return { name };
 });
 
 /** The streams the addons offer for one title, with what went wrong for each. */
-method('streams', async ({ config, library }, { id, season, episode }) => {
-  const addons = config.stremio ?? [];
+method('streams', async ({ settings, library }, { id, season, episode }) => {
+  const addons = settings.stremio ?? [];
   if (!addons.length) return { streams: [], problems: [] };
   const imdb = await movies.imdb(String(id ?? ''), library.movieKey);
   const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id ?? '')) ?? [];
@@ -286,7 +294,7 @@ method('streams', async ({ config, library }, { id, season, episode }) => {
 });
 
 /** Adds a chosen stream to TorBox, waits for its video, and starts it with a link the TV asks for. */
-method('playStream', async ({ config, hub, positions }, { stream, title, id, name, season, episode, audio, subtitle }: {
+method('playStream', async ({ settings, hub, home, positions }, { stream, title, id, name, season, episode, audio, subtitle }: {
   stream: StreamOffer;
   id?: string;
   title?: string;
@@ -299,10 +307,10 @@ method('playStream', async ({ config, hub, positions }, { stream, title, id, nam
   if (!stream || typeof stream.magnet !== 'string' || typeof stream.hash !== 'string' || !/^[a-f0-9]{40}$/i.test(stream.hash)) {
     throw Object.assign(new Error('bad stream'), { code: 'BAD_STREAM' });
   }
-  if (!config.torboxKey) throw new TorBoxError('noKey', 'NO_KEY');
-  const playable = await addStream(torbox, stream, config.torboxKey);
+  if (!settings.torboxKey) throw new TorBoxError('noKey', 'NO_KEY');
+  const playable = await addStream(torbox, stream, settings.torboxKey);
   const file = `torrent:${playable.torrent.id}:${playable.file.id}`;
-  const link = await torbox.link(file, config.torboxKey);
+  const link = await torbox.link(file, settings.torboxKey);
   // A video that was played before carries on from where it was left.
   const known = positions.get(file);
   const source: StreamSource | undefined = /^(movie|show):\d+(?:@\d+)?$/.test(String(id ?? ''))
@@ -324,7 +332,7 @@ method('playStream', async ({ config, hub, positions }, { stream, title, id, nam
     deviceName: known?.device ?? '',
     source,
   };
-  hub.playing(handoff);
+  hub.playing(home, handoff);
   return { handoff };
 });
 
@@ -332,23 +340,23 @@ method('playStream', async ({ config, hub, positions }, { stream, title, id, nam
 method('explore', ({ library }, { query, page }) => movies.explore(query, Number(page) || 1, library.movieKey));
 
 /** Gives a new link if the old one is refused. */
-method('renew', async ({ config }, { file, link }) => {
+method('renew', async ({ settings }, { file, link }) => {
   const channel = twitchChannel(file);
   if (channel) return { refused: true, link: await twitch.address(channel) };
   if (!(await torbox.isRefused(link))) return { refused: false };
-  return { refused: true, link: await torbox.link(file, config.torboxKey) };
+  return { refused: true, link: await torbox.link(file, settings.torboxKey) };
 });
 
 /** The text of a separate subtitle file, or of one found online. */
-method('subtitles', async ({ config }, { file }) => {
+method('subtitles', async ({ settings }, { file }) => {
   const web = readWebSubtitle(String(file));
-  return { text: web ? await subtitles.text(web.file) : await torbox.subtitles(file, config.torboxKey) };
+  return { text: web ? await subtitles.text(web.file) : await torbox.subtitles(file, settings.torboxKey) };
 });
 
 /** English subtitles for the movie or episode in a video, best first. */
-method('findSubtitles', async ({ library, config }, { file, link, folder, duration }) => {
+method('findSubtitles', async ({ library, settings }, { file, link, folder, duration }) => {
   const id = String(file);
-  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  const item = library.item(id) ?? itemOf(settings.sources?.[id]);
   const imdb = item && (await movies.imdb(`${item.kind}:${item.number}`, library.movieKey));
   const name = library.title(id)?.files.find((other) => other.file === id)?.name ?? String(folder ?? '');
   return { found: await subtitles.find(item, imdb, { file: id, link: String(link ?? ''), name, duration: Number(duration) || 0 }) };

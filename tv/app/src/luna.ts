@@ -9,12 +9,22 @@ interface Bridge {
 declare global {
   interface Window {
     PalmServiceBridge?: new () => Bridge;
-    webOSSystem?: { activate?(): void };
-    PalmSystem?: { activate?(): void };
+    webOSSystem?: { activate?(): void; launchParams?: string };
+    PalmSystem?: { activate?(): void; launchParams?: string };
   }
 }
 
 export const SERVICE = 'luna://app.airtv.tv.service';
+
+/** The profile on the screen. The service refuses what was asked for another one, when the profile has just changed. */
+let profile = '';
+
+export function askFor(id: string): void {
+  profile = id;
+}
+
+/** These are not about what a profile has. */
+const FOR_ALL = /\/(?:report|cancelPairing|log|\w+Profile)$/;
 
 // Kept here until they answer, because the TV drops a bridge that nothing refers to.
 const bridges = new Set<Bridge>();
@@ -40,8 +50,9 @@ function open(uri: string, params: object, receive: (reply: any, bridge: Bridge)
 
 /** One question, one answer. Check `returnValue` in the reply. */
 export function call(uri: string, params: object = {}): Promise<any> {
+  const all = profile && uri.startsWith(`${SERVICE}/`) && !FOR_ALL.test(uri) ? { ...params, profile } : params;
   return new Promise((resolve) => {
-    open(uri, params, (reply, bridge) => {
+    open(uri, all, (reply, bridge) => {
       bridges.delete(bridge);
       resolve(reply);
     });

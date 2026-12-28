@@ -2,28 +2,34 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport, LibrarySource, NextCard } from '../../../shared/internal';
-import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type Online, type PlaybackState, type PositionRecord, type Title, VERSION } from '../../../shared/protocol';
+import { type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type PlaybackState, type PositionRecord, type Title, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
-import { itemOf, type Library } from './library';
-import { type LocalLibrary, MESSAGE_SIZE } from './local';
+import { cleanName, type Home, MAX_PROFILES, newGroup, newProfile } from './home';
+import { itemOf } from './library';
+import { MESSAGE_SIZE } from './local';
 import { log } from './log';
-import { type Positions, Viewing } from './positions';
-import type { Config, Extras } from './store';
-import type { Look, Trakt } from './trakt';
+import { Viewing } from './positions';
+import { type Config, type Device, type Extras, FIRST, type StoredProfile } from './store';
+import type { Look } from './trakt';
 import { isLive, twitchChannel } from '../../../shared/twitch';
 import { type Twitch, TwitchError } from './twitch';
-import type { UpNext } from './upnext';
 
 const PORTS = [8766, 8767, 8768, 8769, 8770];
 const CODE_LIFE = 2 * 60 * 1000;
 const CODE_TRIES = 5;
-const MAX_DEVICES = 10;
+const MAX_DEVICES = 20;
 const CHECK_EVERY = 10000;
 const SAVE_EVERY = 5000;
 
 interface Link {
   socket: WebSocket;
   deviceId?: string;
+  /** Its profile. Left out until one is chosen: nothing is shared with the device before that. */
+  home?: Home;
+  /** Its profile has changed, so it has to connect again. Whatever it still sends belongs to the old one. */
+  isOver?: boolean;
+  /** What it was told last about another profile's video. */
+  busy?: string;
   missed: number;
   /** Add this to one of the device's times to get the TV's time. */
   offset: number;
@@ -38,7 +44,7 @@ interface Pairing {
   timer: NodeJS.Timeout;
 }
 
-/** Connects iPads and iPhones with the TV app, and remembers positions. */
+/** Connects iPads and iPhones with the TV app, and remembers positions, for each profile by itself. */
 export class Hub {
   port = 0;
   private links = new Set<Link>();
@@ -53,28 +59,28 @@ export class Hub {
   private finished?: PositionRecord;
   /** The iPad or iPhone has taken this video back, or its play has been told. */
   private isTold = false;
-  trakt?: Trakt;
   twitch?: Twitch;
   /** Goes up with every handoff and stop, so that a late answer from Twitch is ignored. */
   private asked = 0;
-  /** The accent and wallpaper that a device sent last. */
-  appearance?: Appearance;
-  saveAppearance: (appearance: Appearance) => void = () => {};
-  /** The online services that a device switched on or off last. */
-  online?: Online;
-  saveOnline: (online: Online) => void = () => {};
+  private homes: Home[];
+  /** The profile that is on the screen. What plays belongs to it. */
+  home: Home;
 
   constructor(
     private config: Config,
-    private positions: Positions,
-    private library: Library,
-    private upNext: UpNext,
-    private local: LocalLibrary,
+    private open: (profile: StoredProfile) => Home,
     private storage: string,
     private appVersion: string,
     private saveConfig: () => void,
     private renamed: (name: string) => void,
-  ) {}
+  ) {
+    if (!config.profiles?.length) {
+      config.profiles = [newProfile([], '', FIRST)];
+      saveConfig();
+    }
+    this.homes = config.profiles.map(open);
+    this.home = this.homes.find(({ profile }) => profile.id === config.active) ?? this.homes[0];
+  }
 
   // Network
 
@@ -118,7 +124,7 @@ export class Hub {
       }
       if (!message || typeof message.type !== 'string') return this.refuse(link, 'badMessage');
       if (message.v !== VERSION) return this.refuse(link, 'version', message.id);
-      this.receive(link, message.type, message.body ?? {}, message.id);
+      if (!link.isOver) this.receive(link, message.type, message.body ?? {}, message.id);
     });
   }
 
@@ -142,8 +148,33 @@ export class Hub {
     link.socket.close();
   }
 
-  private broadcast(type: string, body: object, except?: Link): void {
-    for (const link of this.links) if (link.deviceId && link !== except) this.send(link, type, body);
+  /** The connected devices of a profile. */
+  private devices(home: Home, except?: Link): Link[] {
+    return Array.from(this.links).filter((link) => link.deviceId && !link.isOver && link.home === home && link !== except);
+  }
+
+  private broadcast(home: Home, type: string, body: object, except?: Link): void {
+    for (const link of this.devices(home, except)) this.send(link, type, body);
+  }
+
+  /** The devices of other profiles only hear that the TV is in use, and by whom. */
+  private stateFor(home?: Home): PlaybackState {
+    if (home === this.home) return this.state;
+    return this.isBusy ? { ...IDLE, busy: this.home.profile.name } : IDLE;
+  }
+
+  private get isBusy(): boolean {
+    return !['idle', 'ended', 'error'].includes(this.state.status);
+  }
+
+  private sendState(): void {
+    for (const link of this.links) {
+      if (!link.deviceId || link.isOver) continue;
+      const state = this.stateFor(link.home);
+      if (link.home !== this.home && link.busy === (state.busy ?? '')) continue;
+      link.busy = link.home === this.home ? undefined : state.busy ?? '';
+      this.send(link, 'state', state);
+    }
   }
 
   // Messages from an iPad or iPhone
@@ -153,47 +184,53 @@ export class Hub {
     if (type === 'pair.code') return this.checkCode(link, body, id);
     if (type === 'hello') return this.welcome(link, body, id);
     if (!link.deviceId) return this.refuse(link, 'notPaired', id);
+    if (type === 'profile.set') return this.chooseFor(link, body, id);
+    if (type === 'device.forget') return this.forget(link);
+    const { home } = link;
+    if (!home) {
+      if (type === 'handoff') this.send(link, 'failed', { file: body.file, reason: 'noProfile' }, id);
+      return;
+    }
     switch (type) {
       case 'key.set':
-        this.config.torboxKey = String(body.torboxKey ?? '');
-        this.saveConfig();
-        this.sendSnapshot();
-        return;
+        home.settings.torboxKey = String(body.torboxKey ?? '');
+        home.saveSettings();
+        return this.sendSnapshot(home);
       case 'handoff':
-        return this.handOff(link, body, id);
+        return this.handOff(link, home, body, id);
       case 'control':
+        // What plays belongs to another profile.
+        if (home !== this.home) return;
         if (body.action === 'stop') this.asked += 1;
         if (body.action === 'stop' && body.value === 'moved') {
           // The iPad carries on with this video, so its end is told from there.
           this.isTold = true;
-          this.trakt?.handedOver();
+          home.trakt?.handedOver();
         }
         if (this.appOpen) this.app?.({ event: 'control', control: body });
         return;
       case 'trakt.set':
-        return this.trakt?.signIn(body);
+        return home.trakt?.signIn(body);
       case 'stremio.set':
-        return this.setStremio(body.addons);
+        return this.setStremio(home, body.addons);
       case 'look.set':
-        return this.setAppearance(body);
+        return this.setAppearance(home, body);
       case 'online.set':
-        return this.setOnline(body);
+        return this.setOnline(home, body);
       case 'library':
-        if (this.library.receive(link, body)) this.sendSnapshot();
+        if (home.library.receive(link, body)) this.sendSnapshot(home);
         return;
       case 'upnext':
-        if (!this.upNext.merge(body)) return;
-        this.sendSnapshot();
-        return this.broadcast('upnext', this.upNext.list, link);
+        if (!home.upNext.merge(body)) return;
+        this.sendSnapshot(home);
+        return this.broadcast(home, 'upnext', home.upNext.list, link);
       case 'local':
-        return this.receiveLocal(link, body.entries);
+        return this.receiveLocal(link, home, body.entries);
       case 'positions':
-        return this.receivePositions(link, body.records);
+        return this.receivePositions(link, home, body.records);
       case 'tv.rename':
         this.rename(String(body.tvName ?? ''));
         return;
-      case 'device.forget':
-        return this.forget(link);
     }
   }
 
@@ -203,6 +240,10 @@ export class Hub {
     if (!device || !timingSafeEqual(given, Buffer.from(device.secretHash))) return this.refuse(link, 'notPaired', id);
     link.deviceId = device.id;
     link.offset = Number.isFinite(body.time) ? Date.now() - body.time : 0;
+    const home = this.homeOf(device);
+    link.home = home;
+    const state = this.stateFor(home);
+    link.busy = home === this.home ? undefined : state.busy ?? '';
     this.send(
       link,
       'welcome',
@@ -210,20 +251,128 @@ export class Hub {
         tvName: this.config.tvName,
         appVersion: this.appVersion,
         time: Date.now(),
-        state: this.state,
+        state,
         appOpen: this.appOpen,
-        hasKey: this.config.torboxKey !== '',
         storage: this.storage,
-        library: this.library.version,
-        trakt: this.trakt?.isSignedIn ?? false,
-        stremio: this.config.stremio ?? [],
-        look: this.appearance?.changed ?? 0,
+        // Without a profile, nothing is asked from the device yet.
+        hasKey: !home || home.settings.torboxKey !== '',
+        library: home?.library.version ?? '',
+        trakt: home?.trakt?.isSignedIn ?? false,
+        stremio: home?.settings.stremio ?? [],
+        look: home?.appearance?.changed ?? 0,
+        ...this.profilesFor(home),
       },
       id,
     );
-    this.sendPositions(link, this.positions.receivedSince(Number(body.lastSync) || 0));
-    if (this.upNext.list.read) this.send(link, 'upnext', this.upNext.list);
-    this.sendLocal(link, this.local.all);
+    if (!home) return;
+    this.sendPositions(link, home.positions.receivedSince(Number(body.lastSync) || 0));
+    if (home.upNext.list.read) this.send(link, 'upnext', home.upNext.list);
+    this.sendLocal(link, home.local.all);
+  }
+
+  // Profiles
+
+  private homeOf(device: Device): Home | undefined {
+    return this.homes.find(({ profile }) => profile.id === (device.profile ?? FIRST));
+  }
+
+  private profilesFor(home?: Home): object {
+    return { profiles: this.homes.map(({ card }) => card), profile: home?.card, group: home?.profile.group };
+  }
+
+  /** After a change to the names, the number of profiles or a key. */
+  private profilesChanged(): void {
+    this.config.profiles = this.homes.map(({ profile }) => profile);
+    this.config.active = this.home.profile.id;
+    this.saveConfig();
+    this.sendSnapshot();
+    for (const link of this.links) if (link.deviceId && !link.isOver) this.send(link, 'profiles', this.profilesFor(link.home));
+  }
+
+  private add(name: unknown): Home | undefined {
+    if (this.homes.length >= MAX_PROFILES) return undefined;
+    // An ID is never used again, so nothing of a removed profile can come back in a new one.
+    const home = this.open(newProfile(this.homes.map(({ profile }) => profile), cleanName(name), randomBytes(6).toString('hex')));
+    this.homes.push(home);
+    return home;
+  }
+
+  /** Makes a profile, from the TV itself. */
+  addProfile(name: unknown): string | undefined {
+    const home = this.add(name);
+    if (home) this.profilesChanged();
+    return home?.profile.id;
+  }
+
+  renameProfile(id: string, name: unknown): void {
+    const home = this.homes.find(({ profile }) => profile.id === id);
+    const clean = cleanName(name);
+    if (!home || !clean) return;
+    home.profile.name = clean;
+    this.profilesChanged();
+    this.sendState();
+  }
+
+  chooseProfile(id: string): void {
+    const home = this.homes.find(({ profile }) => profile.id === id);
+    if (home) this.switchTo(home);
+  }
+
+  /** Removes a profile with all it had on this TV, and unlinks its devices from it. The last one stays. */
+  removeProfile(id: string): void {
+    const home = this.homes.find(({ profile }) => profile.id === id);
+    if (!home || this.homes.length < 2) return;
+    if (home === this.home) this.switchTo(this.homes.find((other) => other !== home)!);
+    this.homes = this.homes.filter((other) => other !== home);
+    // Each of them chooses again, also when one profile is left. Otherwise its history would end up with someone else's.
+    for (const device of this.config.devices) if ((device.profile ?? FIRST) === id) device.profile = '';
+    const links = this.devices(home);
+    home.erase();
+    this.profilesChanged();
+    links.forEach((link) => this.end(link));
+  }
+
+  /** The device connects again, for its new profile. */
+  private end(link: Link): void {
+    link.isOver = true;
+    link.socket.close();
+  }
+
+  /**
+   * Puts another profile on the screen. What played before is saved for the old one first. The app gets the new profile before anything else,
+   * and its reports say which profile they are about, so a late one about the old video changes nothing.
+   */
+  private switchTo(home: Home): void {
+    if (home === this.home) return;
+    this.savePosition();
+    this.tellFinished();
+    this.asked += 1;
+    this.finished = undefined;
+    this.isTold = false;
+    this.current = undefined;
+    this.state = IDLE;
+    this.viewing = new Viewing(false);
+    this.home = home;
+    this.config.active = home.profile.id;
+    this.saveConfig();
+    this.sendSnapshot();
+    this.sendAppearance();
+    this.sendState();
+  }
+
+  /** A device chooses its profile, or makes one. */
+  private chooseFor(link: Link, body: any, id: string): void {
+    const device = this.config.devices.find((known) => known.id === link.deviceId);
+    const isNew = typeof body.name === 'string';
+    const home = isNew ? this.add(body.name) : this.homes.find(({ profile }) => profile.id === body.id);
+    if (!device || !home) return this.send(link, 'error', { code: 'profile' }, id);
+    const old = this.homeOf(device);
+    device.profile = home.profile.id;
+    // The old profile's devices no longer recognise this one.
+    if (old && old !== home) old.profile.group = newGroup();
+    this.send(link, 'profile.done', { profile: home.card }, id);
+    for (const other of Array.from(this.links)) if (other.deviceId === device.id) this.end(other);
+    this.profilesChanged();
   }
 
   // The local library
@@ -233,90 +382,92 @@ export class Hub {
     for (let start = 0; start < own.length; start += MESSAGE_SIZE) this.send(link, 'local', { entries: own.slice(start, start + MESSAGE_SIZE) });
   }
 
-  private receiveLocal(link: Link, entries: unknown): void {
+  private receiveLocal(link: Link, home: Home, entries: unknown): void {
     if (!Array.isArray(entries)) return;
     const shifted = entries.slice(0, MESSAGE_SIZE).map((entry) => ({ ...entry, changed: Math.min(entry?.changed + link.offset, Date.now()) }));
-    this.localChanged(this.local.merge(shifted), link);
+    this.localChanged(home, home.local.merge(shifted), link);
   }
 
-  /** Draws the library again, and tells every device what was new. */
-  private localChanged(entries: LocalEntry[], except?: Link): void {
+  /** Draws the library again, and tells the profile's devices what was new. */
+  private localChanged(home: Home, entries: LocalEntry[], except?: Link): void {
     if (!entries.length) return;
-    this.sendSnapshot();
-    for (const link of this.links) if (link.deviceId && link !== except) this.sendLocal(link, entries);
+    this.sendSnapshot(home);
+    for (const link of this.devices(home, except)) this.sendLocal(link, entries);
   }
 
   /** Adds a title to the local library on this TV, or removes it. */
-  keep(title: Title, isIn: boolean): void {
-    this.localChanged(this.local.set(title, isIn));
+  keep(home: Home, title: Title, isIn: boolean): void {
+    this.localChanged(home, home.local.set(title, isIn));
   }
 
   /** What the filters need, once it has been looked up. */
-  learn(id: string, details: Partial<Title>): void {
-    this.localChanged(this.local.learn(id, details));
+  learn(home: Home, id: string, details: Partial<Title>): void {
+    this.localChanged(home, home.local.learn(id, details));
   }
 
   /** Chooses the library that this TV shows. */
-  showLibrary(source: LibrarySource): void {
-    this.local.show(source);
-    this.sendSnapshot();
+  showLibrary(home: Home, source: LibrarySource): void {
+    home.local.show(source);
+    this.sendSnapshot(home);
   }
 
   /** Takes the look of a device, unless another device's look was changed later. */
-  private setAppearance({ accent, onAccent, picture, art, changed }: any): void {
+  private setAppearance(home: Home, { accent, onAccent, picture, art, changed }: any): void {
     const isColour = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
-    if (!isColour(accent) || !isColour(onAccent) || !Number.isFinite(changed) || changed <= (this.appearance?.changed ?? 0)) return;
+    if (!isColour(accent) || !isColour(onAccent) || !Number.isFinite(changed) || changed <= (home.appearance?.changed ?? 0)) return;
     // It ends up in the app's styles, so nothing but Base64 is taken.
     const isPicture = typeof picture === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(picture);
-    this.appearance = { accent, onAccent, picture: isPicture ? picture : '', art: art !== false, changed };
-    this.saveAppearance(this.appearance);
-    this.sendAppearance();
+    home.appearance = { accent, onAccent, picture: isPicture ? picture : '', art: art !== false, changed };
+    void home.store.save('appearance', home.appearance);
+    if (home === this.home) this.sendAppearance();
   }
 
   /** Shows or hides the YouTube button, unless another device chose later. */
-  private setOnline({ youTube, changed }: any): void {
-    if (typeof youTube !== 'boolean' || !Number.isFinite(changed) || changed <= (this.online?.changed ?? 0)) return;
-    this.online = { youTube, changed };
-    this.saveOnline(this.online);
-    this.sendSnapshot();
+  private setOnline(home: Home, { youTube, changed }: any): void {
+    if (typeof youTube !== 'boolean' || !Number.isFinite(changed) || changed <= (home.online?.changed ?? 0)) return;
+    home.online = { youTube, changed };
+    void home.store.save('online', home.online);
+    this.sendSnapshot(home);
   }
 
   private sendAppearance(): void {
-    if (this.appearance) this.app?.({ event: 'look', look: this.appearance });
+    this.app?.({ event: 'look', look: this.home.appearance });
   }
 
-  private handOff(link: Link, body: Handoff, id: string): void {
+  private handOff(link: Link, home: Home, body: Handoff, id: string): void {
     if (!this.app || !this.appOpen) return this.send(link, 'failed', { file: body.file, reason: 'appClosed' }, id);
+    if (home !== this.home && this.isBusy && body.replaces !== true) return this.send(link, 'failed', { file: body.file, reason: 'busy' }, id);
+    this.switchTo(home);
     const asked = ++this.asked;
     const channel = twitchChannel(body.file);
-    if (channel) return void this.handOffChannel(body, channel, asked);
-    this.rememberSource(body);
+    if (channel) return void this.handOffChannel(home, body, channel, asked);
+    this.rememberSource(home, body);
     this.start(body);
-    this.app({ event: 'handoff', handoff: body });
+    this.app({ event: 'handoff', handoff: body, profile: home.profile.id });
   }
 
   /** A live channel comes without a link, because Twitch gives each device its own. */
-  private async handOffChannel(body: Handoff, channel: string, asked: number): Promise<void> {
+  private async handOffChannel(home: Home, body: Handoff, channel: string, asked: number): Promise<void> {
     try {
       const link = await this.twitch!.address(channel);
       if (asked !== this.asked || !this.app) return;
       const handoff: Handoff = { ...body, link, position: 0, duration: 0, playAt: undefined };
       this.start(handoff);
-      this.app({ event: 'handoff', handoff });
+      this.app({ event: 'handoff', handoff, profile: home.profile.id });
     } catch (error) {
       if (asked !== this.asked) return;
       log(`Twitch: ${error instanceof TwitchError ? error.code : 'error'}`);
-      this.broadcast('failed', { file: body.file, reason: error instanceof TwitchError ? error.reason : 'twitch' });
+      this.broadcast(home, 'failed', { file: body.file, reason: error instanceof TwitchError ? error.reason : 'twitch' });
     }
   }
 
   /** Keeps where a video that is not in the library came from, so that its skip times and next episode can be found. */
-  private rememberSource(video: Handoff): void {
+  private rememberSource(home: Home, video: Handoff): void {
     if (!video.source) return;
-    const sources = this.config.sources ?? {};
+    const sources = home.settings.sources ?? {};
     if (JSON.stringify(sources[video.file]) === JSON.stringify(video.source)) return;
-    this.config.sources = { ...sources, [video.file]: video.source };
-    this.saveConfig();
+    home.settings.sources = { ...sources, [video.file]: video.source };
+    home.saveSettings();
   }
 
   // Positions
@@ -326,62 +477,62 @@ export class Hub {
     this.send(link, 'positions', { records: own });
   }
 
-  private receivePositions(link: Link, records: unknown): void {
+  private receivePositions(link: Link, home: Home, records: unknown): void {
     if (!Array.isArray(records)) return;
     const accepted = records
       .slice(0, 500)
       .filter((record) => record && typeof record.file === 'string' && Number.isFinite(record.position) && Number.isFinite(record.changed))
       .map((record) => ({ ...record, changed: Math.min(record.changed + link.offset, Date.now()) }))
-      .filter((record) => this.positions.put(record));
+      .filter((record) => home.positions.put(record));
     if (!accepted.length) return;
-    this.sendSnapshot();
-    for (const other of this.links) if (other.deviceId && other !== link) this.sendPositions(other, accepted);
+    this.sendSnapshot(home);
+    for (const other of this.devices(home, link)) this.sendPositions(other, accepted);
   }
 
   /** Leaves a show out of Continue Watching, on every device, until another episode of it is played. */
-  hideNext(show: number): void {
-    if (!this.upNext.hide(show)) return;
-    this.sendSnapshot();
-    this.broadcast('upnext', this.upNext.list);
+  hideNext(home: Home, show: number): void {
+    if (!home.upNext.hide(show)) return;
+    this.sendSnapshot(home);
+    this.broadcast(home, 'upnext', home.upNext.list);
   }
 
   /** The next episodes for Continue Watching, with the addon that each show came from last. */
-  private nextCards(): NextCard[] | undefined {
-    const sources = Object.entries(this.config.sources ?? {})
-      .map(([file, source]) => ({ item: itemOf(source), provider: source.provider, record: this.positions.get(file) }))
+  private nextCards({ settings, positions, upNext }: Home): NextCard[] | undefined {
+    const sources = Object.entries(settings.sources ?? {})
+      .map(([file, source]) => ({ item: itemOf(source), provider: source.provider, record: positions.get(file) }))
       .sort((a, b) => (b.record?.changed ?? 0) - (a.record?.changed ?? 0));
-    return this.upNext.shown
+    return upNext.shown
       // The library says so for its own videos. Trakt hears of an episode a moment after it was finished here.
       ?.filter(({ show, season, episode, time }) => !sources.some(({ item, record }) =>
         item?.kind === 'show' && item.number === show && item.season === season && item.episodes[0] === episode && !!record?.watched && record.changed > time))
       .map((next) => ({ ...next, provider: sources.find(({ item, provider }) => provider && item?.kind === 'show' && item.number === next.show)?.provider }));
   }
 
-  mark(files: { file: string; title: string; folder: string }[], watched: boolean): void {
+  mark(home: Home, files: { file: string; title: string; folder: string }[], watched: boolean): void {
     const start = Date.now() - files.length;
     const records = files.map(({ file, title, folder }, index) => {
-      const old = this.positions.get(file);
+      const old = home.positions.get(file);
       const changed = Math.max(start + index + 1, (old?.changed ?? 0) + 1);
       return { file, title, folder, position: 0, duration: old?.duration ?? 0, watched, marked: watched ? true : undefined, changed, device: this.config.tvName };
     });
-    const accepted = records.filter((record) => this.positions.put(record));
+    const accepted = records.filter((record) => home.positions.put(record));
     if (!accepted.length) return;
     // A mark by hand on the TV is a play in the TV's own Trakt account, at the time it was marked, also for a video
     // that came from an addon and is not in the library. The iPad or iPhone waits for the TV to tell it.
     // Nothing is sent when it was not accepted above, when it is unwatched, or when the TV is not signed in to Trakt.
-    if (watched && this.trakt?.isSignedIn) {
+    if (watched && home.trakt?.isSignedIn) {
       for (const record of accepted) {
-        const item = this.library.item(record.file) ?? itemOf(this.config.sources?.[record.file]);
-        if (item) this.trakt.marked(item, record.changed, record.duration);
-        if (this.current?.file === record.file) this.isTold = true;
+        const item = home.library.item(record.file) ?? itemOf(home.settings.sources?.[record.file]);
+        if (item) home.trakt.marked(item, record.changed, record.duration);
+        if (home === this.home && this.current?.file === record.file) this.isTold = true;
       }
     }
-    this.sendSnapshot();
-    for (const link of this.links) if (link.deviceId) this.sendPositions(link, accepted);
+    this.sendSnapshot(home);
+    for (const link of this.devices(home)) this.sendPositions(link, accepted);
   }
 
   private savePosition(): void {
-    const { state, current } = this;
+    const { state, current, home } = this;
     // A live channel has no place to go back to.
     if (isLive(current?.file)) return;
     if (!current || !state.file || state.file !== current.file || state.position <= 0) return;
@@ -402,7 +553,7 @@ export class Hub {
     const record = { file, title, folder, position: state.position, duration, watched, changed: Date.now(), device: this.config.tvName };
     this.finished = watched ? record : undefined;
     if (!watched) this.isTold = false;
-    if (this.positions.put(record, extras)) for (const link of this.links) if (link.deviceId) this.sendPositions(link, [record]);
+    if (home.positions.put(record, extras)) for (const link of this.devices(home)) this.sendPositions(link, [record]);
   }
 
   /** Tells Trakt once about a video that was finished here. */
@@ -410,32 +561,33 @@ export class Hub {
     const { finished } = this;
     if (!finished || this.isTold) return;
     this.isTold = true;
-    const item = this.library.item(finished.file);
-    if (item) this.trakt?.finished(item, finished.changed, finished.duration);
+    const item = this.home.library.item(finished.file);
+    if (item) this.home.trakt?.finished(item, finished.changed, finished.duration);
   }
 
-  /** What Trakt can show as playing: null when nothing plays, and undefined while that is not clear. */
-  look(): Look | null | undefined {
+  /** What Trakt can show as playing for a profile: null when nothing plays, and undefined while that is not clear. */
+  look(home: Home): Look | null | undefined {
+    if (home !== this.home) return null;
     const { state, current } = this;
     if (state.status === 'loading' || state.status === 'buffering') return undefined;
     const duration = state.duration || current?.duration || 0;
     if (state.status !== 'playing' || !current || state.file !== current.file || !duration) return null;
-    const item = this.library.item(current.file);
+    const item = home.library.item(current.file);
     return item && item.episodes.length < 2 ? { item, position: state.position, duration, watched: this.viewing.watched } : null;
   }
 
-  /** Tells every device whether this TV is signed in to Trakt. */
-  traktChanged(): void {
-    this.broadcast('trakt', { signedIn: this.trakt?.isSignedIn ?? false });
+  /** Tells the profile's devices whether it is signed in to Trakt on this TV. */
+  traktChanged(home: Home): void {
+    this.broadcast(home, 'trakt', { signedIn: home.trakt?.isSignedIn ?? false });
   }
 
   /**
-   * Asks every paired iPad or iPhone to refresh its library and Trakt history, and sends the TV app a fresh snapshot
+   * Asks every iPad or iPhone of the profile to refresh its library and Trakt history, and sends the TV app a fresh snapshot
    * so that it redraws at once, even before any device answers. Returns how many devices were asked.
    */
   askRefresh(): number {
-    const links = Array.from(this.links).filter((link) => link.deviceId);
-    if (links.length) this.broadcast('refresh', {});
+    const links = this.devices(this.home);
+    if (links.length) this.broadcast(this.home, 'refresh', {});
     this.sendSnapshot();
     return links.length;
   }
@@ -465,12 +617,20 @@ export class Hub {
       return this.send(link, 'error', { code: this.pairing ? 'wrongCode' : 'codeExpired' }, id);
     }
     const secret = randomBytes(32).toString('hex');
-    const others = this.config.devices.filter((device) => device.id !== pairing.deviceId);
-    this.config.devices = [...others, { id: pairing.deviceId, name: pairing.deviceName, secretHash: sha256(secret) }].slice(-MAX_DEVICES);
-    this.saveConfig();
-    link.deviceId = pairing.deviceId;
+    const { deviceId: known, deviceName: name } = pairing;
+    const old = this.config.devices.find((device) => device.id === known);
+    // With one profile there is nothing to choose. Otherwise the device chooses next, even when it had a profile before.
+    const [only, second] = this.homes;
+    const device: Device = { id: known, name, secretHash: sha256(secret), profile: second ? '' : only.profile.id };
+    const devices = [...this.config.devices.filter((other) => other.id !== known), device];
+    this.config.devices = devices.slice(-MAX_DEVICES);
+    for (const gone of [...(old && second ? [old] : []), ...devices.slice(0, -MAX_DEVICES)]) this.regroup(gone);
+    for (const other of Array.from(this.links)) if (other.deviceId === known && other !== link) this.end(other);
+    link.deviceId = known;
+    link.home = this.homeOf(device);
     this.endPairing();
-    this.send(link, 'pair.done', { tvId: this.config.tvId, tvName: this.config.tvName, secret }, id);
+    this.send(link, 'pair.done', { tvId: this.config.tvId, tvName: this.config.tvName, secret, ...this.profilesFor(link.home) }, id);
+    this.profilesChanged();
     log('Paired a device');
   }
 
@@ -488,31 +648,31 @@ export class Hub {
     this.app?.({ event: 'pairing', code: null });
   }
 
+  /** A device has left its profile, so the others get a new key to recognise each other with. */
+  private regroup(device: Device): void {
+    const home = this.homeOf(device);
+    if (home) home.profile.group = newGroup();
+  }
+
   private forget(link: Link): void {
-    this.config.devices = this.config.devices.filter((device) => device.id !== link.deviceId);
-    if (!this.config.devices.length) {
-      this.config.torboxKey = '';
-      this.config.stremio = [];
-      this.library.clear();
-      this.local.clear();
-      this.upNext.clear();
-      this.trakt?.signOut();
-    }
-    this.saveConfig();
-    this.sendSnapshot();
-    const { deviceId } = link;
-    for (const other of this.links) if (other.deviceId === deviceId) other.socket.close();
+    const { deviceId, home } = link;
+    const device = this.config.devices.find((known) => known.id === deviceId);
+    this.config.devices = this.config.devices.filter((other) => other !== device);
+    if (device) this.regroup(device);
+    if (home && !this.config.devices.some((other) => this.homeOf(other) === home)) home.signOut();
+    for (const other of Array.from(this.links)) if (other.deviceId === deviceId) this.end(other);
+    this.profilesChanged();
   }
 
   /** Keeps the Stremio addons the iPad or iPhone sent, so that the TV can look titles up by itself. */
-  private setStremio(addons: unknown): void {
+  private setStremio(home: Home, addons: unknown): void {
     if (!Array.isArray(addons)) return;
-    this.config.stremio = addons
+    home.settings.stremio = addons
       .filter((addon) => addon && typeof addon.address === 'string' && typeof addon.name === 'string')
       .slice(0, 20)
       .map((addon) => ({ address: String(addon.address), name: String(addon.name).slice(0, 80) }));
-    this.saveConfig();
-    this.sendSnapshot();
+    home.saveSettings();
+    this.sendSnapshot(home);
   }
 
   private rename(name: string): void {
@@ -532,8 +692,9 @@ export class Hub {
 
   attachApp(send: (event: AppEvent) => void): void {
     this.app = send;
-    this.sendAppearance();
+    // The profile comes first, because the look belongs to it.
     this.sendSnapshot();
+    this.sendAppearance();
     if (this.pairing) send({ event: 'pairing', code: this.pairing.code });
   }
 
@@ -546,12 +707,14 @@ export class Hub {
     this.current = undefined;
     this.state = IDLE;
     this.cancelPairing();
-    this.broadcast('state', this.state);
+    this.sendState();
   }
 
   /** Remembers what the TV app is playing when it starts a video by itself. */
-  playing(handoff: Handoff): void {
-    this.rememberSource(handoff);
+  playing(home: Home, handoff: Handoff): void {
+    // Another profile took over while the link was being made.
+    if (home !== this.home) throw Object.assign(new Error('profile'), { code: 'PROFILE' });
+    this.rememberSource(home, handoff);
     this.start(handoff);
   }
 
@@ -561,11 +724,13 @@ export class Hub {
     this.finished = undefined;
     this.isTold = false;
     this.current = video;
-    this.viewing = new Viewing(this.positions.get(video.file)?.watched ?? false);
+    this.viewing = new Viewing(this.home.positions.get(video.file)?.watched ?? false);
   }
 
   report(report: AppReport): void {
     this.visible = report.visible;
+    // It can still be about the video that another profile was watching. Its place was saved when the profile changed.
+    if (report.profile !== undefined && report.profile !== this.home.profile.id) return;
     const before = this.state;
     const next = report.state;
     const changedVideo = before.file !== next.file;
@@ -577,23 +742,27 @@ export class Hub {
     if (next.status !== before.status || Date.now() - this.lastSaved >= SAVE_EVERY) this.savePosition();
     if (next.status === 'ended') this.tellFinished();
     if (next.status !== before.status && (next.status === 'idle' || next.status === 'ended')) this.sendSnapshot();
-    this.broadcast('state', next);
-    if (report.started) this.broadcast('started', report.started);
-    if (report.failed) this.broadcast('failed', report.failed);
+    this.sendState();
+    if (report.started) this.broadcast(this.home, 'started', report.started);
+    if (report.failed) this.broadcast(this.home, 'failed', report.failed);
   }
 
-  private sendSnapshot(): void {
-    const upNext = this.nextCards();
+  /** What the screen shows. A change to a profile that is not on the screen shows once it is. */
+  private sendSnapshot(home = this.home): void {
+    if (home !== this.home) return;
+    const upNext = this.nextCards(home);
     this.app?.({
       event: 'snapshot',
       tvName: this.config.tvName,
-      cards: this.positions.continueWatching(!!upNext),
-      hasKey: this.config.torboxKey !== '',
-      library: this.library.version,
-      local: this.local.version,
-      stremio: this.config.stremio ?? [],
+      cards: home.positions.continueWatching(!!upNext),
+      hasKey: home.settings.torboxKey !== '',
+      library: home.library.version,
+      local: home.local.version,
+      stremio: home.settings.stremio ?? [],
       upNext,
-      youTube: this.online?.youTube ?? false,
+      youTube: home.online?.youTube ?? false,
+      profile: home.profile.id,
+      profiles: this.homes.map((one) => ({ ...one.card, devices: this.config.devices.filter((device) => this.homeOf(device) === one).map(({ name }) => name) })),
     });
   }
 }

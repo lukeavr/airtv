@@ -5,9 +5,16 @@ const SMALL = 14;
 
 let showsArt = true;
 
-/** Takes over the accent and the wallpaper of an iPad or iPhone. */
-export function showLook({ accent, onAccent, picture, art }: Appearance): void {
+/** Takes over the accent and the wallpaper of an iPad or iPhone. A profile without one has AirTV's own. */
+export function showLook(look?: Appearance): void {
   const { style, classList } = document.documentElement;
+  if (!look) {
+    for (const name of ['--accent', '--on-accent', '--accent-deep', '--wallpaper']) style.removeProperty(name);
+    classList.remove('frosted');
+    showsArt = true;
+    return;
+  }
+  const { accent, onAccent, picture, art } = look;
   style.setProperty('--accent', accent);
   style.setProperty('--on-accent', onAccent);
   style.setProperty('--accent-deep', darker(accent));

@@ -1,5 +1,5 @@
 import type { About, Card, ExploreQuery, LibrarySource, NextCard } from '../../../shared/internal';
-import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
+import type { FileRef, Profile, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { languageLine } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
 import { Explore, rows, type Shelf } from './explore';
@@ -8,6 +8,7 @@ import { frostedArt } from './look';
 import { localId, LocalTitles } from './local';
 import { call, SERVICE } from './luna';
 import { type Place, type Range, releaseText, type ShelfItem, Titles } from './titles';
+import { avatar } from './profiles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
 
 /** What a page of the library can hold. */
@@ -69,6 +70,8 @@ const AT_ONCE = ACROSS * 12;
 /** Typing pauses for this long before a search. */
 const TYPING = 600;
 const SOURCES: Record<LibrarySource, string> = { local: 'Local library', torbox: 'TorBox library' };
+/** The icon of the profile is above everything, but the focus starts below it. */
+const FIRST_CHOICE = 'button:not(.who), input';
 const NAMES: Record<Group, string> = { any: 'All titles', recent: 'Recently added', show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
 
 /** The library's screens: rows of posters, everything of one kind, and the page of a title. */
@@ -95,6 +98,10 @@ export class LibraryScreens {
   /** What is being typed into the addon address field. */
   private addonAddress = '';
   private version = '';
+  /** Another profile is on the screen, with screens of its own. Answers that still arrive here are dropped. */
+  private isClosed = false;
+  /** Whose library this is, for the icon at the top. */
+  profile?: Profile;
   private pages: Page[] = [{ name: 'home' }];
   private about = new Map<string, About>();
   /** A list over the page: what can be done with a title, or its files. */
@@ -117,7 +124,14 @@ export class LibraryScreens {
     private changed: () => void,
     private playStream: (request: StreamRequest) => void = () => {},
     private refreshNow?: () => void,
+    private openProfiles: () => void = () => {},
   ) {}
+
+  close(): void {
+    this.isClosed = true;
+    this.streams = undefined;
+    this.choosing = undefined;
+  }
 
   get isEmpty(): boolean {
     return !this.titles.list.length && !this.local.list.length;
@@ -205,6 +219,7 @@ export class LibraryScreens {
   // Drawing
 
   draw(): void {
+    if (this.isClosed) return;
     const { page } = this;
     // Drawing the search again would close the TV's keyboard.
     if (page.name === 'search' && document.activeElement?.classList.contains('search')) return;
@@ -235,7 +250,7 @@ export class LibraryScreens {
     );
     const overlay = this.streams ? '.streams' : this.choosing ? '.choice' : null;
     if (overlay) this.focus(this.stage.querySelector<HTMLElement>(`${overlay} [data-first]`) ?? this.stage.querySelector<HTMLElement>(`${overlay} button`));
-    else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector('button, input'));
+    else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector<HTMLElement>(FIRST_CHOICE));
   }
 
   // Stremio addons
@@ -494,7 +509,7 @@ export class LibraryScreens {
     const recent = [...list].sort((a, b) => b.added - a.added).slice(0, ROW);
     const continuing = this.titles.shelf(this.cards, this.upNext);
     return this.screen(
-      el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
+      this.header(el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
       this.refreshLine(),
       this.line([
         this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
@@ -542,7 +557,7 @@ export class LibraryScreens {
     if (rows.length) first(rows[0].firstElementChild as HTMLElement);
     const filters = this.filters(libraryChoices(group), page.filter, (filter) => Object.assign(page, { filter, shown: AT_ONCE }));
     return this.screen(
-      el('header', '', el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', all.length < group.length ? `${all.length} of ${group.length}` : String(all.length))),
+      this.header(el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', all.length < group.length ? `${all.length} of ${group.length}` : String(all.length))),
       filters,
       ...(rows.length ? rows : [el('p', 'nothing quiet', group.length ? 'Nothing matches these filters.' : 'There is nothing here yet.')]),
     );
@@ -581,7 +596,7 @@ export class LibraryScreens {
     const browse = (kind: ExploreQuery['kind'], name: string) =>
       this.focusable(`browse:${kind}`, button('pill', () => this.open({ name: 'list', heading: name, query: { list: 'browse', kind } }), name));
     return this.screen(
-      el('header', '', el('h1', 'small', 'Explore')),
+      this.header(el('h1', 'small', 'Explore')),
       this.refreshLine(),
       this.line([
         this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
@@ -690,7 +705,7 @@ export class LibraryScreens {
       timer = window.setTimeout(() => field.isConnected && field.value.trim() !== page.text && search(), TYPING);
     });
     if (page.text) search();
-    return this.screen(el('header', '', el('h1', 'small', 'Search')), this.line([field]), results);
+    return this.screen(this.header(el('h1', 'small', 'Search')), this.line([field]), results);
   }
 
   /** Lines of posters, with more arriving on the way down. */
@@ -735,7 +750,7 @@ export class LibraryScreens {
         }, 'Try again');
         line.replaceChildren(el('span', 'quiet', 'The Movie Database is not responding.'), again);
       } else line.replaceChildren(...draw(shelf));
-      if (hadFocus || document.activeElement === document.body) this.focus(this.find(this.page.focus) ?? this.stage.querySelector('button, input'));
+      if (hadFocus || document.activeElement === document.body) this.focus(this.find(this.page.focus) ?? this.stage.querySelector<HTMLElement>(FIRST_CHOICE));
     });
   }
 
@@ -916,6 +931,14 @@ export class LibraryScreens {
     const node = el('main', '', ...children);
     node.dataset.page = this.pageName;
     return node;
+  }
+
+  /** The top of a main page, with the icon of the profile at the end. It is reached with Up. */
+  private header(...children: Child[]): HTMLElement {
+    const { profile } = this;
+    const icon = profile && this.focusable('who', button('who', () => this.openProfiles(), avatar(profile)));
+    icon?.setAttribute('aria-label', `Profile: ${profile!.name}`);
+    return el('header', '', ...children, icon && el('div', 'line', icon));
   }
 
   /** Buttons beside each other. Up and down move between lines. */
@@ -1260,7 +1283,7 @@ export class LibraryScreens {
     const area = this.streams || this.choosing ? this.stage.querySelector('.choice')! : this.stage;
     const from = document.activeElement as HTMLElement | null;
     const line = from?.closest<HTMLElement>('.line');
-    if (!from || !line) return this.focus(area.querySelector('button, input'));
+    if (!from || !line) return this.focus(area.querySelector<HTMLElement>(FIRST_CHOICE));
     if (direction === 'left' || direction === 'right') {
       const all = Array.from(line.querySelectorAll('button'));
       return this.focus(all[all.indexOf(from as HTMLButtonElement) + (direction === 'left' ? -1 : 1)], isHeld);

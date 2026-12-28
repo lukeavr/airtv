@@ -47,6 +47,8 @@ export interface Handoff {
   playAt?: number;
   /** Where the video came from, when its title is not in the library on the TV. */
   source?: StreamSource;
+  /** The person agreed to stop another profile's video. */
+  replaces?: boolean;
 }
 
 /** A title or episode that a video belongs to, with the addon it was chosen from when it came from Stremio. */
@@ -73,6 +75,25 @@ export interface PlaybackState {
   audio: number;
   subtitle: Subtitle;
   tracks: Tracks;
+  /** The name of another profile whose video plays. Its devices alone hear what it is, so the rest says that nothing plays. */
+  busy?: string;
+}
+
+/**
+ * Someone who uses the TV. Each profile has its own history, libraries, keys and sign-ins there, and its own iPads and iPhones. Until a second
+ * one is made, everything belongs to the first, and nothing asks about it.
+ *
+ * `welcome` and `profiles` have `profiles` (all of them), `profile` (this device's) and `group`: a key that only the devices of one profile
+ * on one TV have, with which they recognise each other without the TV. A device without a profile gets neither of the last two. It gets
+ * and sends nothing else until it sends `profile.set`, with the `id` of a profile, or a `name` for a new one. The TV answers with
+ * `profile.done` and closes the connection, and the next `welcome` is the new profile's.
+ */
+export interface Profile {
+  /** The first profile is `1`. */
+  id: string;
+  name: string;
+  /** Such as `#5B8DEF`. */
+  colour: string;
 }
 
 export interface Control {
@@ -160,9 +181,15 @@ export type ErrorCode =
   | 'appClosed'
   | 'wrongCode'
   | 'codeExpired'
-  | 'badMessage';
+  | 'badMessage'
+  /** The profile that was chosen is no longer on the TV, or there are too many. */
+  | 'profile';
 
-export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled' | 'offline' | 'twitch';
+export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled' | 'offline' | 'twitch'
+  /** Another profile's video plays on the TV. The same `handoff` with `replaces` takes its place. */
+  | 'busy'
+  /** This device has not chosen a profile yet. */
+  | 'noProfile';
 
 export interface Envelope {
   v: number;
