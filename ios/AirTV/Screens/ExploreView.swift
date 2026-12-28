@@ -44,7 +44,8 @@ struct ExploreView: View {
     private var margin: Double { width == .regular ? 28 : 18 }
 
     private var rows: some View {
-        LazyVStack(alignment: .leading, spacing: 32) {
+        // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
+        VStack(alignment: .leading, spacing: 32) {
             HStack(spacing: 12) {
                 ForEach([Guess.Kind.movie, .show], id: \.self) { kind in
                     NavigationLink(value: Route.explore(.browse(.init(kind: kind)))) {

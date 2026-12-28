@@ -1,5 +1,26 @@
 # Changelog
 
+## Crash when switching from a show to Explore
+
+### What changed
+
+- Each place in the bottom bar now has its own stack of pages. Before, all places shared one, so choosing Explore from a show’s page replaced the first page and closed the show in the same moment.
+- The rows on the Explore page are no longer a lazy list that holds other lazy lists. The Library page had the same change in 0.11, after a freeze when going back from a show. All rows are now fetched when Explore opens, instead of while scrolling.
+
+### Files
+
+`ios/AirTV/Screens/RootView.swift`, `ios/AirTV/Screens/ExploreView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Open a show in the Library, then choose Explore in the bottom bar. Do this ten times, with different shows, on the iPad and iPhone.
+2. Do the same from a movie, a folder and a show opened in Explore, and with each of the other places.
+3. In Explore, open a show and go back. Scroll to the last row: every row loads.
+
+### What has not run on a device
+
+The crash was found by reading the code, not repeated. No crash report was available.
+
 ## Continue Watching after a Trakt play (version 12.5)
 
 ### What changed
