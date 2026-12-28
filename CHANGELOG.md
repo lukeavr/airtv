@@ -1,5 +1,24 @@
 # Changelog
 
+## Sharing a problem report
+
+### What changed
+
+- **Share a problem report** in Settings opens iOS’s share options itself, from the row that was tapped, and shares the report as a text file. It used SwiftUI’s own share button, which stopped showing the options after Settings moved from a sheet to the bottom bar.
+
+### Files
+
+`ios/AirTV/Screens/ReportShare.swift` (new), `ios/AirTV/Screens/SettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. In Settings, choose Share a problem report on the iPad and iPhone. The usual share options open, and nothing appears over the Settings title. Save the report to Files and open it.
+2. On the iPad, do the same in portrait and landscape, and after closing the options once.
+
+### What has not run on a device
+
+The cause is inferred from the code and from when it stopped working. The new button has not run on a device.
+
 ## Crash when switching from a show to Explore
 
 ### What changed

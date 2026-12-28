@@ -80,7 +80,7 @@ struct SettingsView: View {
                         .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
                 }
                 Section {
-                    ShareLink("Share a problem report", item: EventLog.shared.report)
+                    ReportShareButton()
                     Button("Clear saved data", role: .destructive) { asksClear = true }
                 } footer: {
                     Text("A problem report has no titles, file names, links, keys, account names or network addresses.")
