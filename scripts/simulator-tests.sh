@@ -4,9 +4,11 @@
 # A Mac that runs out of memory hangs, and GitHub then loses the log and keeps the next build waiting. So only what a test needs is
 # running, each test has its own time limit, and everything is stopped when the Mac gets too full or the whole run takes too long.
 #
+# simulator-tests.sh prepare iPad gets the iPad ready, before the app is built.
 # simulator-tests.sh [iPad|iPhone ...] runs only those. TESTS="testTV" runs only that test.
 mkdir -p build/pictures
 result=0
+which="${*: -1}"
 devices=("$@")
 [ ${#devices[@]} -gt 0 ] || devices=(iPad iPhone)
 tests=${TESTS:-$(sed -n 's/.*func \(test[A-Za-z]*\)().*/\1/p' UITests/AppTests.swift)}
@@ -20,7 +22,7 @@ say() {
   echo "$(date +%T) $*"
   [ -n "$GH_TOKEN" ] || return
   curl -s -m 15 -o /dev/null -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
-    -d "$(python3 -c 'import json, sys; print(json.dumps({"state": "success", "context": "simulator", "description": sys.argv[1][:140]}))' "$(date +%T) $*")" &
+    -d "$(python3 -c 'import json, sys; print(json.dumps({"state": "success", "context": "simulator " + sys.argv[2], "description": sys.argv[1][:140]}))' "$(date +%T) $*" "$which")" &
 }
 
 # Stops a command and everything it started once it takes longer than the given number of seconds.
@@ -61,21 +63,40 @@ watch_mac() {
   done
 }
 
-# Right after its start, a simulated device draws every wallpaper and widget, in about 30 programs of 300 MB each, and does so again
-# later on. That is more than GitHub's Macs can take, and no test needs it.
-UNUSED="PosterBoard chronod apsd healthd healthappd searchd"
-quieten() {
-  local device=$1 service
-  for service in $UNUSED; do
-    # The device takes this only once it has started far enough.
-    for _ in 1 2 3 4 5 6; do
-      limit 20 xcrun simctl spawn "$device" launchctl disable "user/foreground/com.apple.$service" 2> /dev/null && break
-      sleep 2
-    done
-    limit 20 xcrun simctl spawn "$device" launchctl bootout "user/foreground/com.apple.$service" 2> /dev/null
-  done
-  say "Switched off: $(limit 20 xcrun simctl spawn "$device" launchctl print-disabled user/foreground | grep -cE '(true|disabled)$')"
+find_device() {
+  xcrun simctl list devices available -j | python3 -c '
+import json, sys
+groups = json.load(sys.stdin)["devices"]
+print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "$1"
 }
+
+# Right after its start, a simulated device draws every wallpaper and widget, in about 30 programs of 300 MB each. That is more than
+# GitHub's Macs can take, and no test needs it. The device remembers what is switched off, but only a new start gets rid of the rest.
+prepare() {
+  local device service job jobs
+  device=$(find_device "$1")
+  say "$1: first start"
+  limit 60 xcrun simctl boot "$device"
+  jobs=
+  for service in PosterBoard chronod apsd; do
+    # The device takes this only once it has started far enough.
+    (for _ in $(seq 60); do
+      limit 60 xcrun simctl spawn "$device" launchctl disable "user/foreground/com.apple.$service" 2> /dev/null && exit
+      sleep 1
+    done; exit 1) &
+    jobs="$jobs $!"
+  done
+  for job in $jobs; do wait "$job" || say "$1: a service could not be switched off"; done
+  say "$1: switched off wallpapers and widgets"
+  limit 60 xcrun simctl shutdown "$device" || pkill -9 launchd_sim
+  say "$1: ready for its second start"
+}
+
+if [ "$1" = prepare ]; then
+  prepare "$2"
+  wait
+  exit 0
+fi
 
 rm -f stopped.log memory.log
 say "Mac: $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1073741824)) GB"
@@ -109,17 +130,11 @@ stop_tv() {
 
 for name in "${devices[@]}"; do
   [ ! -f stopped.log ] || break
-  device=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-groups = json.load(sys.stdin)["devices"]
-print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["name"]))' "$name")
+  device=$(find_device "$name")
   say "$name: starting"
   limit 60 xcrun simctl boot "$device"
-  quieten "$device"
   limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "$name: slow to start"
   if [ "$name" = iPhone ]; then limit 30 xcrun simctl ui "$device" appearance dark; fi
-  # Again, for any that started before they were switched off.
-  quieten "$device"
   say "$name: ready"
   memory
 
