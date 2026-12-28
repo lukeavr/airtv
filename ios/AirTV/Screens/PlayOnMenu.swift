@@ -24,11 +24,10 @@ struct PlayOnMenu: View {
                         done()
                     }
                 }
-            } else {
-                row("Add a TV", "plus", nil, chosen: false) {
-                    done()
-                    addTV()
-                }
+            }
+            row(tv.paired == nil ? "Add a TV" : "Add another TV", "plus", nil, chosen: false) {
+                done()
+                addTV()
             }
         }
         .padding(.vertical, 8)

@@ -141,7 +141,7 @@ private struct ReadyScreen: View {
             VStack(alignment: .leading, spacing: 15) {
                 Text(hub.hasDevices ? "Ready to play" : "Add this Apple TV on your iPad or iPhone").font(.system(size: 78, weight: .bold))
                 Text(hub.hasDevices ? "Start a video on your iPad or iPhone, then tap the TV icon."
-                    : "Open AirTV there, start a video, tap the TV icon and choose \(hub.name). Both have to be on the same Wi-Fi network.")
+                    : "Open AirTV there, go to Settings, TV, and add \(hub.name). Both have to be on the same Wi-Fi network.")
                     .font(.system(size: 38)).foregroundStyle(Color.quiet)
                 if app.isRefreshing { ProgressView("Loading your library").padding(.top, 40) }
                 if let problem = hub.problem ?? app.problems.first ?? (app.needsNewKey ? "TorBox refused the key. Connect your iPad or iPhone once more." : nil) {
