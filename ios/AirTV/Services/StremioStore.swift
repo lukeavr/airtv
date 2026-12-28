@@ -250,17 +250,17 @@ final class StremioStore {
                 item = try await torbox.torrent(id: id, fresh: true)
             }
         }
-        guard let chosen = file, let id = item?.id else { throw TorBoxError.notResponding }
+        guard let chosen = file, let torrentId = item?.id else { throw TorBoxError.notResponding }
         let kind = FileID.Kind.torrent
         let download = Download(
-            kind: kind, id: id, name: item?.name ?? stream.fileName ?? titleName,
+            kind: kind, id: torrentId, name: item?.name ?? stream.fileName ?? titleName,
             added: .now, ready: true,
             files: (item?.files ?? []).map { Download.File(id: $0.id, path: $0.path, size: $0.size, infected: $0.infected, zipped: $0.zipped) },
             hash: stream.hash.lowercased()
         )
         // The library gets the new video, so that playing, positions and the TV handoff work as for any other file.
         await app.addTorrent(download)
-        let fileId = FileID(kind: kind, download: id, file: chosen.id)
+        let fileId = FileID(kind: kind, download: torrentId, file: chosen.id)
         guard let video = app.library.videos[fileId] else { throw TorBoxError.notResponding }
         if let id {
             remember(Source(id: id.description, name: titleName, kind: id.kind, season: season, episode: episode, provider: stream.addon), for: fileId)
