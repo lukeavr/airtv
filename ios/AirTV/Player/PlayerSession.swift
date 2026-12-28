@@ -586,7 +586,8 @@ final class PlayerSession: Identifiable {
         let duration = duration
         subtitleWork = Task {
             let link = try? await app.link(to: video.id)
-            let found = if let link { await SubtitleFinder.shared.find(for: video, link: link, duration: duration) } else { [FoundSubtitle]?.none }
+            var found: [FoundSubtitle]?
+            if let link { found = await SubtitleFinder.shared.find(for: video, link: link, duration: duration) }
             guard !Task.isCancelled, self.video == video else { return }
             isFindingSubtitles = false
             foundSubtitles = found ?? []
