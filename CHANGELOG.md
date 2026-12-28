@@ -17,7 +17,7 @@
 
 ### What has not run on a device
 
-The cause is inferred from the code and from when it stopped working. The new button has not run on a device.
+A screenshot from the iPad (build 47) shows the share options squeezed into the gap above the page, pointing at the whole page instead of the row. The new button has not run on a device.
 
 ## Crash when switching from a show to Explore
 
