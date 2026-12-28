@@ -1,5 +1,22 @@
 # Changelog
 
+## YouTube test (0.24)
+
+### What changed
+
+- **Settings, YouTube test**, only in the iPad and iPhone app. It tries what a YouTube page would need: opening a video or live in YouTube's own app on the LG TV and the Apple TV, pause, skip and place through YouTube's remote connection, and YouTube's embedded player with a sign-in.
+- The Apple TV and LG TV apps do not change, because this only finds out what is possible. The page itself will be for all three.
+- YouTube does not document its remote connection, so it can stop working at any time.
+
+### Files
+
+- New: `Core/YouTube.swift`, `TV/YouTubeRemote.swift`, `Screens/YouTubeTest.swift`, `CoreTests/YouTubeTests.swift`
+- `LGRemote.swift`, `AppleRemote.swift`, `TVModel.swift`, `SettingsView.swift`
+
+### What has not run on a device
+
+All of it.
+
 ## Test: control between iPhone and iPad (0.24)
 
 ### What changed
