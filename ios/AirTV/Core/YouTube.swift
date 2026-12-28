@@ -123,3 +123,34 @@ struct YouTubeState: Equatable, Sendable {
         }
     }
 }
+
+/// What YouTube's site is told about this device, so that it shows itself as it does in Safari.
+enum YouTubeSite {
+    /// What AirTV puts after the web view's own name, on YouTube's pages. The web view is the same browser as Safari, but its name has no version.
+    /// Without one, YouTube takes it for an old browser and plays only 360p.
+    static func safari(system: String, isPad: Bool) -> String {
+        let version = system.split(separator: ".").prefix(2).joined(separator: ".")
+        // An iPad's web view calls itself a Mac, as its Safari does.
+        return isPad ? "Version/\(version) Safari/605.1.15" : "Version/\(version) Mobile/15E148 Safari/604.1"
+    }
+
+    /// Whether the pages of this host get that name. Nil for a host that keeps what the page before it had.
+    /// Google's sign-in gets the web view's own name, because Google wants to know that it is inside an app.
+    static func isYouTube(_ host: String) -> Bool? {
+        let host = host.lowercased()
+        if host.hasPrefix("accounts.") || host == "google.com" || host.hasSuffix(".google.com") { return false }
+        return host == "youtube.com" || host.hasSuffix(".youtube.com") ? true : nil
+    }
+
+    private static let (dark, light): (UInt64, UInt64) = (0x400, 0x80000)
+
+    /// YouTube keeps its theme in one part of its cookie `PREF`, named f6, as bits. The other settings in the cookie stay as they are.
+    static func preferences(_ old: String, isDark: Bool) -> String {
+        var parts = old.split(separator: "&").map(String.init)
+        let place = parts.firstIndex { $0.hasPrefix("f6=") }
+        let bits = place.flatMap { UInt64(parts[$0].dropFirst(3), radix: 16) } ?? 0
+        let new = "f6=" + String(bits & ~(dark | light) | (isDark ? dark : light), radix: 16)
+        if let place { parts[place] = new } else { parts.append(new) }
+        return parts.joined(separator: "&")
+    }
+}

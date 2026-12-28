@@ -62,4 +62,19 @@ struct YouTubeTests {
         state.take(YouTubeEvent(number: 3, name: "nowPlaying"))
         #expect(state == YouTubeState())
     }
+
+    @Test func theThemeChangesOnlyItsOwnPartOfTheCookie() {
+        #expect(YouTubeSite.preferences("", isDark: true) == "f6=400")
+        #expect(YouTubeSite.preferences("tz=UTC&f6=80000&f7=100", isDark: true) == "tz=UTC&f6=400&f7=100")
+        #expect(YouTubeSite.preferences("f4=4000000&f6=40000400", isDark: false) == "f4=4000000&f6=40080000")
+    }
+
+    @Test func onlyYouTubeGetsTheNameOfSafari() {
+        #expect(YouTubeSite.isYouTube("m.youtube.com") == true)
+        #expect(YouTubeSite.isYouTube("accounts.google.com") == false)
+        #expect(YouTubeSite.isYouTube("accounts.youtube.com") == false)
+        #expect(YouTubeSite.isYouTube("notyoutube.com") == nil)
+        #expect(YouTubeSite.safari(system: "27.2.1", isPad: false) == "Version/27.2 Mobile/15E148 Safari/604.1")
+        #expect(YouTubeSite.safari(system: "27.0", isPad: true) == "Version/27.0 Safari/605.1.15")
+    }
 }

@@ -25,6 +25,27 @@ See `airtv-build-0.31-test.md`.
 
 All of it. The rules for the places and the LG TV's button have passed their tests on a computer.
 
+## Fixes for YouTube after the first test (0.31)
+
+### What changed
+
+- **iPhone and iPad:** a video that is handed to the TV stops on the device. AirTV now stops YouTube's page also when the TV gives another answer than expected, looks whether it stays stopped, and says so in the problem report if it does not. If the TV's YouTube app opens but does not answer, the page stops too, and AirTV offers to link again.
+- **iPhone and iPad:** YouTube only offered 360p, because the web view does not say which version of Safari it is. On YouTube's own pages it now does. Google's sign-in still sees that it is inside an app.
+- **iPhone and iPad:** YouTube's site is dark when the device is, and changes with it. This replaces the theme that was chosen on the site.
+- **Apple TV and LG TV:** no change. YouTube plays in its own app there.
+
+### Files
+
+- `YouTubeOnTV.swift`, `YouTubePage.swift`, `SiteBrowser.swift`, `Core/YouTube.swift`, `CoreTests/YouTubeTests.swift`
+
+### Test steps
+
+See `airtv-youtube-test.md`, version 2.2.
+
+### What has not run on a device
+
+All of it. The rules for the browser's name and the theme have passed their tests on a computer. None of it has met the real YouTube.
+
 ## The iPhone, iPad and TV control each other (0.30, Apple TV 0.5)
 
 ### What changed
