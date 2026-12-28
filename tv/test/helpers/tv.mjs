@@ -204,6 +204,8 @@ export function startMovieDatabase() {
         '/3/tv/7/recommendations': list('Similar', 1),
         '/3/trending/movie/week': list('Popular', 3),
         '/3/discover/movie': list('Old', 3),
+        // Shows have their name in another field.
+        '/3/discover/tv': url.searchParams.get('with_networks') ? { ...list('Channel', 1), results: list('Channel', 1).results.map(({ title, ...show }) => ({ ...show, name: title })) } : undefined,
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
         '/3/search/multi': { page: 1, total_pages: 1, results: searched },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },

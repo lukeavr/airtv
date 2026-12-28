@@ -474,6 +474,42 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
+test('Providers lists what a service has, by TV shows and movies', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const pick = (name) => tv.page.evaluate((name) => [...document.querySelectorAll('.choice button')].find((node) => node.textContent.replace('✓ ', '') === name).click(), name);
+  const chosen = () => tv.page.evaluate(() => [...document.querySelectorAll('.chosen')].map((node) => node.textContent).join());
+  const asks = (what, pattern) => until(what, () => movies.asked.some((path) => pattern.test(decodeURIComponent(path))));
+  await open('explore');
+  await open('providers');
+  await pick('BBC');
+  await asks('shows of the BBC', /discover\/tv.*with_networks=4\|332\|3\|100\|1155/);
+  await until('its page', async () => /BBC/.test(await tv.text()) && /Shows first released by BBC/.test(await tv.text()));
+  await until('a show', async () => /Channel 100/.test(await tv.text()));
+  await open('kind:movie');
+  await asks('movies of BBC Film', /discover\/movie.*with_companies=288/);
+  assert.equal(await chosen(), 'Movies');
+  await until('the genres', () => tv.page.evaluate(() => !!document.querySelector('[data-id="filter:genre"]')));
+  await open('provider');
+  await pick('Netflix');
+  await asks('movies on Netflix', /discover\/movie.*with_watch_providers=8&watch_region=ZA/);
+  assert.match(await tv.text(), /Movies on Netflix in South Africa, from JustWatch/);
+  // A filter works on top, and clearing it keeps the provider.
+  await open('filter:decade');
+  await pick('1970s');
+  await asks('the decade as well', /gte=1970-01-01.*with_watch_providers=8/);
+  await open('filter:clear');
+  assert.match(await tv.text(), /Movies on Netflix/);
+  // Showmax has only shows.
+  await open('provider');
+  await pick('Showmax');
+  await asks('shows of Showmax', /discover\/tv.*with_networks=2265/);
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="kind:movie"]')), false);
+  await tv.key('Escape');
+  await until('Explore', async () => (await tv.text()).includes('Popular 100'));
+  await open('library');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
 test('View all opens every title of a row, and filters narrow them down', async () => {
   const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
   const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);

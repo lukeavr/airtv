@@ -1,5 +1,31 @@
 # Changelog
 
+## Providers in Explore
+
+### What changed
+
+- **Providers** is a third button in Explore, next to Movies and TV shows, on the iPad, iPhone and TV. It opens a page for one provider, with its TV shows and movies. Genre, Year, Theme, Rating and Language work on top. Clear keeps the provider.
+- **TV shows** go by who first showed them.
+- **Movies** go by where they stream in South Africa: Netflix, Prime Video, Apple TV, Disney+ and Crunchyroll. The Movie Database keeps no network for movies.
+- **BBC, HBO and Channel 4** are not in the South African list, so their movies are those made by BBC Film, HBO and Film4.
+- **Showmax, M-Net, ITV, Paramount+, Hulu and Peacock** have only TV shows.
+- JustWatch is named wherever its data is used, as The Movie Database requires.
+
+### Files
+
+- `shared/providers.ts` and `ios/AirTV/Core/Provider.swift` hold the same list. Change both.
+- `Explore.swift`, `ExploreView.swift`, `Filters.swift`, `SettingsView.swift`, `moviedb.ts`, `library.ts`
+
+### Test steps
+
+1. In Explore, open Providers and choose BBC, then Showmax. Both show TV shows that belong to them. Do the same on the TV.
+2. Choose Netflix, switch to Movies, and add a genre. Clear removes the genre and keeps Netflix.
+3. Go through the other providers. Report any that is empty or shows the wrong titles.
+
+### What has not run on a device
+
+All of it. The numbers of the providers were not tried against The Movie Database itself, so how long each list is, is not known.
+
 ## Notes on 0.19 (0.20)
 
 ### What changed

@@ -31,19 +31,38 @@ struct ExploreView: View {
 
     private var margin: Double { width == .regular ? 28 : 18 }
 
+    private var browsing: some View {
+        // In one line where they fit, which they do not on a narrow iPhone or with large text.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { browseButtons }
+            ScrollView(.horizontal) { HStack(spacing: 12) { browseButtons } }.scrollIndicators(.hidden).scrollClipDisabled()
+        }
+    }
+
+    @ViewBuilder private var browseButtons: some View {
+        ForEach([Guess.Kind.movie, .show], id: \.self) { kind in
+            NavigationLink(value: Route.explore(.browse(.init(kind: kind)))) {
+                Label(kind == .movie ? "Movies" : "TV shows", systemImage: kind == .movie ? "film" : "tv").frame(minHeight: 32)
+            }
+            .buttonStyle(CapsuleButton())
+            .accessibilityHint("Browse with filters")
+        }
+        Menu {
+            ForEach(Provider.all) { provider in
+                Button(provider.name) { navigation.path.append(.explore(.browse(.init(kind: .show, provider: provider.id)))) }
+            }
+        } label: {
+            Label("Providers", systemImage: "play.rectangle.on.rectangle").frame(minHeight: 32)
+        }
+        .menuStyle(.button)
+        .buttonStyle(CapsuleButton())
+        .accessibilityHint("Browse what a service such as Netflix or the BBC has")
+    }
+
     private var rows: some View {
         // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
         VStack(alignment: .leading, spacing: 32) {
-            HStack(spacing: 12) {
-                ForEach([Guess.Kind.movie, .show], id: \.self) { kind in
-                    NavigationLink(value: Route.explore(.browse(.init(kind: kind)))) {
-                        Label(kind == .movie ? "Movies" : "TV shows", systemImage: kind == .movie ? "film" : "tv").frame(minHeight: 32)
-                    }
-                    .buttonStyle(CapsuleButton())
-                    .accessibilityHint("Browse with filters")
-                }
-            }
-            .padding(.horizontal, margin)
+            browsing.padding(.horizontal, margin)
             ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
         }
         .padding(.vertical, 12)
@@ -198,7 +217,11 @@ struct ExploreListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if case .browse(let filter) = list { ExploreFilterBar(filter: Binding(get: { filter }, set: { list = .browse($0) })) }
+                if case .browse(let filter) = list {
+                    let binding = Binding(get: { filter }, set: { list = .browse($0) })
+                    if let provider = filter.provider.flatMap(Provider.named) { ProviderBar(filter: binding, provider: provider) }
+                    ExploreFilterBar(filter: binding)
+                }
                 ExploreGrid(list: list)
             }
             .padding(.horizontal, width == .regular ? 28 : 18)

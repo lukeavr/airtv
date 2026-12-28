@@ -1,6 +1,7 @@
 import { URL } from 'url';
 import type { About, ExplorePage, ExploreQuery } from '../../../shared/internal';
 import type { Title } from '../../../shared/protocol';
+import { providerItems, providerOf } from '../../../shared/providers';
 import { fetch } from './fetch';
 import type { Item } from './trakt';
 
@@ -174,7 +175,7 @@ export class MovieDatabase {
 const day = (after: number) => new Date(Date.now() + after * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** The address and options of a list. */
-function request({ list, kind, like, genre, decade, rating, language, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
+function request({ list, kind, like, genre, decade, rating, language, provider, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
   const type = PATHS[kind];
   if (list === 'trending') return { path: `trending/${type}/week`, items: {} };
   if (list === 'cinemas') return { path: 'movie/now_playing', items: {} };
@@ -200,6 +201,8 @@ function request({ list, kind, like, genre, decade, rating, language, text }: Ex
   }
   if (theme) items.with_keywords = String(theme);
   if (language) items.with_original_language = language;
+  const from = providerOf(provider);
+  if (from) Object.assign(items, providerItems(from, kind));
   if (rating) {
     items['vote_average.gte'] = String(rating);
     // A handful of votes says little.

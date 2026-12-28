@@ -238,7 +238,7 @@ private struct AboutPage: View {
                 LabeledContent("AirTV", value: "\(EventLog.App.version) (\(EventLog.App.build))")
                 LabeledContent("MPVKit", value: "1.1.1-av1")
             } footer: {
-                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                Text("This product uses the TMDB API but is not endorsed or certified by TMDB. Where movies stream comes from JustWatch.")
             }
         }
     }

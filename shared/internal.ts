@@ -79,6 +79,8 @@ export interface ExploreQuery {
   /** The lowest rating, from 0 to 10. */
   rating?: number;
   language?: string;
+  /** The `id` of one of the providers in providers.ts. */
+  provider?: string;
   text?: string;
 }
 

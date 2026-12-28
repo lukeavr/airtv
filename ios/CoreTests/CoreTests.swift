@@ -380,6 +380,27 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(ExploreList.decades(until: 2026).first == 2020 && ExploreList.decades(until: 2026).last == 1920)
     }
 
+    @Test func providers() throws {
+        func items(_ provider: String, _ kind: Guess.Kind) -> [String: String] {
+            ExploreList.browse(.init(kind: kind, genre: 18, provider: provider)).request(page: 1).items
+        }
+        let shows = items("bbc", .show)
+        #expect(shows["with_networks"] == "4|332|3|100|1155" && shows["with_genres"] == "18" && shows["watch_region"] == nil)
+        #expect(items("bbc", .movie)["with_companies"] == "288")
+        let streaming = items("netflix", .movie)
+        #expect(streaming["with_watch_providers"] == "8" && streaming["watch_region"] == "ZA" && streaming["with_networks"] == nil)
+        #expect(ExploreList.browse(.init(kind: .show, provider: "bbc")).title == "BBC")
+        #expect(Set(Provider.all.map(\.id)).count == Provider.all.count)
+
+        // Genres differ between movies and shows. A provider without movies goes to its shows.
+        let showmax = try #require(Provider.named("showmax"))
+        let netflix = ExploreList.Filter(kind: .movie, genre: 18, decade: 2010, provider: "netflix")
+        #expect(netflix.with(showmax) == .init(kind: .show, decade: 2010, provider: "showmax"))
+        #expect(netflix.with(.movie) == netflix && netflix.cleared == .init(kind: .movie, provider: "netflix"))
+        // JustWatch has to be named where its data is used, and only there.
+        #expect(Provider.all.allSatisfy { !$0.has(.movie) || $0.note(.movie).contains("JustWatch") == ($0.items(.movie)["watch_region"] != nil) })
+    }
+
     @Test func mixedResults() {
         let reply = Data(#"""
         {"page":1,"total_pages":3,"results":[

@@ -26,12 +26,14 @@ struct FilterBar: View {
 /// All, movies or TV shows, on the same frosting as the filters below it.
 struct KindPicker: View {
     @Binding var kind: Guess.Kind?
+    /// Left out where only one of the two can be shown at a time.
+    var hasAll = true
 
     private static let choices: [(name: String, kind: Guess.Kind?)] = [("All", nil), ("Movies", .movie), ("TV shows", .show)]
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Self.choices, id: \.name) { choice in
+            ForEach(Self.choices.filter { hasAll || $0.kind != nil }, id: \.name) { choice in
                 let isChosen = choice.kind == kind
                 Button { withAnimation(.easeInOut(duration: 0.2)) { kind = choice.kind } } label: {
                     Text(choice.name)
@@ -61,7 +63,7 @@ struct ExploreFilterBar: View {
 
     var body: some View {
         let genres = TitleStore.shared.genres[filter.kind] ?? [:]
-        FilterRow(count: count, clear: { filter = .init(kind: filter.kind) }) {
+        FilterRow(count: count, clear: { filter = filter.cleared }) {
             FilterMenu("Genre", "theatermasks", all: "All genres", $filter.genre, genres.sorted { $0.value < $1.value }.map(\.key)) { genres[$0] ?? "" }
             FilterMenu("Year", "calendar", all: "Any year", $filter.decade, ExploreList.decades()) { "\(String($0))s" }
             FilterMenu("Theme", "sparkles", all: "All themes", $filter.theme, ExploreList.themes, name: themeName)
@@ -72,6 +74,43 @@ struct ExploreFilterBar: View {
 
     private var count: Int {
         [filter.genre != nil, filter.decade != nil, filter.theme != nil, filter.rating != nil, filter.language != nil].count(where: { $0 })
+    }
+}
+
+/// Which provider a page of Explore is about, and whether it shows its movies or its TV shows.
+struct ProviderBar: View {
+    @Binding var filter: ExploreList.Filter
+    var provider: Provider
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Below each other where they do not fit beside each other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { picker.frame(minWidth: 240); menu }
+                VStack(alignment: .leading, spacing: 12) { menu; picker }
+            }
+            Text(provider.note(filter.kind)).font(.footnote).foregroundStyle(Color.onBackground)
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            Picker("Provider", selection: Binding(get: { provider }, set: { filter = filter.with($0) })) {
+                ForEach(Provider.all) { Text($0.name).tag($0) }
+            }
+        } label: {
+            Label(provider.name, systemImage: "play.rectangle.on.rectangle")
+        }
+        .menuStyle(.button)
+        .buttonStyle(CapsuleButton(isOn: true))
+        .accessibilityLabel("Provider")
+        .accessibilityValue(provider.name)
+    }
+
+    @ViewBuilder private var picker: some View {
+        if provider.has(.movie) {
+            KindPicker(kind: Binding(get: { filter.kind }, set: { if let kind = $0 { filter = filter.with(kind) } }), hasAll: false)
+        }
     }
 }
 

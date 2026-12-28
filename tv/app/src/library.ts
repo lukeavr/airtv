@@ -1,6 +1,7 @@
 import type { About, Card, ExploreQuery, NextCard } from '../../../shared/internal';
 import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { languageLine } from '../../../shared/streams';
+import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { frostedArt } from './look';
@@ -546,6 +547,9 @@ export class LibraryScreens {
         this.focusable('library', button('pill', () => this.showLibrary(), 'Library')),
         browse('movie', 'Browse movies'),
         browse('show', 'Browse TV shows'),
+        this.focusable('providers', button('pill', () => this.chooseProvider((provider) => {
+          this.open({ name: 'list', heading: provider.name, query: { list: 'browse', kind: 'show', provider: provider.id } });
+        }), 'Providers')),
       ]),
       ...rows(this.titles.watchedLast(2)).map(({ name, query }) => {
         const id = `${query.list}-${query.kind}${query.like ?? ''}`;
@@ -558,6 +562,38 @@ export class LibraryScreens {
         return section;
       }),
     );
+  }
+
+  private chooseProvider(choose: (provider: Provider) => void, current?: Provider): void {
+    this.show('Providers', () =>
+      PROVIDERS.map((provider) => {
+        const item = this.item(`${provider === current ? '✓ ' : ''}${provider.name}`, () => {
+          this.choosing = undefined;
+          choose(provider);
+        });
+        return provider === current ? first(item) : item;
+      }),
+    );
+  }
+
+  /** The provider a list is about, and whether it shows its TV shows or its movies. */
+  private providerLine(page: Extract<Page, { name: 'list' }>, provider: Provider): HTMLElement {
+    const { query } = page;
+    const change = (next: Provider, kind: ExploreQuery['kind']) => {
+      // Movies and shows have different genres.
+      page.query = { ...query, provider: next.id, kind, genre: kind === query.kind ? query.genre : undefined };
+      page.heading = next.name;
+      this.draw();
+    };
+    const pick = () => this.chooseProvider((next) => change(next, hasMovies(next) ? query.kind : 'show'), provider);
+    const show = (kind: ExploreQuery['kind'], name: string) =>
+      this.focusable(`kind:${kind}`, button(kind === query.kind ? 'season chosen' : 'season filter', () => change(provider, kind), name));
+    return this.line([
+      this.focusable('provider', button('season filter', pick, 'Change provider')),
+      show('show', 'TV shows'),
+      hasMovies(provider) && show('movie', 'Movies'),
+      el('span', 'quiet', providerNote(provider, query.kind)),
+    ]);
   }
 
   /** The Refresh button, and the line that says why a refresh could not be passed on. */
@@ -593,7 +629,8 @@ export class LibraryScreens {
       drawBar();
       if (focus && document.activeElement === document.body) this.focus(this.find(focus));
     });
-    return this.screen(el('header', '', el('h1', 'small', page.heading)), isBrowsing && bar, grid);
+    const provider = providerOf(query.provider);
+    return this.screen(el('header', '', el('h1', 'small', page.heading)), provider && this.providerLine(page, provider), isBrowsing && bar, grid);
   }
 
   private drawSearch(page: Extract<Page, { name: 'search' }>): HTMLElement {
