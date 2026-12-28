@@ -17,8 +17,7 @@ final class TVPlayback {
     /// The device that this video came from.
     private(set) var origin: String?
 
-    static let idle = Message.State(status: "idle", position: 0, duration: 0, audio: 0, subtitle: "off", tracks: .init())
-    @ObservationIgnored private(set) var state = TVPlayback.idle
+    @ObservationIgnored private(set) var state = Message.State.idle
 
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var watcher: Task<Void, Never>?
@@ -27,8 +26,6 @@ final class TVPlayback {
     @ObservationIgnored private var isMatching = false
     @ObservationIgnored private let player = PlayerModel.shared
 
-    /// About how long a paused video takes to make sound again. The iPad uses the same.
-    private static let resumeTime = 0.1
     private static let tellEvery = 1.0
     /// Without a next video, the player closes this many seconds after the end.
     private static let closesAfter = 5.0
@@ -46,22 +43,14 @@ final class TVPlayback {
     /// Carries on with a video from an iPad or iPhone, from the moment it gets there.
     func open(_ handoff: Message.Handoff) {
         if let channel = TwitchChannel(file: handoff.file) { return open(channel, from: handoff.deviceName) }
-        guard let id = FileID(handoff.file) else { return TVModel.shared.failed(.init(file: handoff.file, reason: "gone")) }
-        let app = AppModel.shared
-        app.take(link: handoff.link, for: id)
-        if let source = handoff.source { StremioStore.shared.take(source, for: id) }
-        let known = app.library.videos[id]
-        // A video that was added a moment ago is not in the library here yet.
-        let video = known ?? Video(
-            id: id, title: handoff.title, fileName: handoff.title, size: 0, added: .now, folder: handoff.folder, folderName: handoff.folder
-        )
-        if known == nil { Task { await app.refreshNow() } }
+        guard let video = Video(handoff) else { return TVModel.shared.failed(.init(file: handoff.file, reason: "gone")) }
+        let id = video.id
         origin = handoff.deviceName
         let asked = Date.now
-        begin(PlayerSession(video, from: handoff.position, paused: true, tracks: Self.tracks(of: handoff, id))) { [weak self] in
+        begin(PlayerSession(video, from: handoff.position, paused: true, tracks: .init(handoff, of: id))) { [weak self] in
             guard let self else { return false }
             let loadTime = Date.now.timeIntervalSince(asked)
-            if let playAt = handoff.playAt, !(await self.meet(at: handoff.position, playAt)) { return false }
+            if let playAt = handoff.playAt, await self.session?.meet(at: handoff.position, playAt) != true { return false }
             Task {
                 // The position is read a few times a second, so it is right a moment later.
                 try? await Task.sleep(for: .milliseconds(300))
@@ -118,48 +107,6 @@ final class TVPlayback {
         }
     }
 
-    /// Waits until the iPad reaches the place where this video was opened. When that has passed, it goes to a place just ahead of the iPad.
-    private func meet(at position: Double, _ playAt: Double) async -> Bool {
-        let expected = { position + Date.now.timeIntervalSince1970 - playAt / 1000 }
-        for _ in 0..<4 {
-            let wait = player.state.position - expected()
-            if wait > -0.05, wait < 60 {
-                try? await Task.sleep(for: .seconds(max(0, wait - Self.resumeTime)))
-                break
-            }
-            let seeks = player.state.seeks
-            session?.seek(to: expected() + 3)
-            for _ in 0..<80 where player.state.seeks == seeks { try? await Task.sleep(for: .milliseconds(50)) }
-        }
-        return !Task.isCancelled
-    }
-
-    /// The sound and subtitles that were on at the iPad.
-    private static func tracks(of handoff: Message.Handoff, _ id: FileID) -> PlayerSession.CarriedTracks {
-        var tracks = PlayerSession.CarriedTracks()
-        let memory = { (track: Message.Track) in TrackMemory(language: track.language, name: track.name) }
-        if handoff.tracks.audio.indices.contains(handoff.audio) { tracks.audio = memory(handoff.tracks.audio[handoff.audio]) }
-        let (kind, rest) = split(handoff.subtitle)
-        switch kind {
-        case "text": if let index = Int(rest), handoff.tracks.text.indices.contains(index) { tracks.subtitles = memory(handoff.tracks.text[index]) }
-        case "srt":
-            if let file = FileID(rest) {
-                tracks.subtitleFile = .init(id: file, name: handoff.srt.first { $0.file == rest }?.title ?? "")
-            }
-        case "web":
-            if let subtitle = WebSubtitle(handoff.subtitle) { SubtitleFinder.shared.keep(subtitle, for: id) }
-            tracks.findsSubtitles = true
-        default: break
-        }
-        return tracks
-    }
-
-    /// Text such as `srt:torrent:1:2`, split after its first part.
-    private static func split(_ text: String) -> (kind: String, rest: String) {
-        let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
-        return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
-    }
-
     // MARK: Controls
 
     func stop() {
@@ -182,20 +129,15 @@ final class TVPlayback {
     func next() {
         guard let session else { return }
         endedAt = nil
-        if session.hasNextEpisode { session.playNextEpisode() } else { session.playNext(session.endedNext) }
+        session.playWhatFollows()
         tell()
     }
 
     /// A button on the remote of a paired iPad or iPhone.
     func control(_ action: String, number: Double?, text: String?) {
         if let live {
-            switch action {
-            case "stop": stop()
-            case "live": live.open()
-            case "play": if player.state.paused { live.togglePause() }
-            case "pause": if !player.state.paused { live.togglePause() }
-            default: break
-            }
+            if action == "stop" { return stop() }
+            live.carryOut(action)
             return tell()
         }
         guard let session else { return }
@@ -205,35 +147,9 @@ final class TVPlayback {
             return stop()
         }
         guard !isStarting else { return }
-        switch action {
-        case "play": player.play()
-        case "pause": player.pause()
-        case "seek": if let number { session.seek(to: number) }
-        case "next": next()
-        case "audio":
-            let tracks = session.audioTracks
-            if let index = number.map({ Int($0) }), tracks.indices.contains(index) { session.chooseAudio(tracks[index]) }
-        case "subtitle": if let text { chooseSubtitle(text, session) }
-        default: break
-        }
+        if action == "next" { return next() }
+        session.carryOut(action, number: number, text: text)
         tell()
-    }
-
-    private func chooseSubtitle(_ text: String, _ session: PlayerSession) {
-        let (kind, rest) = Self.split(text)
-        switch kind {
-        case "off": session.chooseSubtitles(PlayerTrack?.none)
-        case "text": if let index = Int(rest), session.subtitleTracks.indices.contains(index) { session.chooseSubtitles(session.subtitleTracks[index]) }
-        case "srt": if let file = session.subtitleFiles.first(where: { $0.id.description == rest }) { session.chooseSubtitles(file) }
-        case "web":
-            guard let wanted = WebSubtitle(text) else { return session.findSubtitles() }
-            if let now = session.webSubtitle?.subtitle, now.file == wanted.file {
-                session.moveSubtitles(by: wanted.shift - now.shift)
-            } else {
-                session.chooseSubtitles(FoundSubtitle(subtitle: wanted, release: "", isSynced: false))
-            }
-        default: break
-        }
     }
 
     // MARK: Watching over the video
@@ -280,42 +196,7 @@ final class TVPlayback {
 
     /// What plays, as paired devices see it.
     private func read() -> Message.State {
-        if let live {
-            let status = switch live.phase {
-            case .opening: "loading"
-            case .failed: "error"
-            case .ended: "ended"
-            case .playing: player.state.paused ? "paused" : player.state.buffering ? "buffering" : "playing"
-            }
-            return Message.State(
-                status: status, file: live.channel.file, title: live.channel.name, folder: "Twitch", position: 0, duration: 0, audio: 0, subtitle: "off", tracks: .init()
-            )
-        }
-        guard let session else { return Self.idle }
-        let now = player.state
-        let status = switch session.phase {
-        case .opening: "loading"
-        case .failed: "error"
-        case .ended: "ended"
-        case .playing: isStarting ? "loading" : now.paused ? "paused" : now.buffering ? "buffering" : "playing"
-        }
-        let track = { (track: PlayerTrack) in Message.Track(language: track.language, name: track.title, format: track.format) }
-        let audio = session.audioTracks
-        let text = session.subtitleTracks
-        let subtitle = if let web = session.webSubtitle {
-            web.subtitle.text
-        } else if session.isFindingSubtitles {
-            WebSubtitle.auto
-        } else if let file = session.subtitleFile {
-            "srt:\(file.id)"
-        } else {
-            text.firstIndex(where: \.selected).map { "text:\($0)" } ?? "off"
-        }
-        return Message.State(
-            status: status, file: session.video.id.description, title: TitleStore.shared.name(of: session.video), folder: session.video.folderName,
-            position: session.position, duration: session.duration, audio: audio.firstIndex(where: \.selected) ?? 0, subtitle: subtitle,
-            tracks: .init(audio: audio.map(track), text: text.map(track))
-        )
+        live?.shared ?? session?.shared(isStarting: isStarting) ?? .idle
     }
 
     private func tell() {

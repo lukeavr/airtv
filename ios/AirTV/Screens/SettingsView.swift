@@ -21,7 +21,7 @@ enum SettingsPage: Hashable {
         case .dailyWallpaper: "Daily wallpaper"
         case .playing: "Playing"
         case .tv: "TV"
-        case .devices: "iPhone and iPad test"
+        case .devices: "Other devices"
         case .library: "Library"
         case .twitchTest: "Twitch test"
         case .about: "About"
@@ -52,7 +52,7 @@ struct SettingsView: View {
                     row(.appearance, "paintpalette", Appearance.shared.matchesBackground ? "Match background" : Appearance.shared.preset.title)
                     row(.playing, "play.rectangle")
                     row(.tv, "tv", tv.main?.name ?? "None")
-                    row(.devices, "ipad.and.iphone")
+                    row(.devices, "ipad.and.iphone", app.settings.sharesPlayback ? "On" : "Off")
                     row(.library, "square.stack")
                     row(.twitchTest, "dot.radiowaves.left.and.right")
                 }
@@ -114,7 +114,7 @@ struct SettingsPageView: View {
             case .dailyWallpaper: DailyWallpaperPage()
             case .playing: PlayingPage()
             case .tv: TVSettings()
-            case .devices: DeviceTestPage()
+            case .devices: DevicesPage()
             case .library: LibraryPage()
             case .twitchTest: TwitchTestPage()
             case .about: AboutPage()
@@ -224,6 +224,27 @@ private struct PlayingPage: View {
 
     private var languages: some View {
         ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
+    }
+}
+
+private struct DevicesPage: View {
+    @Environment(AppModel.self) private var app
+    private let devices = OtherDevices.shared
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        CardForm {
+            Section {
+                Toggle("Control playback between devices", isOn: $settings.sharesPlayback)
+                if settings.sharesPlayback {
+                    ForEach(devices.connected, id: \.sourceID) { device in
+                        LabeledContent { Text("Connected") } label: { Label(device.name, systemImage: device.symbol) }
+                    }
+                }
+            } footer: {
+                Text("Your iPhones and iPads with the same TorBox key can see and control what plays on each other, and move videos between them. They need the same Wi-Fi, and AirTV open on screen or playing in the small window. If another device does not appear, check on both that Local Network is on for AirTV in iOS Settings, under Privacy & Security.")
+            }
+        }
     }
 }
 

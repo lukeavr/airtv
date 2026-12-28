@@ -10,6 +10,7 @@ struct AirTVApp: App {
         _ = PlayerModel.shared
         ScreenLock.watch()
         SharedPlayer.shared.start()
+        OtherDevices.shared.start()
         #if DEBUG
         // The notice about a new icon would cover the screens that the tests look at.
         if ProcessInfo.processInfo.environment["AIRTV_TORBOX"] != nil { Appearance.shared.changesIcon = false }
@@ -29,6 +30,7 @@ struct AirTVApp: App {
                 TraktStore.shared.returned()
                 TVModel.shared.returned()
                 YouTubeOnTV.shared.returned()
+                OtherDevices.shared.returned()
                 TVControls.shared.returned()
                 Appearance.shared.updateIcon()
                 // Some devices on iOS 27 do not list an app's actions in Shortcuts. This asks for them to be read again.

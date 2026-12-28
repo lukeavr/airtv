@@ -92,7 +92,7 @@ final class AppTests: XCTestCase {
         enterKey("sample-box-pass")
         open("Drakensberg holiday", "Part 1")
         waitForPosition(past: 3)
-        press("Play on TV")
+        press("Play on another device")
         takePicture("play-on")
         app.buttons["Add a TV"].firstMatch.tap()
         let address = app.textFields["Such as 192.0.2.10"]
@@ -126,7 +126,8 @@ final class AppTests: XCTestCase {
         bar.tap()
         XCTAssert(position.waitForExistence(timeout: 5))
 
-        app.buttons["Play here"].firstMatch.tap()
+        app.buttons["Play on another device"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'This device'")).firstMatch.tap()
         waitForPosition(past: 5)
         sleep(2)
         XCTAssertEqual(try askTV("status"), "stopped")

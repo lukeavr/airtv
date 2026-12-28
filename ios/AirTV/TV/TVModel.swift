@@ -4,7 +4,7 @@ import SwiftUI
 /// one of them is in use at a time.
 @MainActor
 @Observable
-final class TVModel {
+final class TVModel: PlaybackSource {
     static let shared = TVModel()
 
     enum Power { case unknown, checking, ready, on, off }
@@ -43,7 +43,6 @@ final class TVModel {
     @ObservationIgnored private var startingFile = ""
     @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
     @ObservationIgnored private var loadTimes = LoadTimes()
-    @ObservationIgnored private var openTimes = SavedFile<LoadTimes>("open-times").load() ?? LoadTimes()
     @ObservationIgnored private var volumeWanted: Double?
     @ObservationIgnored private var volumeChange = 0.0
     /// The volume the TV was last known to have, and when.
@@ -80,6 +79,7 @@ final class TVModel {
         connection.onClose = { [weak self] reason in self?.dropped(reason) }
     }
 
+    let sourceID = "tv"
     var name: String { paired?.name ?? "TV" }
     var isAppleTV: Bool { paired?.isAppleTV ?? false }
     var symbol: String { paired?.symbol ?? "tv" }
@@ -164,27 +164,11 @@ final class TVModel {
         TVControls.shared.update()
     }
 
-    /// A video is on the TV, even when it is paused.
-    var isPlaying: Bool { state.map { !["idle", "ended", "error"].contains($0.status) } ?? false }
-
     /// The position at this moment. The TV sends it once a second.
     var livePosition: Double {
         guard let state else { return 0 }
         return state.status == "playing" ? min(state.duration, state.position + Date.now.timeIntervalSince(stateRead)) : state.position
     }
-
-    /// The live channel on the TV.
-    var channel: TwitchChannel? { state?.file.flatMap { TwitchChannel(file: $0) } }
-
-    var video: Video? { state?.file.flatMap(FileID.init).flatMap { app.library.videos[$0] } }
-
-    /// What is on the TV, by its real name when this device knows the video.
-    var caption: Caption? {
-        guard let state, isPlaying else { return nil }
-        return video.map { TitleStore.shared.caption(for: $0) } ?? Caption(title: state.title ?? "Video", detail: state.folder ?? "")
-    }
-
-    var playingName: String? { video.map { TitleStore.shared.name(of: $0) } ?? state?.title }
 
     // MARK: Is the TV on?
 
@@ -477,6 +461,16 @@ final class TVModel {
 
     // MARK: Handing a video over
 
+    func text(for step: Step) -> String {
+        switch step {
+        case .checking: "Looking for \(name)"
+        case .waking: "Waking \(name)"
+        case .opening: "Opening AirTV on \(name)"
+        case .loading: "Starting on \(name)"
+        case .stayedOff: "\(name) did not switch on"
+        }
+    }
+
     func handOff(_ session: PlayerSession) {
         guard step == nil || step == .stayedOff else { return }
         notice = nil
@@ -627,43 +621,7 @@ final class TVModel {
         showsRemote = true
     }
 
-    // MARK: Bringing a video back
-
-    /// How far ahead of the TV this device opens a video, so that it is ready when the TV gets there.
-    var openingTime: Double { openTimes.lead(woken: false) }
-
-    /// Starts the opened video at the moment the TV reaches the same place, then stops the TV.
-    func moveBack(to session: PlayerSession, isMoving: Bool) async {
-        let player = PlayerModel.shared
-        let begun = Date.now
-        while session.phase == .opening, !session.isClosed { try? await Task.sleep(for: .milliseconds(50)) }
-        guard session.phase == .playing, !session.isClosed else { return }
-        guard isMoving else { return stop() }
-        openTimes.add(Date.now.timeIntervalSince(begun), woken: false)
-        SavedFile<LoadTimes>("open-times").save(openTimes)
-        for _ in 0..<4 where player.state.paused && state?.status == "playing" {
-            let wait = player.state.position - livePosition
-            if wait > -0.05, wait < 20 {
-                try? await Task.sleep(for: .seconds(max(0, wait - Self.resumeTime)))
-                break
-            }
-            // The TV is already past this place, or was moved.
-            let seeks = player.state.seeks
-            session.seek(to: livePosition + 3)
-            for _ in 0..<80 where player.state.seeks == seeks { try? await Task.sleep(for: .milliseconds(50)) }
-        }
-        guard !session.isClosed else { return }
-        let gap = player.state.position - livePosition
-        player.play()
-        // This device tells Trakt about the video from here on.
-        stop(moved: TraktStore.shared.isSignedIn)
-        log("back here after \(seconds(Date.now.timeIntervalSince(begun))), " + Self.difference(gap))
-    }
-
     private static func difference(_ gap: Double) -> String { "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")" }
-
-    /// About how long a paused video takes to make sound again.
-    private static let resumeTime = 0.1
 
     /// Opens AirTV on the TV if it is not on screen, and waits until it is.
     private func openApp() async throws {
@@ -881,7 +839,7 @@ final class TVModel {
 
     // MARK: The remote
 
-    func control(_ action: String, _ value: Message.Control.Value? = nil) {
+    func control(_ action: String, _ value: Message.Control.Value?) {
         connection.send("control", Message.Control(action: action, value: value))
         // Shown at once, and corrected by the TV's next message.
         switch (action, value) {
@@ -899,7 +857,7 @@ final class TVModel {
         control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1))))
     }
 
-    func stop(moved: Bool = false) {
+    func stop(moved: Bool) {
         control("stop", moved ? .text("moved") : nil)
         showsRemote = false
         state = nil
@@ -925,7 +883,11 @@ final class TVModel {
         sendVolume()
     }
 
-    func changeVolume(by change: Double) {
+    /// How far one press of a volume button moves it, from 0 to 100.
+    private static let volumeStep = 2.0
+
+    func changeVolume(presses: Int) {
+        let change = Double(presses) * Self.volumeStep
         volumeChange += change
         // Shown at once, and corrected when the TV answers.
         volume = volume.map { min(100, max(0, $0 + change)) }

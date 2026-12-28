@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// The TV button in the player, and the list it opens.
+/// The list that the TV button in the player opens: the TVs, and this person's other iPhones and iPads.
 struct PlayOnMenu: View {
     /// Hands what plays here to the TV in use.
     var play: () -> Void
+    /// Hands what plays here to another iPhone or iPad.
+    var playOn: (OtherDevice) -> Void
     /// Nil where a TV cannot be added.
     var addTV: (() -> Void)?
     var done: () -> Void
@@ -26,6 +28,13 @@ struct PlayOnMenu: View {
                         done()
                     }
                 }
+            }
+            ForEach(OtherDevices.shared.connected, id: \.sourceID) { device in
+                row(device.name, device.symbol, device.isPlaying ? "Playing \(device.playingName ?? "a video")" : device.isReady ? "Ready" : "Open AirTV there first", chosen: false) {
+                    playOn(device)
+                    done()
+                }
+                .disabled(!device.isReady)
             }
             if let addTV {
                 row(tv.paired == nil ? "Add a TV" : "Add another TV", "plus", nil, chosen: false) {
@@ -78,7 +87,7 @@ struct HandoffLine: View {
         if let step = tv.step {
             line {
                 if step != .stayedOff { ProgressView().tint(.white) }
-                Text(text(step))
+                Text(tv.text(for: step))
                 if step == .stayedOff {
                     Button("Try again", action: tryAgain)
                     Button("Keep watching here") { tv.cancelHandoff() }
@@ -86,26 +95,29 @@ struct HandoffLine: View {
                     Button("Cancel") { tv.cancelHandoff() }
                 }
             }
-        } else if let notice = tv.notice {
+        } else if let device = OtherDevices.shared.moving {
+            line {
+                ProgressView().tint(.white)
+                Text("Starting on \(device.name)")
+                Button("Cancel") { device.cancelMove() }
+            }
+        } else if let notice = tv.notice ?? deviceNotice {
             line {
                 Text(notice).fixedSize(horizontal: false, vertical: true)
-                Button("OK") { tv.notice = nil }
+                Button("OK", action: clear)
             }
             .task(id: notice) {
                 try? await Task.sleep(for: .seconds(10))
-                if !Task.isCancelled { tv.notice = nil }
+                if !Task.isCancelled { clear() }
             }
         }
     }
 
-    private func text(_ step: TVModel.Step) -> String {
-        switch step {
-        case .checking: "Looking for \(tv.name)"
-        case .waking: "Waking \(tv.name)"
-        case .opening: "Opening AirTV on \(tv.name)"
-        case .loading: "Starting on \(tv.name)"
-        case .stayedOff: "\(tv.name) did not switch on"
-        }
+    private var deviceNotice: String? { OtherDevices.shared.connected.lazy.compactMap(\.notice).first }
+
+    private func clear() {
+        tv.notice = nil
+        for device in OtherDevices.shared.all { device.clearNotice() }
     }
 
     private func line(@ViewBuilder _ content: () -> some View) -> some View {

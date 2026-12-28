@@ -69,7 +69,10 @@ enum Route: Hashable {
 enum Watching: Identifiable {
     case player(PlayerSession)
     case live(LiveSession)
+    /// The remote for the TV in use.
     case remote
+    /// The remote for another iPhone or iPad.
+    case device(OtherDevice)
 
     var id: Int { 0 }
 }
@@ -101,7 +104,7 @@ final class Navigation {
         didSet {
             switch watching {
             case .player, .live: SiteWeb.pauseAll()
-            case .remote, nil: break
+            case .remote, .device, nil: break
             }
         }
     }
@@ -121,6 +124,23 @@ final class Navigation {
     }
 
     private static let samePlace = 30.0
+
+    /// Shows something else over the library, or nothing, because another device asked for it.
+    func show(_ new: Watching?) {
+        // When AirTV is not on screen, the player does not notice by itself that it was closed.
+        switch watching {
+        case .player(let session): session.close()
+        case .live(let session): session.close()
+        case .remote, .device, nil: break
+        }
+        watching = new
+    }
+
+    /// The system does not show the player over an open list or question.
+    var canShow: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return watching != nil || window?.rootViewController?.presentedViewController == nil
+    }
 
     func play(_ video: Video, from position: Double? = nil) {
         let app = AppModel.shared
@@ -197,6 +217,7 @@ struct RootView: View {
     /// Whether the choices of More are open, above the bottom bar.
     @State private var showsMore = false
     private let tv = TVModel.shared
+    private let devices = OtherDevices.shared
 
     var body: some View {
         Group {
@@ -219,11 +240,12 @@ struct RootView: View {
             }
             .sheetLook(isDark: navigation.isDarkened)
         }
-        .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
+        .fullScreenCover(item: $navigation.watching, onDismiss: closedCover) { watching in
             switch watching {
             case .player(let session): PlayerView(session: session).id(ObjectIdentifier(session))
             case .live(let session): LivePlayerView(session: session).id(ObjectIdentifier(session))
-            case .remote: RemoteView(playHere: playHere, playChannelHere: playHere)
+            case .remote: RemoteView(source: tv) { playHere(from: tv) }
+            case .device(let device): RemoteView(source: device) { playHere(from: device) }
             }
         }
         .onChange(of: navigation.path.map(\.kind)) { old, new in
@@ -236,6 +258,14 @@ struct RootView: View {
                 navigation.watching = nil
             }
         }
+        .onChange(of: devices.remote?.sourceID) { _, id in
+            if id != nil, let device = devices.remote {
+                navigation.watching = .device(device)
+            } else if case .device = navigation.watching {
+                navigation.watching = tv.showsRemote ? .remote : nil
+            }
+        }
+        .onAppear { SharedPlayer.shared.navigation = navigation }
         .overlay {
             // A tap beside the choices of More only closes them.
             if showsMore {
@@ -246,9 +276,15 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !app.key.isEmpty {
-                // The TV bar has its own space below it, above the places bar.
+                // The bars for what plays elsewhere have their own space below them, above the places bar.
                 VStack(spacing: 0) {
-                    TVBar {
+                    ForEach(devices.playing, id: \.sourceID) { device in
+                        PlayingBar(source: device) {
+                            showsMore = false
+                            devices.open(device)
+                        }
+                    }
+                    PlayingBar(source: tv) {
                         showsMore = false
                         tv.showsRemote = true
                     }
@@ -286,21 +322,32 @@ struct RootView: View {
         navigation.play(chosenFile.video, from: chosenFile.position)
     }
 
-    /// Moves the video back to this device. The TV plays on until this one can take over at the same moment.
-    private func playHere(_ video: Video, _ position: Double) {
-        let isMoving = tv.state?.status == "playing"
-        // Subtitles that were found or moved on the TV carry on here.
-        if let subtitle = tv.state?.subtitle, subtitle != WebSubtitle.auto { SubtitleFinder.shared.keep(WebSubtitle(subtitle), for: video.id) }
-        let session = PlayerSession(video, from: position + (isMoving ? tv.openingTime : 0), paused: isMoving)
-        navigation.watching = .player(session)
+    private func closedCover() {
         tv.showsRemote = false
-        Task { await tv.moveBack(to: session, isMoving: isMoving) }
+        devices.remote = nil
     }
 
-    /// A live channel starts here at the live moment, so the TV does not have to be met.
-    private func playHere(_ channel: TwitchChannel) {
-        tv.stop()
-        navigation.watching = .live(LiveSession(channel))
+    /// Moves the video to this device. The other one plays on until this one can take over at the same moment.
+    private func playHere(from source: any PlaybackSource) {
+        if let channel = source.channel {
+            // A live channel starts here at the live moment, so there is nothing to meet.
+            navigation.watching = .live(LiveSession(channel))
+            closedCover()
+            return source.stop()
+        }
+        guard let video = source.video, let state = source.state else { return }
+        let isMoving = state.status == "playing"
+        // Subtitles that were found or moved there carry on here.
+        if state.subtitle != WebSubtitle.auto { SubtitleFinder.shared.keep(WebSubtitle(state.subtitle), for: video.id) }
+        // Another iPhone or iPad has the same tracks. The TV follows the ones chosen on this device before.
+        let tracks = source is OtherDevice
+            ? PlayerSession.CarriedTracks(audio: state.audio, subtitle: state.subtitle, tracks: state.tracks, files: [], of: video.id) : nil
+        let session = PlayerSession(
+            video, from: source.livePosition + (isMoving ? MoveHere.openingTime : 0), paused: isMoving, tracks: tracks
+        )
+        navigation.watching = .player(session)
+        closedCover()
+        Task { await MoveHere.finish(session, from: source, isMoving: isMoving) }
     }
 
     /// YouTube plays on its own page, so that page has to be on screen.

@@ -37,7 +37,10 @@ struct LivePlayerView: View {
             hideSoon()
         }
         .onDisappear {
-            if !session.isOnTV { tv.cancelHandoff() }
+            if !session.isOnTV {
+                tv.cancelHandoff()
+                OtherDevices.shared.cancelMoves()
+            }
             session.close()
         }
         .onChange(of: scene) { _, phase in
@@ -87,9 +90,9 @@ struct LivePlayerView: View {
                         Label("Quality", systemImage: "gearshape").labelStyle(.iconOnly).frame(width: 48, height: 48).contentShape(.rect)
                     }
                     if PictureInPicture.isSupported { button("Picture in picture", "pip.enter") { session.openSmallWindow() } }
-                    button("Play on TV", "tv") { showsPlayOn = true }
+                    button("Play on another device", "tv") { showsPlayOn = true }
                         .popover(isPresented: $showsPlayOn) {
-                            PlayOnMenu(play: { tv.handOff(session) }, addTV: nil, done: { showsPlayOn = false })
+                            PlayOnMenu(play: { tv.handOff(session) }, playOn: { $0.handOff(session) }, addTV: nil, done: { showsPlayOn = false })
                                 .presentationCompactAdaptation(.popover)
                         }
                 }

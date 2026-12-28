@@ -1,34 +1,57 @@
 import CryptoKit
 import Foundation
 
-/// Messages between an iPad and an iPhone, for the test in which one controls the other. They use the same envelope as those to a TV.
+/// Messages between this person's own iPhones and iPads. They use the same envelope as those to a TV, and the same state and handoff.
 enum DeviceMessage {
     static let service = "_airtv-device._tcp"
+    /// Devices with another version leave each other alone.
+    static let version = "2"
 
     /// The device that wants control sends a random text.
-    struct Hello: Codable { var nonce: String }
-    /// The device that plays shows that it has the same TorBox key, with a random text of its own.
-    struct Challenge: Codable { var nonce: String; var proof: String }
+    struct Hello: Codable { var nonce: String; var time: Double }
+    /// The device that is asked shows that it has the same TorBox key, with a random text of its own and its clock.
+    struct Challenge: Codable { var nonce: String; var proof: String; var time: Double }
     /// The device that wants control shows the same.
     struct Answer: Codable { var proof: String }
 
-    struct State: Codable {
+    struct TV: Codable, Equatable, Identifiable { var id: String; var name: String; var symbol: String }
+
+    struct About: Codable, Equatable {
         var name: String
-        var title: String
-        var isPaused: Bool
-        var position: Double
-        var duration: Double
+        var symbol: String
         /// From 0 to 1.
         var volume: Double
-        /// How long the video has been open, in seconds.
-        var age: Double
-        /// `screen`, `window` for the small window, or `away`.
-        var place: String
+        /// AirTV is on screen, so a video can be opened there.
+        var isOnScreen: Bool
+        /// It tells Trakt about what plays there.
+        var trakt: Bool
+        /// The TVs it can move its video to. The main one comes first.
+        var tvs: [TV]
+        /// How far its video has got on its way to a TV.
+        var step: String?
+        var notice: String?
     }
 
-    struct Control: Codable { var action: String; var value: Double? }
+    /// Asks the device to move its video to one of its TVs, and says that it has.
+    struct Move: Codable { var tv: String }
+
+    struct Command: Codable {
+        var action: String
+        var number: Double?
+        var text: String?
+
+        init(_ action: String, _ value: Message.Control.Value? = nil) {
+            self.action = action
+            switch value {
+            case .number(let value): number = value
+            case .text(let value): text = value
+            case nil: break
+            }
+        }
+    }
 
     static func nonce() -> String { (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined() }
+    static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
 
     /// Shows that a device knows the TorBox key without sending it. The certificate is part of it, so nobody can pass it on from another connection.
     static func proof(_ side: String, key: String, hello: String, challenge: String, fingerprint: String) -> String {
@@ -37,11 +60,11 @@ enum DeviceMessage {
             .map { String(format: "%02x", $0) }.joined()
     }
 
-    static func encode(_ type: String, _ body: some Encodable) -> Data? {
-        try? JSONEncoder().encode(Message.Envelope(type: type, id: UUID().uuidString, body: body))
+    static func encode(_ type: String, _ body: some Encodable, id: String = UUID().uuidString) -> Data? {
+        try? JSONEncoder().encode(Message.Envelope(type: type, id: id, body: body))
     }
 
-    static func type(of data: Data) -> String? { try? JSONDecoder().decode(Message.Header.self, from: data).type }
+    static func header(of data: Data) -> Message.Header? { try? JSONDecoder().decode(Message.Header.self, from: data) }
 
     static func body<Body: Decodable>(_ type: Body.Type, _ data: Data) -> Body? {
         try? JSONDecoder().decode(Message.Content<Body>.self, from: data).body

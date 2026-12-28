@@ -1,5 +1,31 @@
 # Changelog
 
+## The iPhone, iPad and TV control each other (0.30, Apple TV 0.5)
+
+### What changed
+
+- **iPhone and iPad:** while AirTV plays on one, the other shows it in a bar above the bottom bar, like the TV. The bar opens the same remote as for the TV. Both need the same TorBox key and Wi-Fi, and AirTV open.
+- **iPhone and iPad:** the volume buttons, Control Centre and the lock screen work whatever plays elsewhere, on the TV or on the other device.
+- **iPhone and iPad:** the remote has a wide button that says where the video plays. It moves the video between the TV, the iPad and the iPhone. It replaces the Play here icon, so the row below it has Audio, Subtitles and Stop.
+- **iPhone and iPad:** the TV button in the player also lists the other devices, for videos and for Twitch channels.
+- **iPhone and iPad:** Settings has a page **Other devices**, with a switch for all of this. It takes the place of the test page.
+- **Apple TV:** nothing looks different. What a remote sees of a video, and what it can do, is now the same code as on the iPhone and iPad.
+- **LG TV:** no change, still 0.11.0. The remote and moving a video use the messages it already has.
+
+### Files
+
+- New: `Devices/OtherDevice.swift`, `OtherDevices.swift`, `PlaybackSource.swift`, `Player/SessionControl.swift`, `Screens/MoveMenu.swift`. Removed: `Devices/DeviceRemote.swift`, `DeviceTestPage.swift`
+- `Devices/SharedPlayer.swift`, `DeviceMessages.swift`, `TVModel.swift`, `TVControls.swift`, `RemoteView.swift`, `RootView.swift`, `PlayOnMenu.swift`, `PlayerView.swift`, `LivePlayerView.swift`, `SettingsView.swift`, `PlayerSession.swift`, `AppModel.swift`, `StremioStore.swift`, `TraktStore.swift`, `AirTVApp.swift`
+- `AppleTV/TVPlayback.swift`
+
+### Test steps
+
+See `airtv-build-0.30-test.md`.
+
+### What has not run on a device
+
+All of it in this form. Seeing and controlling the other device, and its volume, worked in the test page of 0.26.
+
 ## The iPad's titles and buttons lower again (0.30)
 
 ### What changed

@@ -117,9 +117,10 @@ final class TraktStore {
         accountChanged()
     }
 
-    /// An iPad or iPhone carries on with the video, and tells Trakt about it from there on.
-    func handedOver() { live.handedOver() }
     #endif
+
+    /// Another device carries on with the video, and tells Trakt about it from there on.
+    func handedOver() { live.handedOver() }
 
     /// Paired devices leave telling Trakt to an Apple TV that is signed in.
     private func accountChanged() {
@@ -299,7 +300,10 @@ final class TraktStore {
         let records = merge.fromTrakt(new, AppModel.shared.positions, knowsNext: AppModel.shared.upNext.episodes != nil)
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
-        let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
+        var busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
+        #if os(iOS)
+        busy += OtherDevices.shared.playing.compactMap(\.state?.file)
+        #endif
         let (own, tvs) = (ThisDevice.name, TVModel.shared.allPaired)
         // This device never waits for itself. The TV tells Trakt itself when it is signed in, and another device is
         // left ten minutes; when this device does not know a TV or the other device, it cannot know they will tell

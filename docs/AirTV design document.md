@@ -2,13 +2,13 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.1**
+**Version 14.2**
 
-AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
+AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
 From version 12.0, read-only Stremio add-ons can play a title that is not in TorBox.
 
-Decisions D1 to D18 are settled. The screen mockups (D9) are approved. The TV tests (D8) proved the connection and playback, but the wake method in D4 failed, so D16 replaces it. You approved version 1.0 on 25 Dec 2026. Version 1.1 records your change to waking: the iPad keeps playing until the TV starts. Version 2.0 adds your notes from testing the player: gestures, Control Centre and picture in picture. Version 2.1 changes how picture in picture works, after your test of it. Version 3.0 shows the library as movies and shows, on the TV as well. The functional spec is written against it.
+Decisions D1 to D19 are settled. The screen mockups (D9) are approved. The TV tests (D8) proved the connection and playback, but the wake method in D4 failed, so D16 replaces it. You approved version 1.0 on 25 Dec 2026. Version 1.1 records your change to waking: the iPad keeps playing until the TV starts. Version 2.0 adds your notes from testing the player: gestures, Control Centre and picture in picture. Version 2.1 changes how picture in picture works, after your test of it. Version 3.0 shows the library as movies and shows, on the TV as well. The functional spec is written against it.
 
 ## Decisions to review
 
@@ -31,7 +31,7 @@ The limits behind D3 and D4 are documented: webOS apps [cannot see embedded subt
 | D8 | Test the TV before the spec is finalised? | Yes, with a small throwaway test | How the TV opens the app, shows subtitles and starts mid-video could each change the spec. Testing first avoids leaving choices open. | Accepted |
 | D9 | Mock up the main screens before the spec? | Yes: library, player, TV picker, remote and TV player | Layout and style are easier to judge by eye, and the spec can then point to approved screens. | Accepted |
 | D10 | Who will use the apps? | Only you in the first release | Family would need the apps installed, renewed weekly and given access to TorBox. Sharing your key gives them your whole account. | Accepted |
-| D11 | How do the iPad and iPhone share watch positions? | Through the TV, whenever either connects to it | Apple’s iCloud sync needs a paid account. Between connections, each device keeps its own positions. | Accepted |
+| D11 | How do the iPad and iPhone share watch positions? | Through the TV, whenever either connects to it | Apple’s iCloud sync needs a paid account. Between connections, each device keeps its own positions. From version 14.2, the position of a video that is playing also goes straight to the other device. | Accepted |
 | D12 | What happens when a video ends? | Show a Play next button for the next file in the folder; autoplay can be added later | It saves going back to the library, without a video starting on its own. | Accepted |
 | D13 | What happens when you leave the iPad app mid-video? | Continue in picture in picture; pause and save if the device is locked | You asked to move between the app and a small window without a break. The first version took 4 seconds to switch and washed out HDR, so build 0.6 shows one picture in both places. If that fails too, leaving the app pauses and saves. Playback on the TV is not affected. | Changed |
 | D14 | What does the library show? | One combined library of everything in TorBox, in its folders, videos only | Torrents, Usenet and web downloads appear together. Samples and other file types are hidden, with a setting to show them. | Accepted |
@@ -64,8 +64,15 @@ The limits behind D3 and D4 are documented: webOS apps [cannot see embedded subt
 | --- | --- | --- | --- | --- |
 | D18 | Should AirTV use Stremio add-ons to find a torrent for a title that is not in TorBox? | Read-only: add an add-on’s address, show its streams for a title, and add a chosen stream to TorBox. No add-on catalogue and no tracker search of AirTV’s own. | You asked for it. The add-on holds the catalogue, so AirTV only asks it for one title’s streams and the add-on’s name and address stay hidden from the log. | Accepted |
 
+### Raised in version 14.2
+
+| ID | Question | Recommendation | Why | Status |
+| --- | --- | --- | --- | --- |
+| D19 | How do the iPad and iPhone control each other? | Directly over the home network, with the TorBox key that both already have as the proof that they are yours | Nothing has to be paired, and no server or paid Apple account is needed. Both need AirTV open, because iOS stops an app that is neither on screen nor playing. | Accepted, after your test of build 0.26 |
+
 **Smaller defaults, used unless you object**
 
+- A video opened on one device does not replace what the other iPhone or iPad plays. On a TV that is playing, it still does.
 - The iPhone asks once before streaming over mobile data.
 - If two devices control the TV at once, the latest command wins.
 - Leaving AirTV on the TV stops the video and saves the position.
@@ -82,7 +89,7 @@ The first release covers browsing, playback, handoff and remote control.
 | Browse movies and shows with posters on the iPad, iPhone and TV, explore and search The Movie Database, open TorBox files in folders on the iPad and iPhone, and share your watch history with Trakt | Faster downloads on the iPad | App store release |
 | Play MKV and MP4 on iPad and iPhone | AirPlay, repackaging MKV in chunks without re-encoding | Re-encoding video |
 | Hand off to the TV and take playback back | Browsing TorBox folders on the TV | DTS or TrueHD on the TV |
-| Use the iPad or iPhone as the TV’s remote | More than one TV |  |
+| Use the iPad or iPhone as the remote of the TV and of each other | More than one TV |  |
 | Resume positions and Continue Watching. Picture in picture and Control Centre on the iPad and iPhone | Autoplay |  |
 | Read-only Stremio add-ons, for playing a title that is not in TorBox | Family videos and public domain films, described below |  |
 
@@ -162,7 +169,7 @@ The iPad sends a small message, not the video, so handoff speed does not depend 
 3. If AirTV is closed on the TV, the iPad opens it through LG’s network remote connection.
 4. The iPad sends the file’s TorBox IDs, its direct link, the position, and the chosen audio and subtitle tracks.
 5. The TV starts at that position. The iPad pauses only once the TV reports that it is playing.
-6. The iPad player turns into a remote. **Play here** moves playback back to the iPad at the TV’s position.
+6. The iPad player turns into a remote. **Play on** moves playback back to the iPad, or to another iPhone or iPad, at the TV’s position.
 
 If the TV fails to start, the iPad keeps playing and shows the reason.
 
@@ -203,7 +210,7 @@ The app has six places. A Liquid Glass bar along the bottom, the same on the iPa
 | Library | Continue Watching at the top, then a poster for each movie and show. Filter by movies, shows, genre, year, theme, rating, language, watched, or titles without details. A watched title is darker, with an amber tick. Search, and sort by name, date added or size. Pull down to refresh. Recently added and Folders have their own places. |
 | Folder | Video files as they are in TorBox, with the title, season and episode from The Movie Database where known, or else a tidy name, and their quality, size and progress. The original file name is one tap away. |
 | Player | Full-screen video with play/pause, 10-second skips, a scrub bar, audio and subtitle menus, and the TV icon. |
-| TV remote | Replaces the player after handoff: title, live position, play/pause, skip, scrub, tracks, volume, Play here and Stop. Swipe down to close it; the video plays on. |
+| Remote | For the TV, or another iPhone or iPad. Replaces the player after handoff: title, live position, play/pause, skip, scrub, tracks, volume, Stop, and a button that says where the video plays and moves it. Swipe down to close it; the video plays on. |
 | Settings | A place of its own, under More in the bottom bar: TorBox key, paired TV, key for The Movie Database, Stremio addons, name of your wake shortcut, default audio and subtitle languages, clear saved data, share a problem report. A short list opens a page for each, with Appearance for the accent, icon, background and artwork. |
 
 **Title page.** This screen follows the layout of Apple’s TV app: a large picture, the genres, year, age rating, score and a short description, with a Play or Resume button. A show opens at the season and episode you watched last; every season and episode from TorBox and The Movie Database is listed, and an episode not in TorBox opens the stream list. A separate Specials section sits below the episodes, with a length filter beside the season menu, and Specials remain in the season menu too. Each episode shows its first release date below its runtime. The Trailer button is an icon only, with a spoken label, on both the iPhone and the iPad, so it is never clipped. Below are the cast and crew and further details. Touch and hold a play button, episode, season or title card, or hold OK on the TV, to open **TorBox** (the file list, in the same look as the stream list), **Stremio Addons** (the stream list) and the other options: Play from the beginning, watched marks, and everything up to it as watched. A show’s TorBox list starts at the last-watched episode, or the next one when the last was marked watched. For a card, **Play** is at the top, then TorBox, Stremio Addons and the rest; an Explore card keeps the same choices only when the title is in TorBox, and otherwise shows only Stremio Addons. **Change this title** stays in Library cards and the title page only. An episode in Continue Watching also offers **Play from the beginning** first and **Go to show** next.
@@ -400,6 +407,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 14.2 | 28 Dec 2026 | The iPad and iPhone show, control and take over what plays on each other, and move videos between themselves and the TV. D19 added, D11 extended. | You asked for it after testing it in build 0.26 | See D19 |
 | 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. The watched tick has a frosted border on the iPad, iPhone and Apple TV. | Your notes on build 0.22 | None |
 | 14.0 | 28 Dec 2026 | An app for Apple TV 4K. Several paired TVs with one main TV, a TV button to change the connected one, and watch history only with the main TV. | You asked for the Apple TV app, and for the main TV and its menu | None |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends a little lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. | Your notes on build 0.21 | None |

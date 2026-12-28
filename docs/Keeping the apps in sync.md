@@ -19,7 +19,8 @@ Code in those folders that needs something only one of them has goes in `#if os(
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
 | Choosing a file or a stream | `Screens/WatchedMenu.swift`, `StremioView.swift` | `AppleTV/PickerScreens.swift` | `tv/app/src/main.ts` |
 | Player controls | `Screens/PlayerView.swift` | `AppleTV/PlayerScreen.swift`, `TVPlayback.swift` | `tv/app/src/player.ts` |
-| Pairing, handoff and control | `TV/TVModel.swift` | `AppleTV/Hub.swift` | `tv/service/src/hub.ts` |
+| Pairing, handoff and control | `TV/TVModel.swift`; between iPhones and iPads `Devices` | `AppleTV/Hub.swift` | `tv/service/src/hub.ts` |
+| What a remote sees and can do | `Player/SessionControl.swift` | the same file | `tv/app/src/player.ts` |
 | YouTube | `Screens/YouTubeControls.swift`, `TV/YouTubeOnTV.swift` | the button in `AppleTV/LibraryScreens.swift` | the button in `tv/app/src/library.ts` |
 | Messages | `TV/Messages.swift` | the same file | `shared/protocol.ts` |
 
@@ -32,6 +33,7 @@ Rules in `Core` also exist in TypeScript for the LG TV. The handover document li
 - The LG TV is woken by the MagicPacket shortcut and LG's remote control. The Apple TV is woken and opened by Apple's remote control protocol, which Apple does not publish.
 - The Apple TV can only be reached while AirTV is on screen there. The LG TV has a service in the background.
 - Online, with the sites of YouTube and Twitch, is only on the iPad and iPhone, because an Apple TV cannot show websites. On both TVs YouTube plays in its own app, and Twitch in AirTV.
+- Control between iPhones and iPads is only in that app. A TV plays what it is sent, and its own screens do not offer to move a video.
 
 ## For every change
 

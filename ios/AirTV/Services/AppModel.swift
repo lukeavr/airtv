@@ -225,12 +225,13 @@ final class AppModel {
         links = [:]
         await refresh(ifOlderThan: 0)
     }
+    #endif
 
+    /// A link that another device handed over with its video.
     func take(link: String, for id: FileID) { links[id] = (link, .now) }
 
     /// Something was added to TorBox a moment ago.
     func refreshNow() async { await refresh(ifOlderThan: 20, fresh: true) }
-    #endif
 
     // MARK: Links
 
@@ -363,6 +364,8 @@ final class Settings {
     var showHidden: Bool { didSet { store.set(showHidden, forKey: "showHidden") } }
     /// The exact name of the shortcut that wakes the TV, for the backup method.
     var wakeShortcut: String { didSet { store.set(wakeShortcut, forKey: "wakeShortcut") } }
+    /// This person's other iPhones and iPads can control what plays here, and the other way round.
+    var sharesPlayback: Bool { didSet { store.set(sharesPlayback, forKey: "sharesPlayback") } }
     var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: "sort") } }
 
     private let store = UserDefaults.standard
@@ -373,10 +376,12 @@ final class Settings {
         mobileData = MobileData(rawValue: store.string(forKey: "mobileData") ?? "") ?? .ask
         showHidden = store.bool(forKey: "showHidden")
         wakeShortcut = store.string(forKey: "wakeShortcut") ?? ""
+        sharesPlayback = store.object(forKey: "sharesPlayback") as? Bool ?? true
         sort = SortOrder(rawValue: store.string(forKey: "sort") ?? "") ?? .name
     }
 
     func reset() {
         (audioLanguage, subtitleLanguage, mobileData, showHidden, sort, wakeShortcut) = ("en", "", .ask, false, .name, "")
+        sharesPlayback = true
     }
 }

@@ -14,7 +14,7 @@ targets:
     platform: iOS
     sources:
       - AirTV
-      # The other end of a connection, for the test in which an iPad and an iPhone control each other.
+      # The other end of a connection, with which an iPad and an iPhone control each other.
       - AppleTV/HubIdentity.swift
       - AppleTV/HubLink.swift
       - AppleTV/HubListener.swift
@@ -24,7 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.29"
+        MARKETING_VERSION: "0.30"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]
@@ -81,7 +81,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.tv
         PRODUCT_NAME: AirTV
         PRODUCT_MODULE_NAME: AirTVForAppleTV
-        MARKETING_VERSION: "0.4"
+        MARKETING_VERSION: "0.5"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]

@@ -217,6 +217,8 @@ final class PlayerSession: Identifiable {
     }
 
     func close() {
+        // Closing twice would stop the video that came after this one.
+        guard !isClosed else { return }
         isClosed = true
         save()
         logResult()
@@ -524,12 +526,6 @@ final class PlayerSession: Identifiable {
         let place = player.livePosition + lead
         guard place < duration - 1 else { return nil }
         let titles = TitleStore.shared
-        // A video added from an add-on keeps where it came from, so that the TV can find its skip times and next episode.
-        let source = StremioStore.shared.source(of: video.id).map {
-            Message.StreamSource(
-                id: $0.id, name: $0.name, kind: $0.kind == .show ? .show : .movie, season: $0.season, episode: $0.episode, provider: $0.provider
-            )
-        }
         return Message.Handoff(
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
             audio: plan.audio, subtitle: subtitleForTV(plan, showsAll: forAppleTV),
@@ -537,7 +533,8 @@ final class PlayerSession: Identifiable {
             next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { forAppleTV || !$0.isImage }.map(track)),
             deviceName: ThisDevice.name,
-            source: source
+            // A video added from an add-on keeps where it came from, so that the other device can find its skip times and next episode.
+            source: StremioStore.shared.handoffSource(of: video.id)
         )
     }
 

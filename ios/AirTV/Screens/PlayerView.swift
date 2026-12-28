@@ -63,7 +63,10 @@ struct PlayerView: View {
         }
         .onDisappear {
             // Closing the player also gives up on the TV.
-            if !session.isOnTV { TVModel.shared.cancelHandoff() }
+            if !session.isOnTV {
+                TVModel.shared.cancelHandoff()
+                OtherDevices.shared.cancelMoves()
+            }
             session.close()
         }
         .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) }.sheetLook(isDark: true) }
@@ -232,12 +235,12 @@ struct PlayerView: View {
                         .frame(width: buttonWidth, height: 48)
                         .contentShape(.rect)
                 }
-                Button("Play on TV", systemImage: "tv") { menu = .playOn }
+                Button("Play on another device", systemImage: "tv") { menu = .playOn }
                     .labelStyle(.iconOnly)
                     .frame(width: buttonWidth, height: 48)
                     .contentShape(.rect)
                     .popover(isPresented: Binding(get: { menu == .playOn }, set: { if !$0, menu == .playOn { menu = nil } })) {
-                        PlayOnMenu(play: { TVModel.shared.handOff(session) }, addTV: { addsTV = true }, done: { menu = nil })
+                        PlayOnMenu(play: { TVModel.shared.handOff(session) }, playOn: { $0.handOff(session) }, addTV: { addsTV = true }, done: { menu = nil })
                             .presentationCompactAdaptation(.popover)
                     }
             }

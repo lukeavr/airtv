@@ -2,13 +2,15 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
-/// Lets this person's other iPhone or iPad see and control the video that is open on this one. This is the first test of it.
+/// Lets this person's other iPhones and iPads see and control what plays on this one, and hand videos to it.
 @MainActor
 final class SharedPlayer {
     static let shared = SharedPlayer()
 
     /// This device's own announcement is recognised by it.
-    let id = UUID().uuidString
+    let id = TVModel.deviceId
+    /// Opens and closes the player on the screen.
+    weak var navigation: Navigation?
 
     private var listener: HubListener?
     private var links: [HubLink] = []
@@ -16,14 +18,26 @@ final class SharedPlayer {
     private var challenges: [ObjectIdentifier: (hello: String, challenge: String)] = [:]
     private var trusted: Set<ObjectIdentifier> = []
     private var work: Task<Void, Never>?
-    private var openedAt: Date?
     private var retryAt = Date.distantPast
     private var told = Date.distantPast
+    private var toldAbout = Date.distantPast
     private var checked = Date.now
-    private var last: (isPaused: Bool, volume: Double, place: String)?
+    private var state = Message.State.idle
+    private var about: DeviceMessage.About?
+    private var record: PositionRecord?
+    /// The key that the connections were made with.
+    private var key = ""
+    /// A video that another device hands over, until it plays here.
+    private var opening: Task<Void, Never>?
+    private var isStarting = false
+    /// The TV that a video goes to because another device asked for it.
+    private var movingTo: String?
     private let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
 
     private static let mostLinks = 8
+    private static let tellEvery = 1.0
+    private static let tellAboutEvery = 2.0
+    private static let openLimit = 45.0
 
     func start() {
         guard work == nil else { return }
@@ -38,34 +52,89 @@ final class SharedPlayer {
     }
 
     private var player: PlayerModel { PlayerModel.shared }
-    private var session: PlayerSession? { TraktStore.shared.session }
 
-    /// There is a video, and iOS will not freeze AirTV in the next moment.
+    private var session: PlayerSession? {
+        guard case .player(let session) = navigation?.watching, !session.isClosed, !session.isOnTV else { return nil }
+        return session
+    }
+
+    private var live: LiveSession? {
+        guard case .live(let session) = navigation?.watching, !session.isClosed, !session.isOnTV else { return nil }
+        return session
+    }
+
+    private var isAway: Bool { UIApplication.shared.applicationState == .background }
+
+    /// iOS will not freeze AirTV in the next moment.
     private var isAvailable: Bool {
-        guard let session, !session.isOnTV, !AppModel.shared.key.isEmpty else { return false }
-        return UIApplication.shared.applicationState != .background || player.isPlaying || player.pictureInPicture.isActive
+        let app = AppModel.shared
+        guard !app.key.isEmpty, app.settings.sharesPlayback else { return false }
+        return !isAway || player.isPlaying || player.pictureInPicture.isActive
     }
 
-    private var place: String {
-        if player.pictureInPicture.isActive { return "window" }
-        return UIApplication.shared.applicationState == .background ? "away" : "screen"
-    }
+    // MARK: Telling the other devices
 
     private func tick() {
         guard isAvailable else { return stop() }
-        if openedAt == nil { openedAt = .now }
+        if key != AppModel.shared.key {
+            stop()
+            key = AppModel.shared.key
+        }
         if listener == nil, Date.now >= retryAt { listen() }
+        followMove()
         guard !trusted.isEmpty else { return }
-        let now = (player.state.paused, volume, place)
-        if last.map({ $0 != now }) ?? true || Date.now.timeIntervalSince(told) >= 1 { tell() }
+        let now = live?.shared ?? session?.shared(isStarting: isStarting) ?? .idle
+        var same = now
+        same.position = state.position
+        let isIdle = now.status == "idle"
+        if same != state || abs(now.position - state.position) > 2 || !isIdle && Date.now.timeIntervalSince(told) >= Self.tellEvery {
+            (state, told) = (now, .now)
+            broadcast("state", now)
+        }
+        let newAbout = readAbout()
+        if newAbout != about || Date.now.timeIntervalSince(toldAbout) >= Self.tellAboutEvery {
+            (about, toldAbout) = (newAbout, .now)
+            broadcast("about", newAbout)
+        }
+        tellPosition()
         if Date.now.timeIntervalSince(checked) >= 10 {
             checked = .now
             for link in links { link.check() }
         }
     }
 
+    private func readAbout() -> DeviceMessage.About {
+        let tv = TVModel.shared
+        return DeviceMessage.About(
+            name: ThisDevice.name, symbol: ThisDevice.symbol, volume: Double(AVAudioSession.sharedInstance().outputVolume),
+            isOnScreen: UIApplication.shared.applicationState == .active, trakt: TraktStore.shared.isSignedIn,
+            tvs: tv.allPaired.map { .init(id: $0.id, name: $0.name, symbol: $0.symbol) },
+            step: movingTo == nil ? nil : tv.step.map { tv.text(for: $0) } ?? "Moving", notice: notice
+        )
+    }
+
+    /// Why the video could not be moved to a TV, for the device that asked.
+    private var notice: String?
+
+    /// The other devices then show the right place in Continue Watching too.
+    private func tellPosition() {
+        guard let session, let new = AppModel.shared.positions.records[session.video.id.description], new != record else { return }
+        record = new
+        broadcast("position", new)
+    }
+
+    private func broadcast(_ type: String, _ body: some Encodable) {
+        for link in links where trusted.contains(ObjectIdentifier(link)) { send(link, type, body) }
+    }
+
+    private func send(_ link: HubLink, _ type: String, _ body: some Encodable, id: String = UUID().uuidString) {
+        if let data = DeviceMessage.encode(type, body, id: id) { link.send(data) }
+    }
+
+    // MARK: Connections
+
     private func listen() {
-        let listener = HubListener(name: ThisDevice.name, details: ["id": id], service: DeviceMessage.service)
+        let listener = HubListener(name: ThisDevice.name, details: ["id": id, "v": DeviceMessage.version], service: DeviceMessage.service)
         listener.onReady = { [weak self] _ in self?.log("can be controlled") }
         listener.onFailure = { [weak self] error in
             self?.listener = nil
@@ -78,14 +147,16 @@ final class SharedPlayer {
     }
 
     private func stop() {
-        openedAt = nil
         guard listener != nil || !links.isEmpty else { return }
+        opening?.cancel()
+        isStarting = false
         listener?.stop()
         listener = nil
-        for link in links { link.close() }
+        // They do not wait for a device that iOS freezes in a moment.
+        broadcast("state", Message.State.idle)
+        for link in links { link.close(afterSending: true) }
         volumeView.removeFromSuperview()
-        last = nil
-        log("no longer offered, \(session == nil ? "video closed" : "not on screen or on the TV")")
+        (state, about, record) = (.idle, nil, nil)
     }
 
     private func accept(_ connection: NWConnection) {
@@ -99,82 +170,166 @@ final class SharedPlayer {
             guard let self, let link else { return }
             self.links.removeAll { $0 === link }
             self.challenges[ObjectIdentifier(link)] = nil
-            if self.trusted.remove(ObjectIdentifier(link)) != nil { self.log("the other device has gone, \(self.place)") }
+            self.trusted.remove(ObjectIdentifier(link))
         }
         link.open()
     }
 
     private func receive(_ link: HubLink, _ data: Data) {
         let place = ObjectIdentifier(link)
-        let key = AppModel.shared.key
-        switch DeviceMessage.type(of: data) {
+        guard let header = DeviceMessage.header(of: data), !key.isEmpty else { return link.close() }
+        switch header.type {
         case "hello":
-            guard let hello = DeviceMessage.body(DeviceMessage.Hello.self, data), let fingerprint = HubIdentity.fingerprint, !key.isEmpty else { return link.close() }
+            guard let hello = DeviceMessage.body(DeviceMessage.Hello.self, data), let fingerprint = HubIdentity.fingerprint else { return link.close() }
             let challenge = DeviceMessage.nonce()
             challenges[place] = (hello.nonce, challenge)
             let proof = DeviceMessage.proof("player", key: key, hello: hello.nonce, challenge: challenge, fingerprint: fingerprint)
-            send(link, "challenge", DeviceMessage.Challenge(nonce: challenge, proof: proof))
+            return send(link, "challenge", DeviceMessage.Challenge(nonce: challenge, proof: proof, time: DeviceMessage.now))
         case "answer":
             guard let asked = challenges.removeValue(forKey: place), let answer = DeviceMessage.body(DeviceMessage.Answer.self, data),
-                  let fingerprint = HubIdentity.fingerprint, !key.isEmpty,
+                  let fingerprint = HubIdentity.fingerprint,
                   answer.proof == DeviceMessage.proof("remote", key: key, hello: asked.hello, challenge: asked.challenge, fingerprint: fingerprint) else {
                 log("refused a device")
                 return link.close()
             }
             trusted.insert(place)
-            // Its slider needs a moment before it works, and only does inside a window.
-            if volumeView.window == nil { window?.addSubview(volumeView) }
-            log("another device is connected")
-            tell()
-        case "control":
-            guard trusted.contains(place), let control = DeviceMessage.body(DeviceMessage.Control.self, data) else { return link.close() }
-            carryOut(control)
-        default: link.close()
+            // Everybody gets everything at the next look.
+            (told, about, record) = (.distantPast, nil, nil)
+            return send(link, "state", state)
+        default: break
         }
-    }
-
-    private func carryOut(_ control: DeviceMessage.Control) {
-        guard let session else { return }
-        switch control.action {
-        case "play": if player.state.paused { session.togglePause() }
-        case "pause": if !player.state.paused { session.togglePause() }
-        case "seek": if let value = control.value, value.isFinite { session.seek(to: value) }
-        case "volume": if let value = control.value, value.isFinite { setVolume(min(1, max(0, value))) }
+        guard trusted.contains(place) else { return link.close() }
+        switch header.type {
+        case "control": if let command = DeviceMessage.body(DeviceMessage.Command.self, data) { carryOut(command) }
+        case "handoff": if let handoff = DeviceMessage.body(Message.Handoff.self, data) { open(handoff, for: link, id: header.id) }
+        case "move": if let move = DeviceMessage.body(DeviceMessage.Move.self, data) { moveToTV(move.tv) }
         default: break
         }
     }
 
-    private var title: String { session.map { TitleStore.shared.name(of: $0.video) } ?? "" }
+    // MARK: What the other devices ask
 
-    private func tell() {
-        guard let session else { return }
-        last = (player.state.paused, volume, place)
-        told = .now
-        let state = DeviceMessage.State(
-            name: ThisDevice.name, title: title, isPaused: player.state.paused, position: session.phase == .opening ? session.position : player.livePosition,
-            duration: session.duration, volume: volume, age: openedAt.map { Date.now.timeIntervalSince($0) } ?? 0, place: place
-        )
-        for link in links where trusted.contains(ObjectIdentifier(link)) { send(link, "state", state) }
+    private func carryOut(_ command: DeviceMessage.Command) {
+        switch command.action {
+        case "volume": if let level = command.number, level.isFinite { setVolume(min(1, max(0, level))) }
+        case "cancelMove":
+            guard movingTo != nil else { return }
+            movingTo = nil
+            TVModel.shared.cancelHandoff()
+        case "stop":
+            if command.text == "moved" { TraktStore.shared.handedOver() }
+            opening?.cancel()
+            isStarting = false
+            guard session != nil || live != nil else { return }
+            navigation?.show(nil)
+        default:
+            guard !isStarting else { return }
+            if let live { live.carryOut(command.action) } else { session?.carryOut(command.action, number: command.number, text: command.text) }
+        }
     }
 
-    private func send(_ link: HubLink, _ type: String, _ body: some Encodable) {
-        if let data = DeviceMessage.encode(type, body) { link.send(data) }
+    /// Carries on with a video from another device, from the moment it gets there.
+    private func open(_ handoff: Message.Handoff, for link: HubLink, id: String) {
+        let refuse = { [weak self, weak link] (reason: String) in
+            if let self, let link { self.send(link, "failed", Message.Failed(file: handoff.file, reason: reason), id: id) }
+        }
+        guard UIApplication.shared.applicationState == .active, let navigation else { return refuse("away") }
+        guard navigation.canShow else { return refuse("busy") }
+        opening?.cancel()
+        let asked = Date.now
+        let started = { [weak self, weak link] in
+            guard let self, let link else { return }
+            let position = self.session == nil ? 0 : self.player.livePosition
+            self.send(link, "started", Message.Started(file: handoff.file, position: position, loadTime: Date.now.timeIntervalSince(asked)), id: id)
+        }
+        if let channel = TwitchChannel(file: handoff.file) {
+            let session = LiveSession(channel)
+            isStarting = false
+            navigation.show(.live(session))
+            opening = Task {
+                while session.phase == .opening, !session.isClosed, !Task.isCancelled, Date.now.timeIntervalSince(asked) < Self.openLimit {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                guard !Task.isCancelled else { return }
+                if session.phase == .playing, !session.isClosed { started() } else { refuse(session.failureReason) }
+            }
+            return
+        }
+        guard let video = Video(handoff) else { return refuse("gone") }
+        let session = PlayerSession(video, from: handoff.position, paused: true, tracks: .init(handoff, of: video.id))
+        isStarting = true
+        navigation.show(.player(session))
+        opening = Task {
+            while session.phase == .opening, !session.isClosed, !Task.isCancelled, Date.now.timeIntervalSince(asked) < Self.openLimit {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            // A newer one has taken its place, and says itself when it has started.
+            guard !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { isStarting = false } }
+            guard session.phase == .playing, !session.isClosed else { return refuse("link") }
+            let loadTime = Date.now.timeIntervalSince(asked)
+            if let playAt = handoff.playAt, !(await session.meet(at: handoff.position, playAt)) { return }
+            guard !session.isClosed, !Task.isCancelled else { return }
+            player.play()
+            // The position is read a few times a second, so it is right a moment later.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !session.isClosed, !Task.isCancelled else { return }
+            isStarting = false
+            log("took over a video, loaded in \(seconds(loadTime))")
+            send(link, "started", Message.Started(file: handoff.file, position: player.livePosition, loadTime: loadTime), id: id)
+        }
+    }
+
+    /// Another device wants what plays here on one of this device's TVs.
+    private func moveToTV(_ id: String) {
+        let tv = TVModel.shared
+        guard session != nil || live != nil, tv.step == nil || tv.step == .stayedOff, tv.allPaired.contains(where: { $0.id == id }) else {
+            return say("The video cannot go to the TV at the moment.")
+        }
+        (movingTo, notice, tv.notice) = (id, nil, nil)
+        tv.choose(id)
+        if let session { tv.handOff(session) } else if let live { tv.handOff(live) }
+    }
+
+    /// Tells the device that asked how the move to the TV ended.
+    private func followMove() {
+        guard let id = movingTo else { return }
+        let tv = TVModel.shared
+        let isDone = switch navigation?.watching {
+        case .player(let session): session.isOnTV
+        case .live(let session): session.isOnTV
+        case .remote: true
+        case .device, nil: false
+        }
+        if isDone {
+            movingTo = nil
+            broadcast("moved", DeviceMessage.Move(tv: id))
+            // The remote takes the player's place only when AirTV is on screen, so the player has to be closed here.
+            if isAway { navigation?.show(.remote) }
+        } else if tv.step == nil || tv.step == .stayedOff {
+            movingTo = nil
+            say(tv.step == .stayedOff ? tv.text(for: .stayedOff) : tv.notice ?? "The video could not be moved.")
+            if tv.step == .stayedOff { tv.cancelHandoff() }
+        }
+    }
+
+    private func say(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            if notice == text { notice = nil }
+        }
     }
 
     // MARK: Volume
 
-    private var volume: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
-
     /// Apple has no official way to do this. The slider that it provides for apps is moved instead.
     private func setVolume(_ wanted: Double) {
+        // It works only inside a window.
         if volumeView.window == nil { window?.addSubview(volumeView) }
-        guard let slider = volumeView.subviews.lazy.compactMap({ $0 as? UISlider }).first else { return log("volume has no slider, \(place)") }
+        guard let slider = volumeView.subviews.lazy.compactMap({ $0 as? UISlider }).first else { return log("volume has no slider") }
         slider.setValue(Float(wanted), animated: false)
         slider.sendActions(for: .valueChanged)
-        Task {
-            try? await Task.sleep(for: .milliseconds(600))
-            log("volume \(abs(volume - wanted) < 0.04 ? "changed" : "not changed"), \(place)")
-        }
     }
 
     private var window: UIWindow? {
@@ -182,4 +337,9 @@ final class SharedPlayer {
     }
 
     private func log(_ text: String) { EventLog.shared.add("Shared player: \(text)") }
+}
+
+extension ThisDevice {
+    static var kind: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    static var symbol: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
 }

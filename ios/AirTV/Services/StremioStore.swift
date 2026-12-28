@@ -101,14 +101,23 @@ final class StremioStore {
         problems = [:]
         save()
     }
+    #endif
 
-    /// Where a video that a paired device handed over came from.
+    /// Where a video that another device handed over came from.
     func take(_ source: Message.StreamSource, for file: FileID) {
         remember(Source(
             id: source.id, name: source.name, kind: source.kind == .show ? .show : .movie, season: source.season, episode: source.episode, provider: source.provider ?? ""
         ), for: file)
     }
-    #endif
+
+    /// The same, for handing a video over.
+    func handoffSource(of file: FileID) -> Message.StreamSource? {
+        source(of: file).map {
+            Message.StreamSource(
+                id: $0.id, name: $0.name, kind: $0.kind == .show ? .show : .movie, season: $0.season, episode: $0.episode, provider: $0.provider
+            )
+        }
+    }
 
     /// Checks the address with the addon, then keeps it. Returns the addon's name.
     @discardableResult

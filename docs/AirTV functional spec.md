@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.1 (1.0 approved)**
+**Version 14.2 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.1 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.2 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -335,7 +335,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 - **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
 - **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. The large ones are 30 points, always shown in full. All keep their size and place while the page scrolls.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
-- **The TV bar** stays above the bottom bar while the paired TV plays. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that the bar appears if it is playing.
+- **The bars for other devices** stay above the bottom bar: one for the paired TV while it plays, and one for each other iPhone or iPad that plays. A tap opens its remote. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that its bar appears if it is playing.
 - **Tapping a video** plays it from its saved position. Touch and hold also offers **Play from the beginning** and **Show original file name**.
 - **Empty library:** “No videos in TorBox yet”, with **Refresh**.
 - **No internet:** the saved library stays visible under a line saying “Offline”.
@@ -441,14 +441,30 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 
 ### TV remote
 
-- It shows the title, folder, position, play or pause, 10-second skips, scrub bar, TV volume, and a bottom row of four icon buttons with spoken labels: **Audio**, **Subtitles**, **Stop** and **Play here**. All four are always there; Audio and Subtitles open their menus even with one track or none.
+- It shows the title, folder, position, play or pause, 10-second skips, scrub bar and volume. Below them is a wide button that says where the video plays, such as **Playing on Living room TV**, and a row of three icon buttons with spoken labels: **Audio**, **Subtitles** and **Stop**. The three are always there for a video; Audio and Subtitles open their menus even with one track or none. A live channel has only Stop.
+- **The wide button** opens **Play on**, a list of the places that the video can move to: this device, the user’s other iPhones and iPads, and the TV. The current place has a tick. A device where AirTV is not on screen is grey, with “Open AirTV there first”. While the video moves, the button shows how far it has got, with **Cancel**.
 - The position moves smoothly between the TV’s updates and corrects itself when it is more than 1 second out.
-- **Play here** starts the video on the iPad at the TV’s position. The iPad opens the video slightly ahead of the TV and starts when the TV gets there. The TV then stops. If the timing is off, a moment repeats rather than being skipped.
+- **Moving it to this device** starts the video on the iPad at the TV’s position. The iPad opens the video slightly ahead of the TV and starts when the TV gets there. The TV then stops. If the timing is off, a moment repeats rather than being skipped.
 - **Stop** ends playback on the TV, saves the position and returns to the Library.
 - **Going back** with the button or by swiping down anywhere outside the controls keeps the TV playing. The small bar at the bottom shows the title and pause, and opens the remote again.
 - **If the connection drops,** the screen says “Reconnecting” and tries again after 1, 2, 4 and then every 8 seconds. The TV keeps playing.
 
 **Control Centre and volume buttons.** While the TV plays, Control Centre and the lock screen show the TV’s video and control it, with the same title, series and poster as for a video on the iPad. While the TV is paused, a pause from Control Centre resumes it, because iOS sends pause again there. The iPad’s volume buttons change the TV’s volume on every screen of AirTV, in other apps and while the iPad is locked. They change the iPad’s own volume while a video is open on the iPad, or when other sound was already playing there. If the TV has ended the connection for the volume, AirTV opens it again and sends the change. For this, AirTV plays silence in the background, which stops 30 minutes after a pause. If the volume buttons do not work while locked (T12), they work only with AirTV on the screen.
+
+### Other iPhones and iPads
+
+An iPhone and an iPad with the same TorBox key see what plays on each other, control it, and move videos between them. Nothing has to be paired.
+
+- **When it works.** Both are on the same Wi-Fi with AirTV open, on screen or playing in the small window. iOS stops AirTV a few seconds after it leaves the screen, unless it plays. A locked device that controls another one stays connected, because AirTV plays silence there, as it does for the TV.
+- **The bar and the remote** are the same as for the TV: title, position, skips, Next episode, sound, subtitles, volume and Stop. A new video opened on this device plays here, and does not replace what the other one plays.
+- **Volume buttons and Control Centre** work whatever plays elsewhere: the TV or the other device. When several play, they work the one whose remote was opened last, or else the one that started last. A press changes the other device by one of its own 16 steps.
+- **Moving a video.** From the remote of another iPhone or iPad, the video can go to this device or to a TV that is paired with the other one, which also wakes that TV as usual. From the remote of the TV, it can go to this device or to another iPhone or iPad. From the player, the TV button lists the TVs and the other devices. The old place plays on until the new one has the video, and both meet at the same moment. Sound, subtitles and their timing come along.
+- **When it cannot.** “Open AirTV on [device], then try again”, or that a list or page has to be closed there first. The video goes on where it was.
+- **Positions.** While a video plays, its position goes to the connected devices once it is saved, so that Continue Watching is right on both. Trakt is told by the device that plays.
+- **Losing the connection.** The remote says “Reconnecting” for 10 seconds and then closes. The other device plays on.
+- **Not covered.** YouTube on the Online page. Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
+
+**How it connects.** Each device announces `_airtv-device._tcp` while AirTV is on screen or plays, with a certificate of its own, and connects to every other one it finds. Both show that they have the TorBox key without sending it: each signs a random text of the other, together with the certificate, with HMAC-SHA256. A device with another key is left alone. The messages are those between the iPad and the TV: `state`, `control`, `handoff`, `started` and `failed`, and besides them `about` (name, volume, whether AirTV is on screen, and its TVs), `move`, `moved` and `position`.
 
 ### Look
 
@@ -477,6 +493,7 @@ The first page has three groups: TorBox, Movie and show details, Trakt and Strem
 | Audio language | English to start with |
 | Subtitle language | Off to start with. With English, a video without English subtitles gets them online. |
 | Mobile data | iPhone only: Ask, Allow or Never |
+| Other devices | **Control playback between devices**, on to start with, and the devices that are connected now |
 | Show hidden files | Off to start with |
 | Appearance | Accent colour, app icon, background with its photo, frosting and daily update, and Artwork on title pages |
 | Problem report | Opens the share sheet with a text file. See Security. |
@@ -808,6 +825,7 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 - The TorBox key goes only to TorBox and to the paired TV. Anyone with root access to the TV could read it there (D1).
 - The iPad accepts only the TV certificate it saved at pairing. The TV accepts only devices that hold their pairing secret.
 - LG’s remote connection carries nothing secret.
+- An iPhone or iPad lets another one control it only when that one proves that it has the same TorBox key. The key itself is never sent between them. The addresses of videos go only over that encrypted connection.
 - Pairing assumes your home network is safe during those two minutes. After that, other devices on the network cannot read or control AirTV.
 - **Forget this TV** makes the TV delete that device’s secret. When the last device is forgotten, the TV also deletes the TorBox key.
 - **The problem report** holds the last 500 events: app versions, screens opened, error codes, track formats and timings. It also has the last 150 events from before AirTV was last opened, a note when the screen stopped responding for more than 3 seconds, and the place in the code that iOS recorded for a crash or freeze. Titles, file names, links, keys and network addresses are never written to it.
@@ -824,7 +842,7 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 - A check on every change searches for anything that looks like a key, a link with a token or a home network address, and fails the build if it finds one.
 - Screenshots cover the mockup screens on a simulated iPad and iPhone, in light and dark, and at the largest text size.
 
-**iOS permissions.** The app declares local network use, the Bonjour type `_airtv._tcp`, the `airtv` link scheme, notifications, playing sound in the background (for picture in picture and the backup wake method) and permission to open `shortcuts` links. It uses Apple’s Network framework for both TV connections. Finding the TV through Bonjour [does not need Apple’s special permission](https://developer.apple.com/forums/thread/803362), so a free account is enough.
+**iOS permissions.** The app declares local network use, the Bonjour types `_airtv._tcp` and `_airtv-device._tcp`, the `airtv` link scheme, notifications, playing sound in the background (for picture in picture and the backup wake method) and permission to open `shortcuts` links. It uses Apple’s Network framework for both TV connections. Finding the TV through Bonjour [does not need Apple’s special permission](https://developer.apple.com/forums/thread/803362), so a free account is enough.
 
 ### Order of work
 
@@ -852,7 +870,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A8 | Hand off with the TV off | The video starts on the TV without another tap, within 2 seconds of the iPad’s position. The iPad plays without a break until then, and Shortcuts does not appear (unless T3 led to the backup method). |
 | A9 | Use every control on the remote screen | Each takes effect in under 0.3 seconds, apart from the time a skip takes to load |
 | A10 | Lock the iPad for 10 minutes during TV playback | The TV keeps playing and the remote reconnects |
-| A11 | Play here | The video returns to the iPad within 2 seconds of the TV’s position |
+| A11 | Move the video from the TV to the iPad with Play on | The video returns to the iPad within 2 seconds of the TV’s position |
 | A12 | Watch on the TV, then open the iPhone | The iPhone shows the new position |
 | A13 | Pause on the TV for 4 hours, then play | It continues, with a new link if needed |
 | A14 | Hand off your PGS video, a DTS-only file and a file the TV cannot play | Each shows the right message and the iPad never loses its place |
@@ -946,6 +964,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A102 | Watch something on the TV that is not the main one, with its own remote | It does not appear in Continue Watching on the iPad or iPhone |
 | A103 | Send a video to an Apple TV that is asleep, after setting up opening | It switches on, opens AirTV and plays |
 | A104 | Open all six places on the iPad, in both orientations | The first letter of each title is in line with the left of the content below. Titles and buttons are half way between the status bar and the end of the frosting |
+| A105 | Play a video on the iPad and open AirTV on the iPhone, then the other way round | A bar with the title and the device’s name appears within 5 seconds, and opens the remote |
+| A106 | Press the volume buttons while only the other device plays, in AirTV and with the device locked | The volume of the device that plays changes, and the one in your hand does not |
+| A107 | With the remote for the iPad open on the iPhone, move the video to the iPhone, back to the iPad, and to the TV | Each time the video carries on from the same moment, and the remote follows it |
+| A108 | With the remote for the TV open on the iPhone, move the video to the iPad | The iPad plays it within 2 seconds of the TV’s position, and the TV stops |
+| A109 | Move a video to a device where AirTV is not on screen | The device cannot be chosen, and the video goes on |
 
 ## Version history
 
@@ -953,6 +976,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 14.2 | 28 Dec 2026 | iPad and iPhone app 0.30 and Apple TV app 0.5. Other iPhones and iPads: their bar, remote, volume buttons and moving a video between the TV, iPad and iPhone. The remote’s Play here icon became the wide Play on button. A105 to A109 added. | You asked for it after testing control between the iPhone and iPad |
 | 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A frosted border around the watched tick on the iPad, iPhone and Apple TV. A104 added. | Your notes on build 0.22 |
 | 14.0 | 28 Dec 2026 | The Apple TV app 0.1 and iPad and iPhone app 0.22. Main TV and connected TV, history with the main TV only, `matches` and `choices` messages. The title frosting of 13.5 on the Apple TV too. A100 to A103 added. | You asked for the Apple TV app, for the main TV and its menu, and for the frosting on the Apple TV |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends 8 points lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. A99 added. | Your notes on build 0.21 |
