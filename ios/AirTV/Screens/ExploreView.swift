@@ -27,6 +27,7 @@ struct ExploreView: View {
         }
         .placeBackground()
         .placeTitle("Explore")
+        .toolbar { TVMenu() }
     }
 
     private var margin: Double { width == .regular ? 28 : 18 }

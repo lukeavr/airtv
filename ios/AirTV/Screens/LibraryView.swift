@@ -39,6 +39,7 @@ struct LibraryView: View {
         .pageSearch($search, prompt: LibraryResults.prompt)
         .refreshable { await app.pullToRefresh() }
         .toolbar {
+            if section == .library { TVMenu() }
             if section == .library || section == .folders { SortMenu() }
         }
     }

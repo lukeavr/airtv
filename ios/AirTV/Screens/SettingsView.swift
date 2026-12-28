@@ -49,7 +49,7 @@ struct SettingsView: View {
                 Section {
                     row(.appearance, "paintpalette", Appearance.shared.matchesBackground ? "Match background" : Appearance.shared.preset.title)
                     row(.playing, "play.rectangle")
-                    row(.tv, "tv", tv.paired == nil ? "None" : tv.name)
+                    row(.tv, "tv", tv.main?.name ?? "None")
                     row(.library, "square.stack")
                 }
                 Section {
@@ -62,7 +62,7 @@ struct SettingsView: View {
                                 app.clearSavedData()
                             }
                         } message: {
-                            Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions, the wallpaper and settings from this device. Files in TorBox are not changed.")
+                            Text("This removes your keys, your Trakt sign-in, the paired TVs, watch positions, the wallpaper and settings from this device. Files in TorBox are not changed.")
                         }
                     row(.about, "info.circle", EventLog.App.version)
                 } footer: {
@@ -199,10 +199,12 @@ private struct PlayingPage: View {
         CardForm {
             Section {
                 Picker("Audio language", selection: $settings.audioLanguage) { languages }
+                    .onChange(of: settings.audioLanguage) { TVModel.shared.sendChoices() }
                 Picker("Subtitle language", selection: $settings.subtitleLanguage) {
                     Text("Off").tag("")
                     languages
                 }
+                .onChange(of: settings.subtitleLanguage) { TVModel.shared.sendChoices() }
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     Picker("Mobile data", selection: $settings.mobileData) {
                         ForEach(Settings.MobileData.allCases) { Text($0.title).tag($0) }
@@ -226,7 +228,10 @@ private struct LibraryPage: View {
         @Bindable var settings = app.settings
         CardForm {
             Toggle("Show hidden files", isOn: $settings.showHidden)
-                .onChange(of: settings.showHidden) { Task { await app.rebuild() } }
+                .onChange(of: settings.showHidden) {
+                    TVModel.shared.sendChoices()
+                    Task { await app.rebuild() }
+                }
         }
     }
 }

@@ -35,7 +35,7 @@ struct AddTVView: View {
     private var findSections: some View {
         Section {
             ForEach(finder.found) { found in
-                Button { connect { try await tv.pair(with: found) } } label: { Label(found.name, systemImage: "tv") }
+                Button { connect { try await tv.pair(with: found) } } label: { Label(found.name, systemImage: found.kind == PairedTV.appleTV ? "appletv" : "tv") }
             }
             if isBusy {
                 HStack(spacing: 12) {

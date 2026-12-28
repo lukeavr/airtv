@@ -12,11 +12,18 @@ struct PlayOnMenu: View {
             Text("Play on").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
             row(UIDevice.current.name, UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", "Playing here", chosen: true, done)
             if tv.paired != nil {
-                row(tv.name, "tv", status, chosen: false) {
+                row(tv.name, tv.symbol, status, chosen: false) {
                     tv.handOff(session)
                     done()
                 }
                 .accessibilityIdentifier("tv")
+                ForEach(tv.allPaired.filter { $0.id != tv.paired?.id }) { other in
+                    row(other.name, other.symbol, other.id == tv.main?.id ? "Main TV" : other.title, chosen: false) {
+                        tv.choose(other.id)
+                        tv.handOff(session)
+                        done()
+                    }
+                }
             } else {
                 row("Add a TV", "plus", nil, chosen: false) {
                     done()
@@ -35,7 +42,7 @@ struct PlayOnMenu: View {
         case .unknown, .checking: "Checking"
         case .ready: "Ready"
         case .on: "On"
-        case .off: "Off, will be switched on"
+        case .off: tv.isAppleTV && tv.paired?.remoteKey == nil ? "AirTV is not open there" : "Off, will be switched on"
         }
     }
 

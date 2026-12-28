@@ -5,15 +5,6 @@ import Crypto
 #endif
 import Foundation
 
-/// Lets this device use the Apple TV as a remote. Kept in the Keychain after the code on the TV has been entered once.
-struct AppleRemoteKey: Codable, Equatable, Sendable {
-    /// This device's own identity, made for this Apple TV.
-    var id: String
-    var secret: Data
-    /// The Apple TV's public key, which proves that it is the same one.
-    var tv: Data
-}
-
 enum ApplePairingError: Error { case badReply, wrongCode, tooManyTries, refused(Int) }
 
 /// Reads the fields inside a pairing message, and wraps new ones.

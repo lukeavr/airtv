@@ -1,12 +1,15 @@
 import Foundation
 import Network
 
-/// Checks whether the TV answers on LG's remote control port.
+/// Checks whether a TV answers on one of its ports.
 enum TVProbe {
-    static func answers(at address: String) async -> Bool {
+    /// LG's remote control port, which answers whenever the TV is on.
+    static let lg = 3001
+
+    static func answers(at address: String, port: Int = lg) async -> Bool {
         await withCheckedContinuation { continuation in
             let queue = DispatchQueue(label: "app.airtv.probe")
-            let connection = NWConnection(host: NWEndpoint.Host(address), port: 3001, using: .tcp)
+            let connection = NWConnection(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: UInt16(port))!, using: .tcp)
             var finished = false
             func finish(_ result: Bool) {
                 guard !finished else { return }

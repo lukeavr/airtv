@@ -506,16 +506,17 @@ final class PlayerSession: Identifiable {
     /// The TV has taken over.
     private(set) var isOnTV = false
 
-    func plan() throws -> HandoffPlan {
+    func plan(forAppleTV: Bool) throws -> HandoffPlan {
         let track = { (track: PlayerTrack) in
             HandoffPlan.Track(codec: track.codec, language: track.language, name: track.title, selected: track.selected)
         }
+        if forAppleTV { return HandoffPlan(audio: audioTracks.map(track), subtitles: subtitleTracks.map(track)) }
         let picture = player.state.tracks.first { $0.kind == .video && $0.selected } ?? player.state.tracks.first { $0.kind == .video }
         return try HandoffPlan(picture: picture?.codec ?? "", audio: audioTracks.map(track), subtitles: subtitleTracks.map(track))
     }
 
     /// `lead` is how far ahead of this device the TV should start, in seconds. Returns nil when there is nothing to hand over.
-    func handoff(_ plan: HandoffPlan, lead: Double) async throws -> Message.Handoff? {
+    func handoff(_ plan: HandoffPlan, lead: Double, forAppleTV: Bool) async throws -> Message.Handoff? {
         let video = video
         let link = try await app.link(to: video.id)
         guard self.video == video, phase == .playing else { return nil }
@@ -531,18 +532,18 @@ final class PlayerSession: Identifiable {
         }
         return Message.Handoff(
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
-            audio: plan.audio, subtitle: subtitleForTV(plan),
+            audio: plan.audio, subtitle: subtitleForTV(plan, showsAll: forAppleTV),
             srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
             next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
-            tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
+            tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { forAppleTV || !$0.isImage }.map(track)),
             deviceName: ThisDevice.name,
             source: source
         )
     }
 
     /// The TV looks for a subtitle itself when the one chosen here cannot be shown there, or is still being looked for.
-    private func subtitleForTV(_ plan: HandoffPlan) -> String {
-        if let webSubtitle { return webSubtitle.worksOnTV ? webSubtitle.subtitle.text : WebSubtitle.auto }
+    private func subtitleForTV(_ plan: HandoffPlan, showsAll: Bool) -> String {
+        if let webSubtitle { return showsAll || webSubtitle.worksOnTV ? webSubtitle.subtitle.text : WebSubtitle.auto }
         if isFindingSubtitles { return WebSubtitle.auto }
         if let subtitleFile { return "srt:\(subtitleFile.id)" }
         return plan.subtitle.map { "text:\($0)" } ?? (plan.findsSubtitles ? WebSubtitle.auto : "off")

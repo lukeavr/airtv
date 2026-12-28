@@ -71,6 +71,9 @@ final class TVModel {
 
     // An Apple TV has no TV of its own.
     let paired: PairedTV? = nil
+    let allPaired: [PairedTV] = []
+    let isOwnVideo = false
+    func forgetAll() { forget() }
     let state: Message.State? = nil
     let isPlaying = false
     let livePosition = 0.0

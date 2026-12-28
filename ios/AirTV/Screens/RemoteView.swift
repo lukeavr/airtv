@@ -20,8 +20,7 @@ struct RemoteView: View {
                     .frame(width: 48, height: 48)
                     .glassEffect(.regular.interactive(), in: .circle)
                 Spacer()
-                Label(tv.isReconnecting ? "Reconnecting" : tv.name, systemImage: "tv")
-                    .font(.subheadline.weight(.medium))
+                TVMenu(showsName: true).font(.subheadline.weight(.medium))
                 Spacer()
                 Color.clear.frame(width: 48, height: 48)
             }

@@ -4,22 +4,30 @@ import Network
 /// Finds TVs that are running AirTV on the home network.
 @MainActor
 final class TVFinder: ObservableObject {
+    static let airTV = "_airtv._tcp"
+
     struct Found: Identifiable, Equatable {
         var name: String
         var endpoint: NWEndpoint
         var after: Double
+        /// What it says about itself.
+        var details: [String: String]
+        var kind: String? { details["kind"] }
         var id: String { name }
     }
 
     @Published private(set) var found: [Found] = []
     private var browser: NWBrowser?
     private var began = Date.now
+    private let type: String
+
+    init(type: String = TVFinder.airTV) { self.type = type }
 
     func start() {
         stop()
         found = []
         began = .now
-        let browser = NWBrowser(for: .bonjour(type: "_airtv._tcp", domain: nil), using: .tcp)
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: .tcp)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             Task { @MainActor in self?.update(results) }
         }
@@ -36,7 +44,9 @@ final class TVFinder: ObservableObject {
         found = results.compactMap { result in
             guard case .service(let name, _, _, _) = result.endpoint else { return nil }
             let after = found.first { $0.name == name }?.after ?? Date.now.timeIntervalSince(began)
-            return Found(name: name, endpoint: result.endpoint, after: after)
+            var details: [String: String] = [:]
+            if case .bonjour(let record) = result.metadata { details = record.dictionary }
+            return Found(name: name, endpoint: result.endpoint, after: after, details: details)
         }
         .sorted { $0.name < $1.name }
     }

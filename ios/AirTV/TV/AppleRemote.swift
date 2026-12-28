@@ -19,6 +19,21 @@ final class AppleRemote {
 
     var isOpen: Bool { connection != nil && cipher != nil }
 
+    /// The name under which the Apple TV at this address offers its remote control. Homes can have several, and other Apple devices offer it too.
+    static func name(at host: String) async -> String? {
+        let finder = TVFinder(type: service)
+        finder.start()
+        defer { finder.stop() }
+        var looked: Set<String> = []
+        for _ in 0..<16 {
+            try? await Task.sleep(for: .milliseconds(250))
+            for found in finder.found where found.details["rpMd"]?.hasPrefix("AppleTV") != false && looked.insert(found.name).inserted {
+                if await TVFinder.address(of: found.endpoint)?.host == host { return found.name }
+            }
+        }
+        return nil
+    }
+
     // MARK: Pairing
 
     /// Asks the Apple TV to show its code. It is then given to `finishPairing` within about half a minute.
@@ -68,6 +83,12 @@ final class AppleRemote {
     }
 
     func wake() async throws { try await press(13) }
+
+    /// Nil when this version of tvOS does not say.
+    func isAwake() async -> Bool? {
+        guard let state = try? await ask("FetchAttentionState", [])["_c"]?["state"]?.int else { return nil }
+        return state != 1
+    }
 
     func launch(_ app: String) async throws {
         let reply = try await ask("_launchApp", [("_bundleID", .string(app))])

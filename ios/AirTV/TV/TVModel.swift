@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The paired TV as the screens see it: whether it is on, what it is playing, and moving videos to and from it.
+/// The TV in use as the screens see it: whether it is on, what it is playing, and moving videos to and from it. Several TVs can be paired, and
+/// one of them is in use at a time.
 @MainActor
 @Observable
 final class TVModel {
@@ -15,7 +16,11 @@ final class TVModel {
         case stayedOff
     }
 
-    private(set) var paired = PairedTV.load()
+    /// Every paired TV. The main one comes first.
+    private(set) var allPaired: [PairedTV]
+    private var usedID: String?
+    /// The TV in use.
+    var paired: PairedTV? { allPaired.first { $0.id == usedID } }
     private(set) var power = Power.unknown
     private(set) var state: Message.State?
     private(set) var isReconnecting = false
@@ -29,6 +34,7 @@ final class TVModel {
 
     @ObservationIgnored private let connection = TVConnection()
     @ObservationIgnored private let remote = LGRemote()
+    @ObservationIgnored private let appleRemote = AppleRemote()
     @ObservationIgnored private let app = AppModel.shared
     @ObservationIgnored private var stateRead = Date.now
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -36,7 +42,7 @@ final class TVModel {
     @ObservationIgnored private var isRecognised = false
     @ObservationIgnored private var startingFile = ""
     @ObservationIgnored private var starting: CheckedContinuation<Result<Message.Started, TVError>, Never>?
-    @ObservationIgnored private var loadTimes = SavedFile<LoadTimes>("load-times").load() ?? LoadTimes()
+    @ObservationIgnored private var loadTimes = LoadTimes()
     @ObservationIgnored private var openTimes = SavedFile<LoadTimes>("open-times").load() ?? LoadTimes()
     @ObservationIgnored private var volumeWanted: Double?
     @ObservationIgnored private var volumeChange = 0.0
@@ -44,7 +50,9 @@ final class TVModel {
     @ObservationIgnored private var volumeSent: Double?
     @ObservationIgnored private var volumeRead = Date.distantPast
     @ObservationIgnored private var volumeWork: Task<Void, Never>?
-    @ObservationIgnored private var pairingHost = (host: "", port: Int?.none)
+    @ObservationIgnored private var pairingHost = (host: "", port: Int?.none, kind: String?.none)
+    /// The connection belongs to a TV that is being added.
+    @ObservationIgnored private var isPairing = false
     /// One check at a time, so that the launch check and a pull-to-refresh never open the connection twice.
     @ObservationIgnored private var checkingWork: Task<Void, Never>?
     /// An open that is still under way, so that two callers do not open the connection twice.
@@ -55,16 +63,104 @@ final class TVModel {
     private static let wakeSignals = [0.0, 3, 8]
     private static let wakeLimit = 45.0
     private static let openLimit = 15.0
+    /// An Apple TV that was asleep needs longer to find its network again.
+    private static let appleOpenLimit = 30.0
     private static let startLimit = 30.0
     private static let readingAge = 0.1
     private static let volumeLife = 5.0
 
     private init() {
+        let all = PairedTV.loadAll()
+        allPaired = all
+        usedID = Self.wanted(of: all)
+        loadTimes = savedLoadTimes.load() ?? LoadTimes()
         connection.onMessage = { [weak self] type, data in self?.receive(type, data) }
         connection.onClose = { [weak self] reason in self?.dropped(reason) }
     }
 
     var name: String { paired?.name ?? "TV" }
+    var isAppleTV: Bool { paired?.isAppleTV ?? false }
+    var symbol: String { paired?.symbol ?? "tv" }
+
+    /// Each kind of TV loads at its own speed.
+    private var savedLoadTimes: SavedFile<LoadTimes> { SavedFile(isAppleTV ? "load-times-apple-tv" : "load-times") }
+
+    // MARK: Several TVs
+
+    /// The TV that this device connects to and syncs with, unless another one is chosen.
+    var main: PairedTV? { allPaired.first }
+
+    func setMain(_ id: String) {
+        guard var tv = allPaired.first(where: { $0.id == id }), id != main?.id else { return }
+        // It has not had any watch history from here, or not all of it.
+        tv.synced = nil
+        allPaired = [tv] + allPaired.filter { $0.id != id }
+        PairedTV.save(allPaired)
+        // A video on the other TV keeps its remote here.
+        if isPlaying || step != nil {
+            remember(choice: usedID)
+            sendPositions()
+            sendUpNext()
+        } else {
+            // Also when it is the one in use: a new connection makes the TV send its own history.
+            remember(choice: nil)
+            use(id)
+            Task { await check() }
+        }
+    }
+
+    /// Watch history and Continue Watching are kept in step with the main TV only.
+    var isMain: Bool { usedID != nil && usedID == main?.id }
+
+    /// Whether what the TV plays is this device's own watching.
+    var isOwnVideo: Bool { isMain || paired?.sent?.contains(state?.file) == true }
+
+    /// Uses this TV for now. What another one plays goes on there.
+    func choose(_ id: String) {
+        guard step == nil || step == .stayedOff, allPaired.contains(where: { $0.id == id }) else { return }
+        remember(choice: id)
+        guard id != usedID else { return }
+        step = nil
+        use(id)
+        Task { await check() }
+    }
+
+    /// Remembers what was chosen by hand. The main TV needs no choice.
+    private func remember(choice id: String?) {
+        let choice = id == main?.id ? nil : id.map { TVChoice($0, isPlaying: isPlaying) }
+        UserDefaults.standard.set(choice.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.choiceKey)
+    }
+
+    private static let choiceKey = "tv-choice"
+    private static func wanted(of all: [PairedTV]) -> String? {
+        let choice = UserDefaults.standard.data(forKey: choiceKey).flatMap { try? JSONDecoder().decode(TVChoice.self, from: $0) }
+        return TVChoice.inUse(choice, of: all.map(\.id))
+    }
+
+    private func use(_ id: String?) {
+        leave()
+        usedID = id
+        loadTimes = savedLoadTimes.load() ?? LoadTimes()
+    }
+
+    /// Call when the app leaves the screen. The choice then lasts a while longer.
+    func left() { remember(choice: usedID) }
+
+    /// Closes everything that belongs to the TV in use.
+    private func leave() {
+        isRecognised = false
+        reconnecting?.cancel()
+        checkingWork?.cancel()
+        opening?.cancel()
+        sendingLibrary?.cancel()
+        (reconnecting, checkingWork, opening, isReconnecting) = (nil, nil, nil, false)
+        connection.close()
+        remote.close()
+        appleRemote.close()
+        (state, power, showsRemote, notice) = (nil, .unknown, false, nil)
+        (volume, volumeWanted, volumeSent, volumeChange, volumeRead) = (nil, nil, nil, 0, .distantPast)
+        TVControls.shared.update()
+    }
 
     /// A video is on the TV, even when it is paused.
     var isPlaying: Bool { state.map { !["idle", "ended", "error"].contains($0.status) } ?? false }
@@ -90,12 +186,12 @@ final class TVModel {
     /// Connects when AirTV is already open on the TV, and reads what is playing so that the TV bar can show.
     /// It never wakes the TV or opens AirTV on it. A check that is already running is waited for.
     func check() async {
-        guard paired != nil, step == nil else { return }
+        guard paired != nil, step == nil, !isPairing else { return }
         if let checkingWork { return await checkingWork.value }
         let task = Task { await look() }
         checkingWork = task
         await task.value
-        checkingWork = nil
+        if checkingWork == task { checkingWork = nil }
     }
 
     private func look() async {
@@ -106,7 +202,10 @@ final class TVModel {
         if isRecognised, connection.isOpen { return power = .ready }
         if isRecognised { isRecognised = false }
         power = .checking
+        let id = paired?.id
         let on = await isOn()
+        // Another TV was chosen meanwhile.
+        guard paired?.id == id, !isPairing else { return }
         // A handoff can have started while the TV was being looked for; it owns the connection then.
         guard step == nil else {
             if power == .checking { power = .unknown }
@@ -125,7 +224,9 @@ final class TVModel {
             }
             return
         }
-        if let welcome = try? await recognise() {
+        let welcome = try? await recognise()
+        guard paired?.id == id else { return }
+        if let welcome {
             power = welcome.appOpen ? .ready : .on
         } else if !isRecognised, state != nil {
             state = nil
@@ -134,6 +235,12 @@ final class TVModel {
     }
 
     private func isOn() async -> Bool {
+        if isAppleTV {
+            if await findHost() != nil { return true }
+            // AirTV answers only while it is on screen there. The Apple TV itself can tell more, once that is set up.
+            do { try await connectAppleRemote() } catch { return false }
+            return await appleRemote.isAwake() != false
+        }
         guard let host = await findHost() else { return false }
         guard Keychain.data("lg") != nil else { return true }
         do {
@@ -149,14 +256,16 @@ final class TVModel {
     /// The saved address if the TV answers there, or its new one if it can be found by name.
     private func findHost() async -> String? {
         guard let paired else { return nil }
-        if let host = paired.host, await TVProbe.answers(at: host) { return host }
+        if let host = paired.host, await TVProbe.answers(at: host, port: paired.isAppleTV ? paired.port ?? TVConnection.ports.lowerBound : TVProbe.lg) { return host }
         let finder = TVFinder()
         finder.start()
         defer { finder.stop() }
         for _ in 0..<8 {
             try? await Task.sleep(for: .milliseconds(250))
-            guard let found = finder.found.first(where: { $0.name == paired.name }) ?? (finder.found.count == 1 ? finder.found.first : nil),
+            let same = finder.found.filter { $0.kind == paired.kind }
+            guard let found = same.first(where: { $0.name == paired.name }) ?? (same.count == 1 ? same.first : nil),
                   let address = await TVFinder.address(of: found.endpoint) else { continue }
+            guard self.paired?.id == paired.id else { return nil }
             remember { ($0.host, $0.port) = (address.host, address.port) }
             return address.host
         }
@@ -164,17 +273,18 @@ final class TVModel {
     }
 
     private func remember(_ change: (inout PairedTV) -> Void) {
-        guard var tv = paired else { return }
+        guard let index = allPaired.firstIndex(where: { $0.id == usedID }) else { return }
+        var tv = allPaired[index]
         change(&tv)
-        guard tv != paired else { return }
-        paired = tv
-        PairedTV.save(tv)
+        guard tv != allPaired[index] else { return }
+        allPaired[index] = tv
+        PairedTV.save(allPaired)
     }
 
     /// Opens AirTV's own connection and introduces this device.
     @discardableResult
     private func recognise() async throws -> Message.Welcome {
-        guard let paired, let host = paired.host else { throw TVError.noAnswer }
+        guard !isPairing, let paired, let host = paired.host else { throw TVError.noAnswer }
         if !connection.isOpen {
             if let opening {
                 try await opening.value
@@ -185,7 +295,13 @@ final class TVModel {
                 try await task.value
             }
         }
+        // Never introduces this device to another TV than the one the secret belongs to.
+        guard connection.fingerprint == paired.fingerprint else {
+            connection.close()
+            throw TVError.closed
+        }
         let welcome = try await connection.hello(deviceId: Self.deviceId, secret: paired.secret)
+        guard self.paired?.id == paired.id else { throw TVError.closed }
         if !isRecognised { connected(welcome) }
         return welcome
     }
@@ -199,7 +315,10 @@ final class TVModel {
         isRecognised = true
         isReconnecting = false
         read(welcome.state)
-        remember { ($0.name, $0.trakt) = (welcome.tvName, welcome.trakt) }
+        remember {
+            ($0.name, $0.trakt, $0.kind, $0.app) = (welcome.tvName, welcome.trakt, welcome.kind, welcome.app)
+            if welcome.isEmpty == true { $0.synced = nil }
+        }
         sendPositions()
         sendUpNext()
         if !welcome.hasKey { sendKey() }
@@ -208,6 +327,8 @@ final class TVModel {
         lookOnTV = welcome.look
         sendLook()
         libraryOnTV = welcome.library
+        choicesOnTV = nil
+        sendChoices()
         libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
         log("connected, app \(welcome.appVersion)")
@@ -215,7 +336,7 @@ final class TVModel {
 
     /// Sends what has changed here since the last time. The TV takes 500 records in one message.
     func sendPositions() {
-        guard isRecognised else { return }
+        guard isRecognised, isMain else { return }
         let now = TVConnection.now
         let changed = app.positions.changed(since: paired?.synced ?? 0)
         for start in stride(from: 0, to: changed.count, by: 500) {
@@ -226,13 +347,15 @@ final class TVModel {
 
     /// Records from Trakt can be older than what was sent last, so everything is sent once more. The TV keeps the newest of each.
     func sendAllPositions() {
-        remember { $0.synced = nil }
+        // The TVs that are not in use get them the next time they are.
+        for index in allPaired.indices { allPaired[index].synced = nil }
+        PairedTV.save(allPaired)
         sendPositions()
     }
 
     /// Sends Trakt's Up Next, so that the TV shows the same Continue Watching.
     func sendUpNext() {
-        guard isRecognised, app.upNext.read > 0 else { return }
+        guard isRecognised, isMain, app.upNext.read > 0 else { return }
         connection.send("upnext", app.upNext)
     }
 
@@ -242,15 +365,31 @@ final class TVModel {
         let titles = TitleStore.shared
         // A device without a key for The Movie Database does not replace a library that has pictures.
         guard isRecognised, let libraryOnTV, titles.isReady, titles.waiting == 0, !titles.key.isEmpty || libraryOnTV.isEmpty else { return }
-        let (catalogue, library, key) = (titles.catalogue, app.library, titles.key)
+        let (catalogue, library, key, isAppleTV) = (titles.catalogue, app.library, titles.key, isAppleTV)
         guard !catalogue.cards.isEmpty else { return }
         sendingLibrary = Task {
             let made = await Task.detached(priority: .utility) { LibraryForTV(catalogue, library, movieKey: key) }.value
             guard !Task.isCancelled, isRecognised, made.version != self.libraryOnTV else { return }
-            for part in made.parts { connection.send("library", part) }
+            if isAppleTV {
+                // It reads TorBox and arranges the library by itself, so it needs only what was looked up here.
+                for part in titles.forAppleTV(version: made.version) { connection.send("matches", part) }
+            } else {
+                for part in made.parts { connection.send("library", part) }
+            }
             self.libraryOnTV = made.version
             log("library sent, \(catalogue.cards.count) titles in \(made.parts.count) parts")
         }
+    }
+
+    @ObservationIgnored private var choicesOnTV: Message.Choices?
+
+    /// An Apple TV chooses tracks by itself, in the languages chosen here.
+    func sendChoices() {
+        let settings = app.settings
+        let choices = Message.Choices(audioLanguage: settings.audioLanguage, subtitleLanguage: settings.subtitleLanguage, showHidden: settings.showHidden)
+        guard isRecognised, isAppleTV, choices != choicesOnTV else { return }
+        choicesOnTV = choices
+        connection.send("choices", choices)
     }
 
     /// Sends the accent and wallpaper when they are newer than what the TV has.
@@ -315,7 +454,9 @@ final class TVModel {
 
     /// Call when the app comes back on screen.
     func returned() {
-        guard paired != nil, step == nil else { return }
+        guard paired != nil, step == nil, !isPairing else { return }
+        // After a while away, this device goes back to its main TV.
+        if let wanted = Self.wanted(of: allPaired), wanted != usedID { use(wanted) }
         if isPlaying || showsRemote {
             guard !connection.isOpen else { return }
             reconnecting?.cancel()
@@ -377,28 +518,41 @@ final class TVModel {
 
     private func move(_ session: PlayerSession) async throws {
         let player = PlayerModel.shared
-        _ = try session.plan()
+        let isAppleTV = isAppleTV
+        _ = try session.plan(forAppleTV: isAppleTV)
         let begun = Date.now
         var woken = false
-        if !isRecognised, await !isOn() {
-            woken = true
-            try await wake()
+        if isAppleTV {
+            woken = try await openAppleTV()
+        } else {
+            if !isRecognised, await !isOn() {
+                woken = true
+                try await wake()
+            }
+            try Task.checkCancellation()
+            step = .opening
+            try await openApp()
         }
         try Task.checkCancellation()
-        step = .opening
-        try await openApp()
         step = .loading
         // The iPad has kept playing, and the tracks may have changed meanwhile.
-        let plan = try session.plan()
+        let plan = try session.plan(forAppleTV: isAppleTV)
         var started: Message.Started?
         while started == nil {
             let isMoving = player.isPlaying
             let lead = isMoving ? loadTimes.lead(woken: woken) : 0
             let seeks = session.jumps
-            guard var handoff = try await session.handoff(plan, lead: lead) else { throw CancellationError() }
+            guard var handoff = try await session.handoff(plan, lead: lead, forAppleTV: isAppleTV) else { throw CancellationError() }
             if isMoving { handoff.playAt = TVConnection.now + lead * 1000 + connection.clockDifference }
             startingFile = handoff.file
             connection.send("handoff", handoff)
+            if !isMain {
+                remember {
+                    var sent = $0.sent ?? SentVideos()
+                    sent.add(handoff.file)
+                    $0.sent = sent
+                }
+            }
             // After a skip, the video is sent again for the new place.
             started = try await waitForStart(limit: max(Self.startLimit, lead + 25)) { session.jumps != seeks || player.isPlaying != isMoving }
         }
@@ -406,7 +560,7 @@ final class TVModel {
         let gap = started.position - player.livePosition
         if let time = started.loadTime {
             loadTimes.add(time, woken: woken)
-            SavedFile<LoadTimes>("load-times").save(loadTimes)
+            savedLoadTimes.save(loadTimes)
         }
         log("started \(seconds(Date.now.timeIntervalSince(begun))) after the tap, loaded in \(seconds(started.loadTime ?? 0)), "
             + "\(seconds(abs(gap))) \(gap >= 0 ? "ahead" : "behind")\(woken ? ", after waking" : "")")
@@ -480,6 +634,77 @@ final class TVModel {
             try await Task.sleep(for: .milliseconds(500))
         }
         throw failure
+    }
+
+    // MARK: Opening an Apple TV
+
+    /// Switches the Apple TV on and opens AirTV there, when it is not open yet. Returns whether it had to be woken.
+    private func openAppleTV() async throws -> Bool {
+        if await findHost() != nil, let welcome = try? await recognise(), welcome.appOpen { return false }
+        guard paired?.remoteKey != nil else { throw TVError.refused("notOpen") }
+        step = .waking
+        try await connectAppleRemote()
+        let slept = await appleRemote.isAwake() == false
+        try await appleRemote.wake()
+        try Task.checkCancellation()
+        step = .opening
+        try await appleRemote.launch(paired?.app ?? "")
+        let end = Date.now.addingTimeInterval(Self.appleOpenLimit)
+        var failure: Error = TVError.noAnswer
+        while Date.now < end {
+            try Task.checkCancellation()
+            do {
+                if await findHost() != nil, try await recognise().appOpen { return slept }
+            } catch {
+                failure = error
+                if case TVError.identityChanged = error { throw error }
+                if case TVError.refused = error { throw error }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw failure
+    }
+
+    private func connectAppleRemote() async throws {
+        guard let paired, let key = paired.remoteKey, let name = paired.remoteName else { throw TVError.refused("notOpen") }
+        try await appleRemote.connect(name, key: key, as: UIDevice.current.name)
+    }
+
+    /// Asks the Apple TV to show its own code, so that this device may switch it on from then on.
+    func startOpeningSetup() async throws {
+        guard let host = await findHost() else { throw TVError.refused("notOpen") }
+        guard let name = await AppleRemote.name(at: host) else { throw TVError.refused("noRemote") }
+        try await appleRemote.startPairing(name)
+        remember { $0.remoteName = name }
+    }
+
+    func finishOpeningSetup(code: String) async throws {
+        let key = try await appleRemote.finishPairing(code: code, as: UIDevice.current.name)
+        remember { $0.remoteKey = key }
+        log("may open the Apple TV")
+    }
+
+    func cancelOpeningSetup() { if !appleRemote.isOpen { appleRemote.close() } }
+
+    func forgetOpening() {
+        appleRemote.close()
+        volume = nil
+        remember { ($0.remoteName, $0.remoteKey) = (nil, nil) }
+    }
+
+    /// Tries it from Settings. Returns what went wrong, or nil.
+    func testOpening() async -> String? {
+        guard step == nil else { return nil }
+        step = .checking
+        defer { step = nil }
+        do {
+            _ = try await openAppleTV()
+            power = .ready
+            return nil
+        } catch {
+            log("could not open the Apple TV, \((error as? TVError)?.summary ?? "pairing")")
+            return Self.explain(error, name, isPlayingHere: false)
+        }
     }
 
     /// Returns nil when `changed` says that the video has to be sent again.
@@ -602,7 +827,7 @@ final class TVModel {
 
     func loadVolume() async {
         do { try await openRemote() } catch { return }
-        volume = try? await remote.volume()
+        volume = try? await readVolume()
         (volumeSent, volumeRead) = (volume, .now)
     }
 
@@ -633,6 +858,7 @@ final class TVModel {
                 } catch {
                     // The TV ends this connection when it is quiet for long, and that is noticed only now.
                     remote.close()
+                    appleRemote.close()
                     do { try await applyVolume(wanted, change) } catch { log("volume not changed") }
                 }
             }
@@ -646,20 +872,25 @@ final class TVModel {
         if change != 0 {
             // The TV's own remote can have changed it meanwhile.
             if level == nil, Date.now.timeIntervalSince(volumeRead) < Self.volumeLife { level = volumeSent }
-            if level == nil { level = try await remote.volume() }
+            if level == nil { level = try await readVolume() }
             guard let known = level else {
                 // Some sound systems do not share their volume, and only take steps.
-                return try await remote.stepVolume(up: change > 0)
+                return try await isAppleTV ? appleRemote.stepVolume(up: change > 0) : remote.stepVolume(up: change > 0)
             }
             level = min(100, max(0, known + change))
         }
         guard let level else { return }
-        try await remote.setVolume(Int(level.rounded()))
+        if isAppleTV { try await appleRemote.setVolume(level) } else { try await remote.setVolume(Int(level.rounded())) }
         (volumeSent, volumeRead) = (level, .now)
         if volumeWanted == nil, volumeChange == 0 { volume = level }
     }
 
+    private func readVolume() async throws -> Double? {
+        if isAppleTV { try await appleRemote.volume() } else { try await remote.volume() }
+    }
+
     private func openRemote() async throws {
+        if isAppleTV { return try await connectAppleRemote() }
         guard !remote.isOpen else { return }
         guard let host = paired?.host else { throw TVError.noAnswer }
         try await remote.connect(host: host)
@@ -669,15 +900,24 @@ final class TVModel {
 
     func pair(with found: TVFinder.Found) async throws {
         guard let address = await TVFinder.address(of: found.endpoint) else { throw TVError.noAnswer }
-        try await pair(host: address.host, port: address.port)
+        try await pair(host: address.host, port: address.port, kind: found.kind)
+    }
+
+    /// Connects to a TV by its address alone. An LG TV answers on its remote control port.
+    func pair(host: String) async throws {
+        try await pair(host: host, port: nil, kind: await TVProbe.answers(at: host) ? nil : PairedTV.appleTV)
     }
 
     /// Connects to the TV and asks it to show a code.
-    func pair(host: String, port: Int? = nil) async throws {
-        pairingHost = (host, port)
-        // LG's own question appears on the TV here. Without it, the TV cannot be opened from this device later.
-        try await remote.connect(host: host)
-        try await remote.launchAirTV()
+    private func pair(host: String, port: Int?, kind: String?) async throws {
+        leave()
+        isPairing = true
+        pairingHost = (host, port, kind)
+        if kind != PairedTV.appleTV {
+            // LG's own question appears on the TV here. Without it, the TV cannot be opened from this device later.
+            try await remote.connect(host: host)
+            try await remote.launchAirTV()
+        }
         var failure: Error = TVError.noAnswer
         for _ in 0..<15 {
             do {
@@ -698,11 +938,16 @@ final class TVModel {
     func finishPairing(code: String) async throws {
         let done: Message.PairDone = try await connection.request("pair.code", Message.PairCode(code: code))
         let tv = PairedTV(
-            id: done.tvId, name: done.tvName, secret: done.secret, fingerprint: connection.fingerprint, host: pairingHost.host, port: pairingHost.port
+            id: done.tvId, name: done.tvName, secret: done.secret, fingerprint: connection.fingerprint, host: pairingHost.host, port: pairingHost.port,
+            kind: pairingHost.kind
         )
-        PairedTV.save(tv)
-        paired = tv
-        needsCode = false
+        // A TV that is paired again keeps its place. The first one is the main TV.
+        if let index = allPaired.firstIndex(where: { $0.id == tv.id }) { allPaired[index] = tv } else { allPaired.append(tv) }
+        PairedTV.save(allPaired)
+        usedID = tv.id
+        remember(choice: tv.id)
+        loadTimes = savedLoadTimes.load() ?? LoadTimes()
+        (needsCode, isPairing) = (false, false)
         sendKey()
         try await recognise()
         power = .ready
@@ -711,7 +956,11 @@ final class TVModel {
 
     func cancelPairing() {
         needsCode = false
-        if paired == nil { connection.close() }
+        guard isPairing else { return }
+        isPairing = false
+        connection.close()
+        remote.close()
+        Task { await check() }
     }
 
     func rename(_ name: String) {
@@ -721,13 +970,22 @@ final class TVModel {
         remember { $0.name = name }
     }
 
+    /// Forgets the TV in use, and goes on with the main one. When that was the main one, the next takes its place.
     func forget() {
         if isRecognised { connection.send("device.forget", Message.Empty()) }
-        isRecognised = false
-        connection.close()
-        remote.close()
-        PairedTV.save(nil)
-        (paired, state, power, showsRemote) = (nil, nil, .unknown, false)
+        allPaired.removeAll { $0.id == usedID }
+        PairedTV.save(allPaired)
+        use(main?.id)
+        remember(choice: usedID)
+        Task { await check() }
+    }
+
+    func forgetAll() {
+        if isRecognised { connection.send("device.forget", Message.Empty()) }
+        allPaired = []
+        PairedTV.save([])
+        use(nil)
+        remember(choice: nil)
     }
 
     // MARK: Messages from the TV
@@ -736,8 +994,9 @@ final class TVModel {
         switch type {
         case "state":
             guard let new = TVConnection.body(Message.State.self, data) else { return }
-            let wasPlaying = isPlaying
+            let (wasPlaying, old) = (isPlaying, state?.file)
             read(new)
+            if !isMain { remember { $0.sent?.follow(from: old, to: new.file) } }
             if isPlaying { TraktStore.shared.watch() } else if wasPlaying { TraktStore.shared.sync(after: paired?.trakt == true ? 15 : 5) }
             if new.status == "idle", showsRemote, starting == nil { showsRemote = false }
         case "started":
@@ -747,11 +1006,12 @@ final class TVModel {
             let body = TVConnection.body(Message.Failed.self, data)
             if body == nil || body?.file == startingFile { finish(.failure(.refused(body?.reason ?? "unknown"))) }
         case "positions":
-            guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
+            guard var records = TVConnection.body(Message.Positions.self, data)?.records else { return }
+            if !isMain { records.removeAll { paired?.sent?.contains($0.file) != true } }
             if app.merge(records), !isPlaying { TraktStore.shared.sync(after: 10) }
         case "upnext":
             // From another iPad or iPhone, or a show removed from Continue Watching on the TV.
-            if let list = TVConnection.body(UpNextList.self, data) { app.merge(list) }
+            if isMain, let list = TVConnection.body(UpNextList.self, data) { app.merge(list) }
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }
@@ -798,8 +1058,11 @@ final class TVModel {
         return new
     }
 
-    static func explain(_ error: Error, _ name: String) -> String {
+    static func explain(_ error: Error, _ name: String, isPlayingHere: Bool = true) -> String {
         switch error as? TVError {
+        case .refused("notOpen"): "Open AirTV on \(name), then try again. This device can also do that by itself: set it up in Settings, under TV."
+        case .refused("noRemote"): "This device cannot find the remote control of \(name). Check that both are on the same network."
+        case .refused(let code) where code.hasPrefix("open "): "\(name) could not open AirTV. If it no longer opens there by hand either, install it again."
         case .refused("format"): "The TV could not play this video. You can keep watching here."
         case .refused("link"), .refused("torbox"): "The TV could not reach this video at TorBox. Try again in a moment."
         case .refused("gone"): "This video is no longer in TorBox."
@@ -807,7 +1070,7 @@ final class TVModel {
         case .refused("notPaired"): "\(name) no longer knows this device. Forget the TV in Settings, then add it again."
         case .refused("version"): "Update AirTV on the TV and on this device."
         case .identityChanged: "This is not the TV you paired with. If AirTV was installed again there, forget the TV in Settings and add it again."
-        default: "\(name) did not answer. Your video is still playing here."
+        default: "\(name) did not answer." + (isPlayingHere ? " Your video is still playing here." : "")
         }
     }
 

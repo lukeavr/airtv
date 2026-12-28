@@ -103,7 +103,7 @@ final class AppModel {
         StremioStore.shared.clear()
         SubtitleFinder.shared.clear()
         TraktStore.shared.clear()
-        TVModel.shared.forget()
+        TVModel.shared.forgetAll()
         settings.reset()
         Appearance.shared.reset()
     }

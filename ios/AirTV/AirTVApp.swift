@@ -22,6 +22,7 @@ struct AirTVApp: App {
             RootView().environment(model)
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { TVModel.shared.left() }
             if phase == .active {
                 Task { await model.refreshIfOld() }
                 TraktStore.shared.returned()

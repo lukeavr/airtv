@@ -300,12 +300,12 @@ final class TraktStore {
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
-        let (own, tv) = (ThisDevice.name, TVModel.shared.paired)
+        let (own, tvs) = (ThisDevice.name, TVModel.shared.allPaired)
         // This device never waits for itself. The TV tells Trakt itself when it is signed in, and another device is
-        // left ten minutes; when this device does not know the TV or the other device, it cannot know they will tell
+        // left ten minutes; when this device does not know a TV or the other device, it cannot know they will tell
         // Trakt, so it waits too (the TV's own play from about the same time is seen and not added twice).
         let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
-            device != own && (device != tv?.name || tv?.trakt == true)
+            device != own && tvs.allSatisfy { $0.name != device || $0.trakt == true }
         }
         try await client.tell(news, &new, token)
         // A play from here moves its show on.
@@ -485,7 +485,7 @@ final class TraktStore {
         var now: (file: FileID, position: Double, duration: Double)?
         if let session, session.isPlaying {
             now = (session.video.id, session.position, session.duration)
-        } else if let state = tv.state, state.status == "playing", let file = state.file.flatMap({ FileID($0) }) {
+        } else if tv.isOwnVideo, let state = tv.state, state.status == "playing", let file = state.file.flatMap({ FileID($0) }) {
             now = (file, tv.livePosition, state.duration)
         }
         guard let now, now.duration > 0, let item = TraktMerge.item(for: now.file, in: TitleStore.shared.catalogue) else { return nil }
