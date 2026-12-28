@@ -207,15 +207,29 @@ private struct StretchedWallpaper: View {
     }
 }
 
-/// The size of the whole window, with the parts under the status bar and the Home indicator, so that every copy of the wallpaper lines up.
-struct WindowReader: View {
-    var body: some View {
-        GeometryReader { space in
-            let edges = space.safeAreaInsets
-            let size = CGSize(width: space.size.width + edges.leading + edges.trailing, height: space.size.height + edges.top + edges.bottom)
-            Color.clear.onChange(of: size, initial: true) { _, size in Appearance.shared.windowSize = size }
+/// Reads the size of the window itself. Sizes that SwiftUI gives leave out the status bar and the Home indicator, and shrink for the keyboard.
+struct WindowReader: UIViewRepresentable {
+    func makeUIView(context: Context) -> Reader { Reader() }
+    func updateUIView(_ view: Reader, context: Context) {}
+
+    final class Reader: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            read()
         }
-        .accessibilityHidden(true)
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            read()
+        }
+
+        private func read() {
+            // Not in the middle of a layout, because every wallpaper is drawn again when this changes.
+            DispatchQueue.main.async { [weak self] in
+                guard let size = self?.window?.bounds.size, size != Appearance.shared.windowSize else { return }
+                Appearance.shared.windowSize = size
+            }
+        }
     }
 }
 
@@ -226,27 +240,25 @@ struct PlaceBackground: View {
 
     var body: some View {
         if Appearance.shared.showsWallpaper {
-            let shown = openPage.isOpen ? .page : depth
-            StretchedWallpaper(depth: shown)
-                .overlay { WallpaperPicture(depth: shown) }
-                .clipped()
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+            StillWallpaper(depth: openPage.isOpen ? .page : depth)
         }
     }
 }
 
-/// The wallpaper of a sheet. It stays still on the screen while the sheet moves.
-private struct SheetWallpaper: View {
+/// The wallpaper, held still from the top left of the window: while a sheet moves over the screen, and while the keyboard takes part of it.
+struct StillWallpaper: View {
+    var depth: FrostDepth
+
     var body: some View {
-        StretchedWallpaper(depth: .page)
+        StretchedWallpaper(depth: depth)
             .overlay(alignment: .topLeading) {
-                WallpaperPicture(depth: .page).visualEffect { content, space in
+                WallpaperPicture(depth: depth).visualEffect { content, space in
                     let start = space.frame(in: .global).origin
                     return content.offset(x: -start.x, y: -start.y)
                 }
             }
             .clipped()
+            .ignoresSafeArea()
             .accessibilityHidden(true)
     }
 }
@@ -272,7 +284,7 @@ private struct PageBackground: ViewModifier {
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
                 } else {
-                    SheetWallpaper().ignoresSafeArea()
+                    StillWallpaper(depth: .page)
                 }
             }
             .containerBackground(for: .navigation) {

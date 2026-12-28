@@ -387,7 +387,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
-| 13.2 | 28 Dec 2026 | The top bar and the filters exchange their frosting, and every page has the new top bar. Titles stay put while scrolling. No glow behind text. The lists of files and streams open at full height. | Your notes on build 0.17 | None |
+| 13.2 | 28 Dec 2026 | The top bar and the filters exchange their frosting, and every page has the new top bar. Titles stay put while scrolling. No glow behind text. The lists of files and streams open at full height. | Your notes on builds 0.17 and 0.18 | None |
 | 13.1 | 28 Dec 2026 | The bottom bar has four items: Library, Explore, Watching and More, which opens Recently added, Folders and Settings. One drag reaches each of them. | You asked for it for both the iPad and the iPhone | None |
 | 13.0 | 28 Dec 2026 | The Liquid Glass design: wallpaper with three depths of frosting, an accent that can match it, an icon in each colour, Set AirTV Background in Shortcuts, titles over their own frosted picture, Settings in pages, and the same look on the TV. | You accepted the proposal, asked for the TV in the same update, and chose the top bar in Habiti | None |
 | 12.11 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.10 | None |

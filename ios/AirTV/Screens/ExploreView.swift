@@ -19,7 +19,7 @@ struct ExploreView: View {
                     Button("Open Settings") { navigation.showsSettings = true }
                 }
             } else {
-                Group {
+                ZStack {
                     if search.trimmingCharacters(in: .whitespaces).isEmpty { ScrollView { rows } } else { ExploreResults(text: search) }
                 }
                 .pageSearch($search, prompt: ExploreResults.prompt)

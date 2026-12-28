@@ -82,7 +82,7 @@ private struct PlaceSearch: ViewModifier {
                         }
                         .frostedTopBar(.page)
                         // Over the page, which would show through a clear background.
-                        .background { if Appearance.shared.showsWallpaper { WallpaperPicture(depth: .page).ignoresSafeArea() } else { Color(.systemBackground) } }
+                        .background { if Appearance.shared.showsWallpaper { StillWallpaper(depth: .page) } else { Color(.systemBackground) } }
                         .environment(\.frostDepth, .page)
                     }
                 }
@@ -110,22 +110,33 @@ private struct SearchBar: View {
                 .submitLabel(.search)
                 .focused($isFocused)
                 .accessibilityLabel(prompt)
-            if !text.isEmpty {
-                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
-            }
+            // Always there, only hidden without text: taking it out or putting it in rebuilt the glass around the field, which closed the
+            // keyboard at the first letter.
+            Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .opacity(text.isEmpty ? 0 : 1)
+                .disabled(text.isEmpty)
+                .accessibilityHidden(text.isEmpty)
         }
         .padding(.horizontal, 14)
         .frame(height: 42)
         .frame(maxWidth: 560)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        // Behind the field instead of around it, for the same reason.
+        .background { Color.clear.glassEffect(.regular, in: .capsule) }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .onAppear {
             guard wantsKeyboard else { return }
             wantsKeyboard = false
             isFocused = true
+        }
+        .onChange(of: text.isEmpty) {
+            // The first letter swaps the page for the results, and the last one swaps it back. Typing goes on through both.
+            Task {
+                try? await Task.sleep(for: .milliseconds(30))
+                if !isFocused { isFocused = true }
+            }
         }
     }
 }

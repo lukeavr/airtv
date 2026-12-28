@@ -917,6 +917,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A93 | With a wallpaper, open every place, page and sheet on the iPad and iPhone, in light and dark mode, and turn the iPad | No white or black bar at the bottom, also in the lists of files and streams |
 | A94 | Scroll down in each place | The title keeps its size and place, level with the buttons |
 | A95 | Open TorBox and Stremio Addons from a poster and from a title’s page | Both open at full height |
+| A96 | On the iPhone, search on a place and on a folder: type a word, delete all of it and type again. Open the keyboard on the iPad too | The keyboard stays open throughout, and the wallpaper does not move |
 
 ## Version history
 
@@ -924,7 +925,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
-| 13.2 | 28 Dec 2026 | Top bar and filters exchange their frosting. Titles stay put. No shade behind text. Files and streams at full height. The wallpaper fills the whole window. A93 to A95 added. | Your notes on build 0.17 |
+| 13.2 | 28 Dec 2026 | Top bar and filters exchange their frosting. Titles stay put. No shade behind text. Files and streams at full height. The wallpaper fills the whole window. A93 to A96 added. | Your notes on builds 0.17 and 0.18 |
 | 13.1 | 28 Dec 2026 | Four items in the bottom bar, with Recently added, Folders and Settings under More. A91 and A92 added. | You asked for it for both the iPad and the iPhone |
 | 13.0 | 28 Dec 2026 | The Liquid Glass design on the iPad, iPhone and TV, from build 0.17 and TV app 0.8.0. Look added, Settings in pages, `look.set` message, A85 to A90 added. | You accepted the proposal and asked for the TV in the same update |
 | 12.11 | 28 Dec 2026 | Next episodes that are not out yet stand in Continue Watching with their release date. `release` in the `upnext` message. A83 added. | You asked for it after testing version 12.10 |

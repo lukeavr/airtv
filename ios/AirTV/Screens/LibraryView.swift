@@ -13,7 +13,8 @@ struct LibraryView: View {
     private static let recentLimit = 60
 
     var body: some View {
-        Group {
+        // Not a group: the search field around it has to stay the same view when the results replace the page.
+        ZStack {
             if isSearching {
                 LibraryResults(text: search)
             } else if section == .folders {

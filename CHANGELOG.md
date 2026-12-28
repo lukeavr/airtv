@@ -1,6 +1,6 @@
 # Changelog
 
-## Notes on the first Liquid Glass build (0.19)
+## Notes on the first two Liquid Glass builds (0.19)
 
 ### What changed
 
@@ -9,6 +9,8 @@
 - **Titles** keep their size and place while a page scrolls.
 - **No glow** behind the text under pictures.
 - **TorBox and stream lists** open at full height.
+- **Search on the iPhone.** The keyboard stays open when the first letter is typed or deleted.
+- **Keyboard.** The wallpaper stays where it is when the keyboard opens, on the iPhone and iPad.
 - **Shortcuts.** AirTV asks iOS to read its actions again each time it is opened. An iPhone did not list them, while an iPad with the same build did. It is not certain that this helps, because the cause seems to be in iOS 27.
 
 ### Files
@@ -22,11 +24,12 @@
 1. With a wallpaper, open every place, a folder and Settings in light and dark mode, on the iPad in both directions. No bar shows at the bottom.
 2. Scroll in each place. The title does not move or shrink, and is level with the buttons.
 3. Open TorBox and Stremio Addons from a poster and from a title’s page.
-4. Read the names under posters over a busy part of the wallpaper.
+4. On the iPhone, search in the Library, in Explore and in a folder. Type a word, delete it letter by letter, and type again without touching the field. The keyboard stays open and the wallpaper does not move. Open the keyboard on the iPad too.
+5. Read the names under posters over a busy part of the wallpaper.
 
 ### What has not run on a device
 
-All of it. It is not compiled yet either: it waits for the notes on build 0.18.
+All of it.
 
 ## Four items in the bottom bar (0.18)
 
