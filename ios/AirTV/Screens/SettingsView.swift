@@ -71,7 +71,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Addons are read-only. Only the names of titles are sent to them, never your TorBox key.")
                 }
-                Section("Playing") {
+                Section {
                     Picker("Audio language", selection: $settings.audioLanguage) { languages }
                     Picker("Subtitle language", selection: $settings.subtitleLanguage) {
                         Text("Off").tag("")
@@ -82,6 +82,10 @@ struct SettingsView: View {
                             ForEach(Settings.MobileData.allCases) { Text($0.title).tag($0) }
                         }
                     }
+                } header: {
+                    Text("Playing")
+                } footer: {
+                    Text("With English chosen, a video without English subtitles gets them from OpenSubtitles, through a free service made for Stremio. Only the movie’s or episode’s IMDb number is sent.")
                 }
                 TVSettings()
                 Section("Library") {

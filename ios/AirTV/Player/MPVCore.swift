@@ -107,6 +107,7 @@ final class MPVCore {
             self.set("slang", request.subtitleLanguages)
             self.set("aid", "auto")
             self.set("sid", request.subtitleLanguages.isEmpty ? "no" : "auto")
+            self.line(shift: 0, speed: 1)
             self.set("pause", request.paused ? "yes" : "no")
             self.run(["loadfile", request.link, "replace"])
         }
@@ -140,12 +141,25 @@ final class MPVCore {
         }
     }
 
-    /// Adds a separate subtitle file and switches it on.
-    func addSubtitle(_ link: String, title: String) {
+    /// Adds a separate subtitle file and switches it on. Its times are multiplied by `speed`, and then `shift` seconds are added.
+    func addSubtitle(_ link: String, title: String, shift: Double, speed: Double) {
         queue.async {
+            self.line(shift: shift, speed: speed)
             self.run(["sub-add", link, "select", title])
             self.redrawIfPaused()
         }
+    }
+
+    func shiftSubtitles(to shift: Double) {
+        queue.async {
+            self.set("sub-delay", String(shift))
+            self.redrawIfPaused()
+        }
+    }
+
+    private func line(shift: Double, speed: Double) {
+        set("sub-delay", String(shift))
+        set("sub-speed", String(speed))
     }
 
     func setPaused(_ paused: Bool) {
@@ -160,6 +174,8 @@ final class MPVCore {
     func select(_ kind: PlayerTrack.Kind, number: Int?) {
         let name = kind == .audio ? "aid" : "sid"
         queue.async {
+            // Only a subtitle found online is moved.
+            if kind == .sub { self.line(shift: 0, speed: 1) }
             self.set(name, number.map(String.init) ?? "no")
             if kind == .sub { self.redrawIfPaused() }
         }

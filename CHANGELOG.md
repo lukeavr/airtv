@@ -59,6 +59,28 @@ A screenshot from the iPad (build 47) shows the share options squeezed into the 
 
 The cause is inferred from the code. The crash was not reproduced, and there was no crash report to confirm it.
 
+## English subtitles found online (version 12.8)
+
+### What changed
+
+- **Find English subtitles** in the subtitles menu of the player, the remote and the TV finds free subtitles for a movie or episode by its IMDb ID, through Stremio’s OpenSubtitles service. No key or account is needed.
+- With English as the subtitle language, the iPad and iPhone look for them by themselves when the video has none.
+- They are lined up with the video by themselves when its index says when its own subtitles appear, which most MKV files do. Subtitles for another cut or title are left out. **Earlier** and **Later** move them by hand.
+- Subtitles that the TV can show always come first. The chosen one and its timing move along to the TV and back.
+
+### Files
+
+- New: `ios/AirTV/Core/SubtitleIndex.swift`, `ios/AirTV/Core/WebSubtitles.swift`, `ios/AirTV/Services/SubtitleFinder.swift`, `ios/CoreTests/SubtitleTests.swift`, `shared/subtitles.ts`, `tv/service/src/mkv.ts`, `tv/service/src/subtitles.ts`, `tv/test/subtitles.test.mjs`.
+- Changed: the player, its menu, the remote, Settings and the handoff on the iPad and iPhone; the player, its menu and the service on the TV; `docs/AirTV functional spec.md`.
+
+### Test steps
+
+A73 to A77 in the functional spec.
+
+### What has not run on a device
+
+Nothing in this version has run on an iPad, iPhone or TV yet. The rules were tried on a computer with real subtitles from the service. The TV checks ran against a simulated TV.
+
 ## Continue Watching after a Trakt play (version 12.5)
 
 ### What changed
