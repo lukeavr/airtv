@@ -7,18 +7,15 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var width
     var section: LibrarySection
     @State private var search = ""
-    /// Nil until the first search has finished.
-    @State private var found: Found?
     @State private var filter = TitleFilter()
     private let titles = TitleStore.shared
 
-    private static let resultLimit = 200
     private static let recentLimit = 60
 
     var body: some View {
         Group {
             if isSearching {
-                List { results }
+                LibraryResults(text: search)
             } else if section == .folders {
                 List {
                     notices
@@ -36,33 +33,12 @@ struct LibraryView: View {
                 }
             }
         }
-        .navigationTitle(section.title)
-        .bottomSearch($search, prompt: "Search your videos")
-        .task(id: Search(text: search, videos: app.library.videos.count)) {
-            guard isSearching else { return found = nil }
-            // A new letter cancels this, so a search only starts when typing pauses for a moment.
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled else { return }
-            let (text, catalogue) = (search, titles.catalogue)
-            async let files = app.search(text)
-            let cards = await Task.detached { catalogue.search(text) }.value
-            let result = Found(cards: cards, files: await files)
-            if !Task.isCancelled { found = result }
-        }
+        .placeTitle(section.title)
+        .pageSearch($search, prompt: LibraryResults.prompt)
         .refreshable { await app.pullToRefresh() }
         .toolbar {
             if section == .library || section == .folders { SortMenu() }
         }
-    }
-
-    private struct Search: Equatable {
-        var text: String
-        var videos: Int
-    }
-
-    private struct Found {
-        var cards: [TitleCard]
-        var files: [LibraryItem]
     }
 
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -179,14 +155,47 @@ struct LibraryView: View {
     private var shown: [TitleCard] {
         app.settings.sort.sorted(titles.catalogue.cards.filter { filter.shows($0, app.positions) })
     }
+}
 
-    // MARK: Search
+/// What a search of the whole library finds: titles first, then files and folders.
+struct LibraryResults: View {
+    @Environment(AppModel.self) private var app
+    var text: String
+    /// Nil until the first search has finished.
+    @State private var found: Found?
+
+    static let prompt = "Search your videos"
+    private static let resultLimit = 200
+
+    var body: some View {
+        List { results }
+            .task(id: Search(text: text, videos: app.library.videos.count)) {
+                // A new letter cancels this, so a search only starts when typing pauses for a moment.
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                let (wanted, catalogue) = (text, TitleStore.shared.catalogue)
+                async let files = app.search(wanted)
+                let cards = await Task.detached { catalogue.search(wanted) }.value
+                let result = Found(cards: cards, files: await files)
+                if !Task.isCancelled { found = result }
+            }
+    }
+
+    private struct Search: Equatable {
+        var text: String
+        var videos: Int
+    }
+
+    private struct Found {
+        var cards: [TitleCard]
+        var files: [LibraryItem]
+    }
 
     @ViewBuilder
     private var results: some View {
         if let found {
             if found.cards.isEmpty, found.files.isEmpty {
-                ContentUnavailableView.search(text: search).listRowBackground(Color.clear)
+                ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
             }
             if !found.cards.isEmpty {
                 Section("Titles") { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) } }
@@ -211,6 +220,8 @@ struct FolderView: View {
         if let folder = app.library.folder(id) {
             List(app.settings.sort.sorted(folder.items)) { ItemRow(item: $0) }
                 .navigationTitle(folder.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .searchesPlace()
                 .toolbar { SortMenu() }
                 .refreshable { await app.pullToRefresh() }
         } else {
@@ -228,6 +239,8 @@ struct CollectionView: View {
         if let card = TitleStore.shared.catalogue.card(id) {
             List(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }
                 .navigationTitle(card.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .searchesPlace()
                 .toolbar {
                     Menu("More", systemImage: "ellipsis") {
                         WatchedButtons(card: card, range: .all)

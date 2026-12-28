@@ -37,6 +37,24 @@ Nothing in this change has run on an iPad, iPhone or TV. The rules tests pass.
 
 You tested this version. The build that joins it with the other changes of that day has not run on a device.
 
+## Titles in line with search
+
+### What changed
+
+- On the iPad and iPhone, the title of each page is on the same line as the buttons at the top right.
+- The iPhone has a search button at the top right of every page except Settings, beside the sort button where there is one. The field above the bottom bar is gone.
+- On a folder, a show or a list, search covers the whole library, or The Movie Database when the page was opened from Explore.
+
+### Test steps
+
+1. Open each of the six places on the iPad and iPhone. The title is level with the buttons at the top right.
+2. On the iPhone, open a folder and a show, choose Search and type. Results cover the page; the cross brings the page back.
+3. Open a result, then go back. The search is still there and the keyboard stays closed.
+
+### What has not run on a device
+
+None of this has run on a device.
+
 ## Shows that Up Next lacks (version 12.10)
 
 ### What changed

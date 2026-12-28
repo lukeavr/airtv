@@ -329,7 +329,8 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 ### Library and folders
 
 - **iPad and iPhone:** a Liquid Glass bar along the bottom with all six places: Library, Explore, Continue Watching, Recently added, Folders and Settings. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
-- **Search on the iPhone** sits in a glass field just above the bottom bar, with a little padding around it, so that it does not cover too much of the screen. The iPad keeps the system search field under the title.
+- **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them.
+- **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
 - **The TV bar** stays above the bottom bar while the paired TV plays. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that the bar appears if it is playing.
 - **Tapping a video** plays it from its saved position. Touch and hold also offers **Play from the beginning** and **Show original file name**.
 - **Empty library:** “No videos in TorBox yet”, with **Refresh**.
@@ -856,7 +857,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A53 | Look at an episode where The Movie Database has its release date | The first release date is below the runtime, on the iPad and the TV |
 | A54 | Look at the Explore page on the iPad | Superseded by A67: every Explore card is the same size, with up to three lines of name |
 | A55 | Open the stream list for Torrentio streams | The languages are to the right of the peers, no more than three then a count; a subtitle icon shows when Torrentio gives a hash and is absent otherwise |
-| A56 | Open a movie or show on the iPad, iPhone and TV | All six places are in a glass bar at the bottom on both sizes; the sidebar is gone; Settings opens as a place; the iPhone search field sits above the bar |
+| A56 | Open a movie or show on the iPad, iPhone and TV | All six places are in a glass bar at the bottom on both sizes; the sidebar is gone; Settings opens as a place. The iPhone search field above the bar is superseded by A84 |
 | A57 | Pull down in the iPad or iPhone library with the TV playing another video | Trakt and TorBox are refreshed before the pull finishes, Continue Watching updates, and the TV bar appears above the bottom bar |
 | A58 | Touch and hold a play button, a Library card, an Explore card and a Continue Watching episode on the iPad and TV | A Library card shows Play first, then TorBox, Stremio Addons (when add-ons are added) and the rest; a play button puts TorBox first; Continue Watching keeps Play from the beginning and Go to show first; Explore cards not in the library show only Stremio Addons; no Browse TorBox files or file-version list remains |
 | A59 | Look at the Explore page on the iPad | Superseded by A67: every Explore card is the same size, with the details directly below the name and blank space below shorter names |
@@ -884,6 +885,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A81 | Mark an early episode as watched, of a show that Up Next has further on, on the iPad, the TV and Trakt’s site in turn | After a sync, Continue Watching shows the episode after it on every device. Settings, Trakt, Up Next also says which episode Trakt has |
 | A82 | For a show that Up Next lacks, watch an earlier episode on Trakt: once with a later episode left partway in AirTV, once with a show you have finished | After a sync, Continue Watching shows the episode after it on every device. The one left partway still resumes from its place. Settings, Trakt, Up Next says **added by AirTV** |
 | A83 | Mark the latest episode of a running show as watched | After a sync, its next episode is in Continue Watching on the iPad, iPhone and TV, with its release date and time. Choosing it opens the show |
+| A84 | Open every place and a folder, a show and a list in Explore, on the iPhone and iPad | Each title is on the same line as the buttons at the top right. On the iPhone, search is there on every page except Settings, and searches the library, or The Movie Database in Explore |
 
 ## Version history
 

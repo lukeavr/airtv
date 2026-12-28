@@ -1,0 +1,109 @@
+import SwiftUI
+
+extension View {
+    /// The first page of a place: its large title is on the same line as the buttons at the top right.
+    func placeTitle(_ title: String) -> some View { navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge) }
+
+    /// Search at the top right: a button that opens a field on the iPhone, and the system search field on the iPad.
+    func pageSearch(_ text: Binding<String>, prompt: String) -> some View { modifier(PageSearch(text: text, prompt: prompt)) }
+
+    /// Lets a page opened from a place search that whole place on the iPhone. The results cover the page until the search is closed.
+    func searchesPlace() -> some View { modifier(PlaceSearch()) }
+}
+
+/// The iPhone keeps its own layout when a large one is turned on its side.
+@MainActor
+private func isPhone(_ width: UserInterfaceSizeClass?) -> Bool { width == .compact || UIDevice.current.userInterfaceIdiom == .phone }
+
+private struct PageSearch: ViewModifier {
+    @Binding var text: String
+    var prompt: String
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var isOpen = false
+    /// Set by the button only, so that coming back to a search does not open the keyboard.
+    @State private var wantsKeyboard = false
+
+    func body(content: Content) -> some View {
+        if isPhone(width) {
+            // Not the system's minimised search: in the top bar of iOS 27 it can stop opening or closing.
+            content
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if isOpen { SearchBar(text: $text, wantsKeyboard: $wantsKeyboard, prompt: prompt) }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(isOpen ? "Close search" : "Search", systemImage: isOpen ? "xmark" : "magnifyingglass") {
+                            text = ""
+                            wantsKeyboard = !isOpen
+                            isOpen.toggle()
+                        }
+                    }
+                }
+        } else {
+            content.searchable(text: $text, prompt: prompt).autocorrectionDisabled()
+        }
+    }
+}
+
+private struct PlaceSearch: ViewModifier {
+    @Environment(Navigation.self) private var navigation
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var text = ""
+
+    func body(content: Content) -> some View {
+        if isPhone(width) {
+            let isExplore = navigation.section == .explore
+            let isSearching = !text.trimmingCharacters(in: .whitespaces).isEmpty
+            content
+                .accessibilityHidden(isSearching)
+                .overlay {
+                    if isSearching {
+                        Group {
+                            if isExplore { ExploreResults(text: text) } else { LibraryResults(text: text) }
+                        }
+                        .background(Color(.systemBackground))
+                    }
+                }
+                .pageSearch($text, prompt: isExplore ? ExploreResults.prompt : LibraryResults.prompt)
+        } else {
+            content
+        }
+    }
+}
+
+/// A search field in the same glass as the bottom bar.
+private struct SearchBar: View {
+    @Binding var text: String
+    @Binding var wantsKeyboard: Bool
+    var prompt: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .focused($isFocused)
+                .accessibilityLabel(prompt)
+            if !text.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 42)
+        .frame(maxWidth: 560)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .onAppear {
+            guard wantsKeyboard else { return }
+            wantsKeyboard = false
+            isFocused = true
+        }
+    }
+}

@@ -47,6 +47,7 @@ struct TitleView: View {
                 .padding(.bottom, 40)
             }
             .ignoresSafeArea(edges: .top)
+            .searchesPlace()
             .background(.black)
             .environment(\.colorScheme, .dark)
             .toolbarColorScheme(.dark, for: .navigationBar)
