@@ -9,6 +9,8 @@ import { log } from './log';
 import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
 import type { Look, Trakt } from './trakt';
+import { isLive, twitchChannel } from '../../../shared/twitch';
+import { type Twitch, TwitchError } from './twitch';
 import type { UpNext } from './upnext';
 
 const PORTS = [8766, 8767, 8768, 8769, 8770];
@@ -51,6 +53,9 @@ export class Hub {
   /** The iPad or iPhone has taken this video back, or its play has been told. */
   private isTold = false;
   trakt?: Trakt;
+  twitch?: Twitch;
+  /** Goes up with every handoff and stop, so that a late answer from Twitch is ignored. */
+  private asked = 0;
   /** The accent and wallpaper that a device sent last. */
   appearance?: Appearance;
   saveAppearance: (appearance: Appearance) => void = () => {};
@@ -152,6 +157,7 @@ export class Hub {
       case 'handoff':
         return this.handOff(link, body, id);
       case 'control':
+        if (body.action === 'stop') this.asked += 1;
         if (body.action === 'stop' && body.value === 'moved') {
           // The iPad carries on with this video, so its end is told from there.
           this.isTold = true;
@@ -227,9 +233,27 @@ export class Hub {
 
   private handOff(link: Link, body: Handoff, id: string): void {
     if (!this.app || !this.appOpen) return this.send(link, 'failed', { file: body.file, reason: 'appClosed' }, id);
+    const asked = ++this.asked;
+    const channel = twitchChannel(body.file);
+    if (channel) return void this.handOffChannel(body, channel, asked);
     this.rememberSource(body);
     this.start(body);
     this.app({ event: 'handoff', handoff: body });
+  }
+
+  /** A live channel comes without a link, because Twitch gives each device its own. */
+  private async handOffChannel(body: Handoff, channel: string, asked: number): Promise<void> {
+    try {
+      const link = await this.twitch!.address(channel);
+      if (asked !== this.asked || !this.app) return;
+      const handoff: Handoff = { ...body, link, position: 0, duration: 0, playAt: undefined };
+      this.start(handoff);
+      this.app({ event: 'handoff', handoff });
+    } catch (error) {
+      if (asked !== this.asked) return;
+      log(`Twitch: ${error instanceof TwitchError ? error.code : 'error'}`);
+      this.broadcast('failed', { file: body.file, reason: error instanceof TwitchError ? error.reason : 'twitch' });
+    }
   }
 
   /** Keeps where a video that is not in the library came from, so that its skip times and next episode can be found. */
@@ -304,6 +328,8 @@ export class Hub {
 
   private savePosition(): void {
     const { state, current } = this;
+    // A live channel has no place to go back to.
+    if (isLive(current?.file)) return;
     if (!current || !state.file || state.file !== current.file || state.position <= 0) return;
     if (state.status === 'loading' || state.status === 'error' || state.status === 'idle') return;
     this.lastSaved = Date.now();

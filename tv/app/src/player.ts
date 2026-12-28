@@ -1,5 +1,6 @@
 import { type FailReason, type Handoff, IDLE, type PlaybackState, type Status, type Subtitle } from '../../../shared/protocol';
 import type { FoundSubtitle } from '../../../shared/internal';
+import { isLive } from '../../../shared/twitch';
 import { AUTO_SUBTITLE, readWebSubtitle } from '../../../shared/subtitles';
 import { call, SERVICE } from './luna';
 import { type Cue, cueAt, parseSrt } from './srt';
@@ -25,6 +26,10 @@ const MEASURE_FROM = 1500;
 const MEASURE_UNTIL = 4500;
 
 type Way = 'labelled' | 'plain';
+/** What the TV calls the list of qualities that a live channel gives. */
+const LIST_TYPE = 'application/x-mpegURL';
+/** A live channel that was paused for longer than this starts again at the live moment, because its old parts are gone. */
+const LIVE_PAUSE = 20000;
 
 export interface PlayerEvents {
   changed(): void;
@@ -73,6 +78,7 @@ export class Player {
   private cueText = '';
   /** Changes with each new load, so that late answers for an old one are ignored. */
   private turn = 0;
+  private pausedAt = 0;
 
   constructor(private holder: HTMLElement, private events: PlayerEvents) {
     setInterval(() => this.tick(), TICK);
@@ -90,7 +96,19 @@ export class Player {
     this.renewed = false;
     this.wantsPlay = true;
     this.openedAt = Date.now();
-    this.load('labelled');
+    this.load(this.isLive ? 'plain' : 'labelled');
+  }
+
+  /** A live channel has no position, no length and no skipping. */
+  get isLive(): boolean {
+    return isLive(this.job?.file);
+  }
+
+  /** Goes back to the live moment. */
+  goLive(): void {
+    if (!this.job || !this.isLive || this.status === 'loading') return;
+    this.wantsPlay = true;
+    void this.renewLive();
   }
 
   stop(): void {
@@ -101,6 +119,7 @@ export class Player {
 
   play(): void {
     if (!this.video || this.wantsPlay) return;
+    if (this.isLive && Date.now() - this.pausedAt > LIVE_PAUSE) return this.goLive();
     this.wantsPlay = true;
     this.lastMoved = Date.now();
     this.startVideo();
@@ -110,6 +129,7 @@ export class Player {
   pause(): void {
     if (!this.video || !this.wantsPlay) return;
     this.wantsPlay = false;
+    this.pausedAt = Date.now();
     this.meeting = undefined;
     this.video.pause();
     if (this.started) this.setStatus('paused');
@@ -121,6 +141,7 @@ export class Player {
   }
 
   seek(position: number): void {
+    if (this.isLive) return;
     const { duration } = this;
     const target = Math.max(0, duration ? Math.min(position, duration - 1) : position);
     if (!this.started || !this.video) {
@@ -155,10 +176,12 @@ export class Player {
   // State
 
   get position(): number {
+    if (this.isLive) return 0;
     return this.started && this.video ? this.video.currentTime : this.from;
   }
 
   get duration(): number {
+    if (this.isLive) return 0;
     const known = this.video?.duration;
     return known && Number.isFinite(known) ? known : this.job?.duration ?? 0;
   }
@@ -211,7 +234,17 @@ export class Player {
     video.addEventListener('ended', mine(() => this.finish()));
     video.addEventListener('waiting', mine(() => this.started && this.wantsPlay && this.setStatus('buffering')));
     video.addEventListener('playing', mine(() => this.started && this.setStatus('playing')));
-    if (way === 'labelled') {
+    if (this.isLive) {
+      // The TV plays the list itself and chooses the quality. If it does not see what kind of file it is, the second way says so.
+      if (way === 'plain') video.src = job.link;
+      else {
+        const source = document.createElement('source');
+        source.setAttribute('src', job.link);
+        source.setAttribute('type', LIST_TYPE);
+        source.addEventListener('error', mine(() => void this.recover('error')));
+        video.appendChild(source);
+      }
+    } else if (way === 'labelled') {
       // The TV refuses files labelled as MKV, but plays the same files labelled as MP4.
       const start = { option: { transmission: { playTime: { start: Math.round(this.from * 1000) } } } };
       const source = document.createElement('source');
@@ -253,6 +286,11 @@ export class Player {
   private async recover(cause: 'error' | 'slow'): Promise<void> {
     const job = this.job;
     if (!job) return;
+    if (this.isLive) {
+      if (!this.renewed) return this.renewLive();
+      if (this.way === 'plain') return this.load('labelled');
+      return this.fail('format');
+    }
     if (this.started) this.from = this.position || this.from;
     const wasPlaying = this.started;
     const turn = ++this.turn;
@@ -269,6 +307,20 @@ export class Player {
     if (wasPlaying && cause === 'slow') return this.load('labelled');
     if (this.way === 'labelled') return this.load('plain');
     this.fail('format');
+  }
+
+  /** Asks Twitch for a new address and starts again at the live moment. */
+  private async renewLive(): Promise<void> {
+    const job = this.job!;
+    const turn = ++this.turn;
+    this.renewed = true;
+    this.started = false;
+    this.setStatus('loading');
+    const reply = await call(`${SERVICE}/renew`, { file: job.file, link: job.link });
+    if (turn !== this.turn) return;
+    if (!reply.returnValue) return this.fail(reply.reason ?? 'twitch');
+    this.job = { ...job, link: reply.link };
+    this.load('plain');
   }
 
   private fail(reason: FailReason): void {
@@ -304,7 +356,7 @@ export class Player {
     }
     if (this.status !== 'loading') return;
     // The TV first reports 0, so only a time close to the one asked for counts.
-    const near = Math.abs(time - this.from) <= NEAR;
+    const near = this.isLive || Math.abs(time - this.from) <= NEAR;
     const holding = (this.job?.playAt ?? 0) > now;
     if (near && moved && this.lastTime > 0 && !video.paused && !holding) {
       if (!this.firstMoved) {

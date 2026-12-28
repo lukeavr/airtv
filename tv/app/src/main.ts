@@ -41,6 +41,8 @@ const PROBLEMS: Record<FailReason, string> = {
   noCache: 'This torrent is not cached in TorBox.',
   refused: 'TorBox did not take this torrent.',
   cancelled: 'Adding to Torbox was cancelled.',
+  offline: 'This channel is not live.',
+  twitch: 'Twitch did not give a stream. Try again, or open the Twitch app.',
 };
 
 const stage = document.getElementById('stage')!;
@@ -263,13 +265,14 @@ function control({ action, value }: Control): void {
   if (action === 'stop') return stop();
   if (action === 'play') player.play();
   if (action === 'pause') player.pause();
+  if (action === 'live') player.goLive();
   if (action === 'seek' && typeof value === 'number') player.seek(value);
   if (action === 'audio' && typeof value === 'number') player.setAudio(value);
   if (action === 'subtitle' && typeof value === 'string') player.setSubtitle(value);
 }
 
 function skip(seconds: number): void {
-  if (player.status === 'loading' || player.status === 'idle') return;
+  if (player.status === 'loading' || player.status === 'idle' || player.isLive) return;
   skipTarget = Math.max(0, Math.min((skipTarget ?? player.position) + seconds, player.duration || Infinity));
   if (!panelOpen) {
     // The arrows go on skipping, and do not start from the skip button.
@@ -323,7 +326,7 @@ async function askForParts(): Promise<void> {
 /** Asks The Movie Database, through the service, whether a show has an episode after this one. */
 async function askForNextEpisode(): Promise<void> {
   const file = player.job?.file;
-  if (!file || file === nextAskedFor) return;
+  if (!file || file === nextAskedFor || player.isLive) return;
   nextAskedFor = file;
   const reply = await call(`${SERVICE}/next`, { file });
   if (player.job?.file !== file || nextAskedFor !== file) return;
@@ -545,13 +548,19 @@ function drawPlayer(): void {
 }
 
 function drawPanel(job: Handoff): HTMLElement {
-  const round = (id: string, label: string, name: 'audio' | 'subtitles' | 'skiptimes' | 'play' | 'pause', press: () => void) => {
+  const round = (id: string, label: string, name: 'audio' | 'subtitles' | 'skiptimes' | 'play' | 'pause' | 'live', press: () => void) => {
     const node = button('round', press, icon(name));
     node.dataset.id = id;
     node.setAttribute('aria-label', label);
     return node;
   };
   const paused = player.status === 'paused';
+  const pause = round('pause', paused ? 'Play' : 'Pause', paused ? 'play' : 'pause', () => player.toggle());
+  const heading = el('div', '', el('div', 'title', job.title), el('div', 'quiet', job.deviceName && `Continued from ${job.deviceName}`));
+  if (player.isLive) {
+    const live = round('live', 'Back to live', 'live', () => player.goLive());
+    return el('div', 'panel', el('div', 'top', heading, el('div', 'row', live, pause)));
+  }
   const scrub = button('scrub', () => player.toggle(), el('span', 'line', el('span', 'fill'), el('span', 'knob')));
   scrub.dataset.id = 'scrub';
   scrub.setAttribute('aria-label', 'Position');
@@ -562,14 +571,14 @@ function drawPanel(job: Handoff): HTMLElement {
     el(
       'div',
       'top',
-      el('div', '', el('div', 'title', job.title), el('div', 'quiet', job.deviceName && `Continued from ${job.deviceName}`)),
+      heading,
       el(
         'div',
         'row',
         round('audio', 'Audio', 'audio', () => openMenu('audio')),
         round('subtitles', 'Subtitles', 'subtitles', () => openMenu('subtitles')),
         round('skiptimes', 'Skip times', 'skiptimes', () => openMenu('skiptimes')),
-        round('pause', paused ? 'Play' : 'Pause', paused ? 'play' : 'pause', () => player.toggle()),
+        pause,
       ),
     ),
     el('div', 'times', el('span', 'now'), scrub, el('span', 'rest')),
@@ -715,11 +724,11 @@ function playerKey(key: string): void {
     case 'up':
       if (!focused) {
         showPanel(false);
-        stage.querySelector<HTMLElement>('[data-id="audio"]')?.focus();
+        stage.querySelector<HTMLElement>(player.isLive ? '[data-id="pause"]' : '[data-id="audio"]')?.focus();
       } else moveFocus(stage, 'up');
       break;
     case 'down':
-      if (focused && id !== 'scrub') stage.querySelector<HTMLElement>('[data-id="scrub"]')?.focus();
+      if (focused && id !== 'scrub' && !player.isLive) stage.querySelector<HTMLElement>('[data-id="scrub"]')?.focus();
       else hidePanel();
       break;
     case 'ok':

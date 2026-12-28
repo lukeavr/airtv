@@ -26,7 +26,10 @@ export interface FileRef {
 export type Subtitle = string;
 
 export interface Handoff {
-  /** Permanent ID, such as `torrent:123:4`. */
+  /**
+   * Permanent ID, such as `torrent:123:4`. A live channel on Twitch is `twitch:<channel>`. That one has an empty `link`, because each TV
+   * asks Twitch for its own, and no position or duration.
+   */
   file: string;
   link: string;
   title: string;
@@ -73,7 +76,7 @@ export interface PlaybackState {
 }
 
 export interface Control {
-  action: 'play' | 'pause' | 'seek' | 'audio' | 'subtitle' | 'next' | 'stop';
+  action: 'play' | 'pause' | 'seek' | 'audio' | 'subtitle' | 'next' | 'stop' | 'live';
   value?: number | string;
 }
 
@@ -134,7 +137,7 @@ export type ErrorCode =
   | 'codeExpired'
   | 'badMessage';
 
-export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled';
+export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled' | 'offline' | 'twitch';
 
 export interface Envelope {
   v: number;

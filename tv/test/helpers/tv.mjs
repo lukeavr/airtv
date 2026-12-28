@@ -16,6 +16,7 @@ const MOVIE_PORT = 9201;
 const TRAKT_PORT = 9202;
 const SKIP_PORT = 9203;
 const SUBTITLE_PORT = 9205;
+const TWITCH_PORT = 9206;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,6 +144,31 @@ export function startTorBox() {
     })
     .listen(BOX_PORT);
   return box;
+}
+
+/** Twitch. Only the channels in `live` are live. The simulated TV plays a video where a real one plays the list. */
+export function startTwitch() {
+  const twitch = { live: new Set(['sample_channel']), asked: [] };
+  twitch.server = http
+    .createServer(async (request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      if (url.pathname === '/gql') {
+        let text = '';
+        for await (const part of request) text += part;
+        const { login } = JSON.parse(text).variables;
+        twitch.asked.push({ login, headers: request.headers });
+        const pass = login === 'nobody' ? null : { value: `{"channel":"${login}"}`, signature: 'sample' };
+        return response.end(JSON.stringify({ data: { streamPlaybackAccessToken: pass } }));
+      }
+      const channel = /hls\/(.*)\.m3u8/.exec(url.pathname)?.[1];
+      if (url.searchParams.get('sig') !== 'sample' || !twitch.live.has(channel)) {
+        response.writeHead(404);
+        return response.end('[]');
+      }
+      return response.end('#EXTM3U\n');
+    })
+    .listen(TWITCH_PORT);
+  return twitch;
 }
 
 /** Two video files and a sample, so that the video picker has something to choose from. */
@@ -350,6 +376,7 @@ export class SimulatedTV {
         AIRTV_SKIPDB: `http://localhost:${SKIP_PORT}/skipdb`,
         AIRTV_INTRODB: `http://localhost:${SKIP_PORT}/introdb`,
         AIRTV_SUBTITLES: `http://localhost:${SUBTITLE_PORT}`,
+        AIRTV_TWITCH: `http://localhost:${TWITCH_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });
@@ -402,7 +429,10 @@ export class SimulatedTV {
       this.streams.push(request);
       return null;
     });
-    await page.addInitScript(() => {
+    await page.addInitScript((stand) => {
+      // Chrome does not play Twitch's lists as the TV does.
+      const { set: setSource, get: getSource } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: getSource, set(value) { setSource.call(this, value.includes('.m3u8') ? stand : value); } });
       const bridges = [];
       window.lunaReply = (number, line) => bridges[number].onservicecallback(line);
       window.PalmServiceBridge = function PalmServiceBridge() {
@@ -421,7 +451,7 @@ export class SimulatedTV {
         }
         set.call(this, name, value);
       };
-    });
+    }, link('channel'));
     // Plain colours instead of The Movie Database's pictures.
     await page.route('https://image.tmdb.org/**', (route) => {
       const hue = [...route.request().url()].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);

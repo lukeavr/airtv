@@ -18,12 +18,15 @@ import { Subtitles } from './subtitles';
 import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
+import { Twitch, TwitchError } from './twitch';
 import { UpNext } from './upnext';
+import { twitchChannel } from '../../../shared/twitch';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
 const skips = new Skips(process.env.AIRTV_SKIPS, process.env.AIRTV_SKIPDB, process.env.AIRTV_INTRODB);
 const subtitles = new Subtitles(process.env.AIRTV_SUBTITLES, process.env.AIRTV_SUBTITLES);
+const twitch = new Twitch(process.env.AIRTV_TWITCH);
 const movies = new MovieDatabase(process.env.AIRTV_TMDB);
 
 const callDatabase = (method: string, params: object): Promise<any> =>
@@ -78,6 +81,7 @@ async function start(): Promise<Running> {
   );
   const stand = process.env.AIRTV_TRAKT;
   hub.trakt = new Trakt(store, saved, () => hub.look(), () => hub.traktChanged(), stand, stand);
+  hub.twitch = twitch;
   hub.appearance = saved.get('appearance');
   hub.saveAppearance = (appearance) => void store.save('appearance', appearance);
   await hub.listen();
@@ -108,7 +112,7 @@ function method(name: string, work: (parts: Running, payload: any) => Promise<ob
       message.respond({ returnValue: true, ...reply });
     } catch (error) {
       log(`${name} failed: ${errorName(error)}`);
-      const reason = error instanceof TorBoxError ? error.reason : undefined;
+      const reason = error instanceof TorBoxError || error instanceof TwitchError ? error.reason : undefined;
       const code = error instanceof StremioError ? error.code : errorName(error);
       message.respond({ returnValue: false, errorCode: code, reason });
     }
@@ -141,7 +145,8 @@ method('cancelPairing', ({ hub }) => hub.cancelPairing());
 
 /** Starts a video that the TV already knows, with a link it asks for itself. */
 method('open', async ({ hub, config, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
-  const link = await torbox.link(file, config.torboxKey);
+  const channel = twitchChannel(file);
+  const link = channel ? await twitch.address(channel) : await torbox.link(file, config.torboxKey);
   const known = positions.get(file);
   const handoff: Handoff = {
     file,
@@ -305,6 +310,8 @@ method('explore', ({ library }, { query, page }) => movies.explore(query, Number
 
 /** Gives a new link if the old one is refused. */
 method('renew', async ({ config }, { file, link }) => {
+  const channel = twitchChannel(file);
+  if (channel) return { refused: true, link: await twitch.address(channel) };
   if (!(await torbox.isRefused(link))) return { refused: false };
   return { refused: true, link: await torbox.link(file, config.torboxKey) };
 });

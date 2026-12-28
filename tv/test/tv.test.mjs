@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startSubtitles, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startSubtitles, startTorBox, startTrakt, startTwitch, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -13,6 +13,7 @@ let trakt;
 let skips;
 let addon;
 let subtitles;
+let twitch;
 
 before(async () => {
   box = startTorBox();
@@ -21,6 +22,7 @@ before(async () => {
   skips = startSkips();
   addon = startStremio();
   subtitles = startSubtitles();
+  twitch = startTwitch();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -40,6 +42,8 @@ after(async () => {
   addon.server.close();
   subtitles.server.closeAllConnections();
   subtitles.server.close();
+  twitch.server.closeAllConnections();
+  twitch.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -1232,6 +1236,37 @@ test('English subtitles are found online, lined up with the video, and can be mo
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('a live channel plays without a position, and is not remembered', async () => {
+  const channel = (name) => video({ file: `twitch:${name}`, link: '', title: name, folder: 'Twitch', position: 0, duration: 0, srt: [], next: [], tracks: { audio: [], text: [] } });
+  ipad.send('handoff', channel('sample_channel'));
+  await ipad.next('started', (body) => body.file === 'twitch:sample_channel');
+  const state = await ipad.next('state', (body) => playing(body) && body.file === 'twitch:sample_channel');
+  assert.deepEqual([state.position, state.duration], [0, 0]);
+  // Nothing about the person goes to Twitch.
+  assert.equal(twitch.asked[0].headers.authorization, undefined);
+  await until('the panel', () => tv.page.evaluate(() => !!document.querySelector('[data-id="live"]')));
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="scrub"]')), false);
+  ipad.send('control', { action: 'seek', value: 100 });
+  ipad.send('control', { action: 'pause' });
+  await ipad.next('state', (body) => body.status === 'paused');
+  const starts = twitch.asked.length;
+  ipad.send('control', { action: 'live' });
+  await ipad.next('state', (body) => body.status === 'loading');
+  await ipad.next('state', playing);
+  assert.equal(twitch.asked.length, starts + 1);
+  await sleep(5500);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  assert.ok(!(await tv.call('watched')).watched['twitch:sample_channel']);
+  assert.ok(!JSON.stringify(ipad.received.filter(({ type }) => type === 'positions')).includes('twitch:'));
+
+  for (const name of ['sleeping_channel', 'nobody']) {
+    ipad.send('handoff', channel(name));
+    const failed = await ipad.next('failed');
+    assert.deepEqual(failed, { file: `twitch:${name}`, reason: 'offline' });
+  }
 });
 
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
