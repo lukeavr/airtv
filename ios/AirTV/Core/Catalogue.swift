@@ -178,6 +178,13 @@ struct Matches: Codable, Equatable, Sendable {
         return entry.title == nil && !entry.isChosen && entry.askedTrakt != true
     }
 
+    /// Takes in what another device found. It counts more than what was found here, because titles are chosen by hand there.
+    mutating func merge(_ part: MatchesForTV.Part) {
+        for title in part.titles { titles[title.id] = title }
+        for (key, entry) in part.entries { entries[key] = entry }
+        if let listed = part.listed { self.listed = (self.listed ?? [:]).merging(listed) { _, new in new } }
+    }
+
     func summary(for key: String) -> TitleSummary? { entries[key]?.title.flatMap { titles[$0] } }
 }
 

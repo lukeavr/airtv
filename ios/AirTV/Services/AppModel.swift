@@ -213,6 +213,25 @@ final class AppModel {
         await rebuild()
     }
 
+    #if os(tvOS)
+    // MARK: From a paired iPad or iPhone
+
+    /// The key was checked there.
+    func take(key text: String) async {
+        guard text != key else { return }
+        Keychain.set(text, for: "torbox")
+        key = text
+        needsNewKey = false
+        links = [:]
+        await refresh(ifOlderThan: 0)
+    }
+
+    func take(link: String, for id: FileID) { links[id] = (link, .now) }
+
+    /// Something was added to TorBox a moment ago.
+    func refreshNow() async { await refresh(ifOlderThan: 20, fresh: true) }
+    #endif
+
     // MARK: Links
 
     /// A link to a file. Links are kept in memory only, for less than the 3 hours that TorBox allows.
@@ -238,9 +257,12 @@ final class AppModel {
     func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
         positions.put(PositionRecord(
             file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: position, duration: duration,
-            watched: watched, changed: Self.now, device: UIDevice.current.name
+            watched: watched, changed: Self.now, device: ThisDevice.name
         ))
         SavedFile<Positions>("positions").save(positions)
+        #if os(tvOS)
+        TVModel.shared.sendPositions()
+        #endif
     }
 
     func mark(_ video: Video, watched: Bool) { mark([video], watched: watched) }
@@ -252,7 +274,7 @@ final class AppModel {
             let old = positions[video.id]
             positions.put(PositionRecord(
                 file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: 0, duration: old?.duration ?? 0,
-                watched: watched, marked: watched ? true : nil, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: UIDevice.current.name
+                watched: watched, marked: watched ? true : nil, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: ThisDevice.name
             ))
         }
         SavedFile<Positions>("positions").save(positions)

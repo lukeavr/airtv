@@ -106,8 +106,10 @@ final class PlayerSession: Identifiable {
     private static let slowAfter: TimeInterval = 20
 
     /// `paused` opens the video and waits, so that something else can start it at the right moment.
-    init(_ video: Video, from position: Double, paused: Bool = false) {
+    /// `tracks` are the sound and subtitles to start with, such as the ones chosen on the device it was handed over from.
+    init(_ video: Video, from position: Double, paused: Bool = false, tracks: CarriedTracks? = nil) {
         self.video = video
+        carried = tracks
         resumeAt = position
         startsPaused = paused
         viewing = Self.viewing(video)
@@ -523,7 +525,7 @@ final class PlayerSession: Identifiable {
             srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
             next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
-            deviceName: UIDevice.current.name,
+            deviceName: ThisDevice.name,
             source: source
         )
     }

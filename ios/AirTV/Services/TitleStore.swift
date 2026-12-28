@@ -301,6 +301,25 @@ final class TitleStore {
 
     private func save() { SavedFile<Matches>("matches").save(matches) }
 
+    #if os(tvOS)
+    /// Takes in what a paired iPad or iPhone found, so that both show the same titles. What was chosen by hand there counts here too.
+    func take(_ part: MatchesForTV.Part) async {
+        if !part.movieKey.isEmpty, part.movieKey != key {
+            Keychain.set(part.movieKey, for: "tmdb")
+            key = part.movieKey
+            problem = nil
+        }
+        matches.merge(part)
+        guard part.part == part.parts - 1 else { return }
+        save()
+        await arrange()
+        lookUp()
+    }
+    #else
+    /// The matches as an Apple TV gets them.
+    func forAppleTV(version: String) -> [MatchesForTV.Part] { MatchesForTV.parts(matches, version: version, movieKey: key) }
+    #endif
+
     /// Movies and shows whose names share words with the card, or with one of its files. The closest come first.
     func suggestions(for card: TitleCard) async throws -> [TitleSummary] {
         let file = card.entries.first.map { Title.undated(Title.spaced(($0.video.fileName as NSString).deletingPathExtension)).text } ?? ""
@@ -389,7 +408,7 @@ final class TitleStore {
 
     // MARK: Details
 
-    private static let folder = URL.applicationSupportDirectory.appending(path: "titles")
+    private static let folder = URL.airTV.appending(path: "titles")
     private static func file<Value: Codable>(_ name: String) -> SavedFile<Value> { SavedFile("titles/\(name)") }
 
     /// What is already on this device comes first. It is refreshed after a week.

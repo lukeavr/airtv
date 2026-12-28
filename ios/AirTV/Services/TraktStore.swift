@@ -100,6 +100,34 @@ final class TraktStore {
         try await task.value
     }
 
+    #if os(tvOS)
+    /// The Apple TV's own sign-in, made on a paired iPad or iPhone. Without tokens, it signs out.
+    func use(_ given: Message.TraktSet) {
+        guard !given.access.isEmpty else {
+            if isSignedIn { signOut() }
+            return
+        }
+        clientID = given.clientId
+        Keychain.set(clientID, for: "traktClient")
+        keep(TraktTokens(access: given.access, refresh: given.refresh, expires: .now.addingTimeInterval(given.expiresIn)))
+        (state, problem) = (TraktState(), nil)
+        log("Trakt: signed in")
+        watch()
+        sync(after: 0)
+        accountChanged()
+    }
+
+    /// An iPad or iPhone carries on with the video, and tells Trakt about it from there on.
+    func handedOver() { live.handedOver() }
+    #endif
+
+    /// Paired devices leave telling Trakt to an Apple TV that is signed in.
+    private func accountChanged() {
+        #if os(tvOS)
+        TVModel.shared.traktChanged()
+        #endif
+    }
+
     private struct SignInFailure: LocalizedError {
         var errorDescription: String? { "Trakt did not sign you in, or the code has expired. Try again." }
     }
@@ -124,6 +152,7 @@ final class TraktStore {
         syncing?.cancel()
         planned = nil
         keep(nil)
+        accountChanged()
         live = TraktLive()
         (name, synced, state) = ("", nil, TraktState())
         UserDefaults.standard.removeObject(forKey: "traktName")
@@ -232,6 +261,7 @@ final class TraktStore {
             guard !Task.isCancelled else { return }
             log("Trakt: signed out by Trakt")
             keep(nil)
+            accountChanged()
             problem = TraktFailure.signedOut.localizedDescription
         } catch {
             guard !Task.isCancelled else { return }
@@ -270,7 +300,7 @@ final class TraktStore {
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
-        let (own, tv) = (UIDevice.current.name, TVModel.shared.paired)
+        let (own, tv) = (ThisDevice.name, TVModel.shared.paired)
         // This device never waits for itself. The TV tells Trakt itself when it is signed in, and another device is
         // left ten minutes; when this device does not know the TV or the other device, it cannot know they will tell
         // Trakt, so it waits too (the TV's own play from about the same time is seen and not added twice).

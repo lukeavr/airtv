@@ -50,6 +50,19 @@ enum Message {
         var stremio: [StremioEntry]?
         /// When the look that the TV has was changed, or 0. Nil when AirTV on the TV is too old to take one.
         var look: Double?
+        /// `appletv` for an Apple TV. Nil for an LG TV.
+        var kind: String?
+        /// The app's own ID on an Apple TV, for opening it from here. The tool that installs AirTV can change it.
+        var app: String?
+        /// The Apple TV has lost its watch positions, because it had to make space, so it needs all of them again.
+        var isEmpty: Bool?
+    }
+
+    /// Choices of this device that an Apple TV follows, because it chooses tracks itself.
+    struct Choices: Codable, Equatable {
+        var audioLanguage: String
+        var subtitleLanguage: String
+        var showHidden: Bool
     }
 
     /// The accent and wallpaper of this device. The TV keeps the newest one.

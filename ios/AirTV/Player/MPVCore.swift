@@ -25,6 +25,9 @@ struct PlayerSnapshot: Equatable {
     var buffering = false
     var loaded = false
     var height = 0
+    /// Pictures a second, and how HDR is stored: `pq`, `hlg`, or something else for a normal picture.
+    var rate = 0.0
+    var gamma = ""
     var decoder = ""
     var engine = ""
     var tracks: [PlayerTrack] = []
@@ -66,6 +69,12 @@ final class MPVCore {
     /// Shows the video in the app and in the small window, so that moving between them changes nothing here.
     private let layer: AVSampleBufferDisplayLayer
 
+    /// An Apple TV stops when subtitles are drawn into the picture, so there they lie over it.
+    #if os(tvOS) || targetEnvironment(simulator)
+    private static let drawsSubtitles = false
+    #else
+    private static let drawsSubtitles = true
+    #endif
     #if targetEnvironment(simulator)
     private static let decoder = "no"
     #else
@@ -224,10 +233,10 @@ final class MPVCore {
         var window = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &window)
 
-        let options = [
+        var options = [
             ("vo", "avfoundation"),
             // Draws subtitles into the picture, so that the small window shows them too. The simulator cannot do this.
-            ("avfoundation-composite-osd", Self.decoder == "no" ? "no" : "yes"),
+            ("avfoundation-composite-osd", Self.drawsSubtitles ? "yes" : "no"),
             ("hwdec", Self.decoder),
             ("keep-open", "yes"),
             // This player does not know which certificates iOS trusts, so the usual list comes with the app.
@@ -246,6 +255,10 @@ final class MPVCore {
             ("audio-exclusive", "yes"),
             ("sid", "no"),
         ]
+        #if os(tvOS)
+        // HDR goes to the TV as it is. The sound of a TV arrives later than that of an iPad, so more of it is kept ready.
+        options += [("target-colorspace-hint", "yes"), ("ao", "audiounit"), ("audio-buffer", "0.5")]
+        #endif
         for (name, value) in options where mpv_set_option_string(handle, name, value) < 0 {
             snapshot.failure = "The player refused the setting \(name)"
         }
@@ -300,6 +313,8 @@ final class MPVCore {
         ticks += 1
         if snapshot.loaded, ticks % 4 == 0 {
             snapshot.height = Int(number("video-params/h") ?? 0)
+            snapshot.rate = number("container-fps") ?? 0
+            snapshot.gamma = string("video-params/gamma") ?? ""
             snapshot.decoder = string("hwdec-current") ?? ""
             if snapshot.decoder.hasPrefix("videotoolbox") { hasUsedChip = true }
             snapshot.tracks = readTracks()

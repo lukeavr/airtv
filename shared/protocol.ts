@@ -205,6 +205,13 @@ export interface Appearance {
   changed: number;
 }
 
+/**
+ * The Apple TV app speaks the same protocol, from the Swift code in `ios/AppleTV`. Its `welcome` also has `kind: 'appletv'`,
+ * `app` (its own ID, for opening it) and `isEmpty` (it lost its positions, and needs them all again). Instead of `library` it gets
+ * `matches`, because it arranges the library itself with the iPad's code, and `choices`, the languages to start with. An LG TV gets neither.
+ */
+export type TVKind = 'lg' | 'appletv';
+
 /** The library is sent in parts, because one message can hold 1 MB. */
 export interface LibraryPart {
   /** Changes when anything in the library changes. */

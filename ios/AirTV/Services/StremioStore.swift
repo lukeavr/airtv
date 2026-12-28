@@ -92,6 +92,24 @@ final class StremioStore {
         save()
     }
 
+    #if os(tvOS)
+    /// The addons of a paired iPad or iPhone, which are the ones to use here too.
+    func take(_ given: [Message.StremioEntry]) {
+        let known = given.prefix(20).compactMap { entry in StremioRule.normalize(entry.address).map { (address: $0, name: entry.name) } }
+        addons = known.map(\.address)
+        names = Dictionary(known.filter { !$0.name.isEmpty }.map { ($0.address, $0.name) }) { first, _ in first }
+        problems = [:]
+        save()
+    }
+
+    /// Where a video that a paired device handed over came from.
+    func take(_ source: Message.StreamSource, for file: FileID) {
+        remember(Source(
+            id: source.id, name: source.name, kind: source.kind == .show ? .show : .movie, season: source.season, episode: source.episode, provider: source.provider ?? ""
+        ), for: file)
+    }
+    #endif
+
     /// Checks the address with the addon, then keeps it. Returns the addon's name.
     @discardableResult
     func add(_ text: String) async throws -> String {
