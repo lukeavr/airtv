@@ -196,6 +196,7 @@ struct TraktClient: Sendable {
         var season: Int
         var number: Int
         var runtime: Double?
+        var first_aired: String?
     }
 
     /// A play, or a place where a video was left.
@@ -283,7 +284,8 @@ struct TraktClient: Sendable {
         var episode: UpNextEpisode? {
             guard let number = show.ids.tmdb, let next = progress.next_episode else { return nil }
             return UpNextEpisode(
-                show: number, name: show.title ?? "", season: next.season, episode: next.number, time: TraktClient.time(progress.last_watched_at) ?? 0
+                show: number, name: show.title ?? "", season: next.season, episode: next.number, time: TraktClient.time(progress.last_watched_at) ?? 0,
+                release: TraktClient.time(next.first_aired).flatMap { $0 > Date.now.timeIntervalSince1970 * 1000 ? Release(time: $0) : nil }
             )
         }
     }
@@ -303,6 +305,25 @@ struct TraktClient: Sendable {
             for next in entries.compactMap({ $0.value?.episode }) where shows.insert(next.show).inserted { all.append(next) }
         }
         return all
+    }
+
+    private struct Found: Decodable {
+        struct Show: Decodable {
+            struct IDs: Decodable { var trakt: Int }
+            var ids: IDs
+        }
+
+        var show: Show?
+    }
+
+    /// When an episode comes out, or nil when Trakt does not know.
+    func release(_ show: Int, _ place: TitleCard.Place, _ token: String) async throws -> Double? {
+        // Trakt's pages of a show go by its own number.
+        guard let id = try await get([Lossy<Found>].self, "search/tmdb/\(show)", ["type": "show"], token: token).lazy.compactMap({ $0.value?.show?.ids.trakt }).first else { return nil }
+        let reply = try await call(TraktRequest(path: "shows/\(id)/seasons/\(place.season)/episodes/\(place.episode)", query: ["extended": "full"]), token, allowing: [404])
+        guard reply.status == 200 else { return nil }
+        guard let episode = try? JSONDecoder().decode(Episode.self, from: reply.data) else { throw TraktFailure.noAnswer }
+        return Self.time(episode.first_aired)
     }
 
     private struct Hidden: Decodable {

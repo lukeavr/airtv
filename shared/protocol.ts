@@ -101,6 +101,16 @@ export interface UpNextEpisode {
   time: number;
   /** The path of a wide picture, for a show that is not in the library. */
   backdrop?: string;
+  /** For an episode that was not out yet when the list was read. */
+  release?: Release;
+}
+
+/** When an episode comes out. Without either, nobody knows yet. */
+export interface Release {
+  /** Milliseconds since 1970. */
+  time?: number;
+  /** Such as 2027-01-05, when only the day is known. */
+  day?: string;
 }
 
 /** Trakt's Up Next as an iPad or iPhone last read it. The newest reading wins. UpNext.swift has the same rules. */

@@ -1,5 +1,5 @@
 import type { Card, NextCard, Watched } from '../../../shared/internal';
-import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
+import type { FileRef, Release, Title, TitleFile } from '../../../shared/protocol';
 
 export interface Place {
   season: number;
@@ -260,4 +260,17 @@ export class Titles {
       return true;
     });
   }
+}
+
+/** When an episode that is not out yet comes out, in the TV's time zone. Undefined once it is out. UpNext.swift has the same rules. */
+export function releaseText(release: Release | undefined, now = Date.now()): string | undefined {
+  if (!release) return undefined;
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = (date: Date, mark: string) => [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join(mark);
+  if (release.time) {
+    const date = new Date(release.time);
+    return release.time <= now ? undefined : `Releasing on ${day(date, '/')} at ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }
+  if (!release.day) return 'Release date not known';
+  return release.day <= day(new Date(now), '-') ? undefined : `Releasing on ${release.day.replace(/-/g, '/')}`;
 }

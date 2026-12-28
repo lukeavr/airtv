@@ -1,5 +1,50 @@
 import Foundation
 
+/// When an episode that is not out yet comes out. The TV has the same rules in titles.ts.
+struct Release: Codable, Equatable, Hashable, Sendable {
+    /// Milliseconds since 1970, from Trakt.
+    var time: Double?
+    /// The day, such as 2027-01-05, when only The Movie Database knows it.
+    var day: String?
+
+    /// A moment that has just passed still counts, because Trakt takes a while to list the episode as next.
+    private static let lateBy = 24 * 60 * 60 * 1000.0
+
+    /// Nil for an episode that has been out for a while. `time` is what Trakt says, and `day` what The Movie Database says.
+    static func upcoming(time: Double?, day: String?, now: Double, zone: TimeZone = .current) -> Release? {
+        if let time { return time > now - lateBy ? Release(time: time) : nil }
+        if let day { return day >= text(now, "-", zone) ? Release(day: day) : nil }
+        return Release()
+    }
+
+    func isOut(_ now: Double, zone: TimeZone = .current) -> Bool {
+        if let time { return time <= now }
+        return day.map { $0 <= Self.text(now, "-", zone) } ?? false
+    }
+
+    /// Such as "Releasing on 2027/01/05 at 21:00", in this device's time zone.
+    func text(zone: TimeZone = .current) -> String {
+        if let time {
+            let parts = Self.parts(time, zone)
+            return "Releasing on \(Self.text(time, "/", zone)) at \(Self.two(parts.hour!)):\(Self.two(parts.minute!))"
+        }
+        return day.map { "Releasing on \($0.replacingOccurrences(of: "-", with: "/"))" } ?? "Release date not known"
+    }
+
+    private static func parts(_ time: Double, _ zone: TimeZone) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: time / 1000))
+    }
+
+    private static func two(_ number: Int) -> String { number < 10 ? "0\(number)" : "\(number)" }
+
+    private static func text(_ time: Double, _ mark: String, _ zone: TimeZone) -> String {
+        let parts = parts(time, zone)
+        return ["\(parts.year!)", two(parts.month!), two(parts.day!)].joined(separator: mark)
+    }
+}
+
 /// The next episode of a show that Trakt lists in Up Next, which is also what its own Continue Watching shelf uses.
 struct UpNextEpisode: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// The show's number in The Movie Database.
@@ -15,6 +60,8 @@ struct UpNextEpisode: Codable, Equatable, Hashable, Identifiable, Sendable {
     var listed: TitleCard.Place?
     /// Trakt does not list the show. AirTV added it, because an earlier episode was played last.
     var added: Bool?
+    /// For an episode that was not out yet when the list was read.
+    var release: Release?
 
     var id: Int { show }
     var title: TitleID { TitleID(.show, show) }
@@ -74,9 +121,16 @@ extension TraktState {
     /// A finished show that was started again leaves the shelf when nothing of it was played for this long.
     private static let returnsFor = 90 * 24 * 60 * 60 * 1000.0
 
-    /// Shows that Up Next lacks, although their last play is of an earlier episode than one played or `started` before. The newest come first.
-    /// `dropped` has when shows were hidden or dropped on Trakt. A later play brings them back.
-    func returns(besides listed: Set<Int>, started: [Int: [ShowPlay]], dropped: [Int: Double], now: Double) -> [ShowReturn] {
+    /// Shows that Up Next lacks because the furthest episode was played last: what comes next may not be out yet. The newest come first.
+    func caughtUp(besides listed: Set<Int>, dropped: [Int: Double]) -> [ShowReturn] {
+        let furthest = furthestPlays
+        return lastPlays.compactMap { show, play in
+            guard !listed.contains(show), furthest[show] == play.place, play.time > dropped[show] ?? 0 else { return nil }
+            return ShowReturn(show: show, play: play, furthest: play.place)
+        }.sorted { ($0.play.time, $1.show) > ($1.play.time, $0.show) }
+    }
+
+    private var furthestPlays: [Int: TitleCard.Place] {
         var furthest: [Int: TitleCard.Place] = [:]
         for key in plays.keys where key.hasPrefix("show:") {
             let numbers = key.dropFirst(5).split(separator: "/").compactMap { Int($0) }
@@ -84,6 +138,13 @@ extension TraktState {
             let place = TitleCard.Place(season: numbers[1], episode: numbers[2])
             if furthest[numbers[0]]?.isBefore(place) ?? true { furthest[numbers[0]] = place }
         }
+        return furthest
+    }
+
+    /// Shows that Up Next lacks, although their last play is of an earlier episode than one played or `started` before. The newest come first.
+    /// `dropped` has when shows were hidden or dropped on Trakt. A later play brings them back.
+    func returns(besides listed: Set<Int>, started: [Int: [ShowPlay]], dropped: [Int: Double], now: Double) -> [ShowReturn] {
+        let furthest = furthestPlays
         var all: [ShowReturn] = []
         for (show, play) in lastPlays where !listed.contains(show) {
             // What was left partway has a card already, so it always gives way to a later play of an earlier episode.

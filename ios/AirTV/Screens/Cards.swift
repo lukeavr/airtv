@@ -177,8 +177,9 @@ private struct NextEpisodeCard: View {
         let titles = TitleStore.shared
         let card = titles.catalogue.cards.first { !$0.isCollection && $0.summary?.id == next.title }
         let name = card?.name ?? next.name
+        let release = next.release.flatMap { $0.isOut(Date.now.timeIntervalSince1970 * 1000) ? nil : $0 }
         Button {
-            if StremioStore.shared.isReady { choice = streams(name) } else { showsProblem = true }
+            if release != nil { open(card) } else if StremioStore.shared.isReady { choice = streams(name) } else { showsProblem = true }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: (card?.summary?.backdrop ?? next.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
@@ -186,23 +187,24 @@ private struct NextEpisodeCard: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay(alignment: .bottom) { ShelfLine { Text("Next episode") } }
+                .overlay(alignment: .bottom) {
+                    if let release {
+                        ShelfLine(isPlayable: false) { Text(release.text()).lineLimit(1).minimumScaleFactor(0.7) }
+                    } else {
+                        ShelfLine { Text("Next episode") }
+                    }
+                }
                 .clipShape(.rect(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text("S\(next.season) E\(next.episode), not in TorBox").font(.footnote).foregroundStyle(.secondary)
+                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Go to show", systemImage: "tv") {
-                Task {
-                    if card == nil { await titles.learn(next.title) }
-                    navigation.path.append(.title(card?.id ?? next.title.description))
-                }
-            }
+            Button("Go to show", systemImage: "tv") { open(card) }
             StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
         }
@@ -215,6 +217,13 @@ private struct NextEpisodeCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func open(_ card: TitleCard?) {
+        Task {
+            if card == nil { await TitleStore.shared.learn(next.title) }
+            navigation.path.append(.title(card?.id ?? next.title.description))
+        }
+    }
+
     private func streams(_ name: String) -> StremioChoice {
         StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode, provider: StremioStore.shared.provider(for: next.title))
     }
@@ -222,11 +231,12 @@ private struct NextEpisodeCard: View {
 
 /// The line over the bottom of a picture in Continue Watching.
 private struct ShelfLine<Content: View>: View {
+    var isPlayable = true
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "play.fill")
+            if isPlayable { Image(systemName: "play.fill") }
             content
         }
         .font(.footnote.weight(.medium))

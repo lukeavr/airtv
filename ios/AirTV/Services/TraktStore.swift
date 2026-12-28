@@ -32,6 +32,12 @@ final class TraktStore {
     private static let readAllAfter: TimeInterval = 7 * 24 * 60 * 60
     private static let returnAfter: TimeInterval = 5 * 60
     private static let renewBefore: TimeInterval = 60 * 60
+    /// Shows that are looked up at most to find what is not out yet.
+    private static let upcomingLookups = 40
+    /// Release dates can move, so they are read again after a day.
+    private static let releaseLife = 24 * 60 * 60 * 1000.0
+    /// The Movie Database's day can be earlier than Trakt's moment.
+    private static let releaseSlack = 7 * 24 * 60 * 60 * 1000.0
     /// New episodes come out without anything changing in the account.
     private static let upNextLife: Double = 60 * 60 * 1000
     private static let lookEvery: TimeInterval = 2
@@ -308,6 +314,9 @@ final class TraktStore {
                 }
                 if let next = show.next(name, after: after) { episodes.append(next) }
             }
+            // Shows without another episode that is out: the next one is shown with its date.
+            let coming = try await upcoming(client, &state, token, besides: episodes, dropped: gone, now: now)
+            episodes += coming
             let changed = episodes.count { $0.listed != nil }
             let added = episodes.count { $0.added == true }
             let known = Set(titles.catalogue.cards.compactMap { $0.summary?.id })
@@ -322,13 +331,47 @@ final class TraktStore {
             let again = episodes.filter { next in
                 titles.catalogue.cards.contains { $0.summary?.id == next.title && $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
             }
-            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode, \(added) added")
+            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode, \(added) added, \(coming.count) not out yet")
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
             log("Trakt: Up Next could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
         }
+    }
+
+    /// The next episodes of shows that have been watched as far as they are out. Only those that can fit on the shelf are looked up.
+    private func upcoming(
+        _ client: TraktClient, _ state: inout TraktState, _ token: String, besides episodes: [UpNextEpisode], dropped: [Int: Double], now: Double
+    ) async throws -> [UpNextEpisode] {
+        let titles = TitleStore.shared
+        let times = episodes.map(\.time).sorted(by: >)
+        let oldest = times.count >= Positions.continueLimit ? times[Positions.continueLimit - 1] : 0
+        var (all, releases): ([UpNextEpisode], [String: TraktState.KnownRelease]) = ([], [:])
+        for show in state.caughtUp(besides: Set(episodes.map(\.show)), dropped: dropped).prefix(Self.upcomingLookups) where show.play.time >= oldest {
+            guard all.count < Positions.continueLimit else { break }
+            let id = TitleID(.show, show.show)
+            // Most shows are over, or their next episode is not listed yet.
+            guard case .known(let after?) = await EpisodeLookup.nextResult(id, show.play.place, using: titles), let name = await titles.learn(id)?.name else { continue }
+            let day = await titles.episodeList(id, season: after.season)?.first { $0.number == after.episode }?.aired
+            // Long out, so Trakt counts the episodes of this show in another way.
+            if let day, day < String(TraktClient.text(now - Self.releaseSlack).prefix(10)) { continue }
+            let key = TraktItem(title: id, place: after).key
+            var known = state.releases?[key]
+            if known.map({ now - $0.read > Self.releaseLife }) ?? true {
+                do {
+                    known = .init(time: try await client.release(show.show, after, token), read: now)
+                } catch {
+                    try Task.checkCancellation()
+                    log("Trakt: a release date could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+                }
+            }
+            if let known { releases[key] = known }
+            guard let release = Release.upcoming(time: known?.time, day: day, now: now) else { continue }
+            all.append(UpNextEpisode(show: show.show, name: name, season: after.season, episode: after.episode, time: show.play.time, added: true, release: release))
+        }
+        state.releases = releases
+        return all
     }
 
     /// Up Next does not depend on this answer, so it goes on without one.

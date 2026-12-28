@@ -1,5 +1,23 @@
 # Changelog
 
+## Episodes that are not out yet (version 12.9)
+
+### What changed
+
+- When you have watched everything of a show that is out, Continue Watching has its next episode with **Releasing on 2027/01/05 at 21:00**, on the iPad, iPhone and TV. The time is in the device’s time zone.
+- The moment comes from Trakt. When it has none, the day comes from The Movie Database. Without either, the card says **Release date not known**.
+- Choosing such a card opens the show.
+
+### Test steps
+
+1. Install both apps, because the TV app has changed too.
+2. Mark the latest episode of a running show as watched and pull down in the library. Its next episode appears with its date.
+3. Compare the date and time with Trakt’s site, and check that the TV has the same card.
+
+### What has not run on a device
+
+The rules tests (Swift and TV) pass against a stand-in for Trakt. Nothing here has run on a device or against the real Trakt.
+
 ## Shows that Up Next lacks (version 12.8)
 
 ### What changed

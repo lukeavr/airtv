@@ -37,6 +37,8 @@ private actor StandIn {
     func forgetAsked() { asked = [] }
     func setUpNext(_ list: [(show: Int, season: Int, episode: Int, time: Double)]) { upNext = list }
     func drop() { dropped += 1 }
+    private var releases: [String: Any] = [:]
+    func release(_ path: String, _ time: Double?) { releases[path] = time.map { TraktClient.text($0) as Any } ?? NSNull() }
     func drop(_ show: Int, _ time: Double) { (hidden, dropped) = (hidden + [(show, time)], dropped + 1) }
 
     private func reply(_ value: Any, _ status: Int = 200) -> TraktReply {
@@ -84,6 +86,11 @@ private actor StandIn {
         case "users/hidden/progress_watched", "users/hidden/dropped":
             let all = request.path.hasSuffix("dropped") ? hidden : []
             return reply(all.dropFirst((Int(request.query["page"]!)! - 1) * 2).prefix(2).map { ["hidden_at": TraktClient.text($0.time), "type": "show", "show": ["ids": ["tmdb": $0.show]]] as [String: Any] })
+        case "search/tmdb/7": return reply([["type": "show", "show": ["title": "A", "ids": ["trakt": 70, "tmdb": 7]] as [String: Any]] as [String: Any]])
+        case let path where path.hasPrefix("search/tmdb/"): return reply([])
+        case let path where path.hasPrefix("shows/70/seasons/"):
+            guard let time = releases[path] else { return TraktReply(status: 404) }
+            return reply(["season": 1, "number": 5, "first_aired": time] as [String: Any])
         case "sync/playback":
             return reply(paused.map { describe($0.key).merging(["id": $0.value.id, "progress": $0.value.progress, "paused_at": TraktClient.text($0.value.time)]) { a, _ in a } })
         case "sync/history":
@@ -456,6 +463,46 @@ private struct Device {
         try await ipad.sync()
         #expect(ipad.state.returns(besides: [], started: [:], dropped: dropped, now: Self.at(9)).map(\.play.place.episode) == [2])
         #expect(ipad.state.returns(besides: [], started: [:], dropped: [:], now: Self.at(8) + 91 * 86_400_000) == [])
+    }
+
+    @Test func whatComesNextAfterTheLastEpisode() async throws {
+        await trakt.add("show:7/1/3", Self.at(1))
+        await trakt.add("show:7/1/4", Self.at(5))
+        // Gone back to, so it is not caught up.
+        await trakt.add("show:8/1/2", Self.at(2))
+        await trakt.add("show:8/1/1", Self.at(3))
+        await trakt.add("show:9/2/1", Self.at(6))
+        var ipad = device()
+        try await ipad.sync()
+        #expect(ipad.state.caughtUp(besides: [], dropped: [:]).map(\.show) == [9, 7])
+        #expect(ipad.state.caughtUp(besides: [9], dropped: [7: Self.at(6)]) == [])
+
+        await trakt.release("shows/70/seasons/1/episodes/5", Self.at(50))
+        await trakt.release("shows/70/seasons/1/episodes/6", nil)
+        #expect(try await ipad.client.release(7, .init(season: 1, episode: 5), "good") == Self.at(50))
+        #expect(try await ipad.client.release(7, .init(season: 1, episode: 6), "good") == nil)
+        #expect(try await ipad.client.release(7, .init(season: 2, episode: 1), "good") == nil)
+        #expect(try await ipad.client.release(9, .init(season: 2, episode: 2), "good") == nil)
+    }
+
+    @Test func releaseDates() throws {
+        // 5 January 2027, 19:00 in London and 21:00 in Johannesburg.
+        let time = try #require(TraktClient.time("2027-01-05T19:00:00.000Z"))
+        let (zone, hour) = (try #require(TimeZone(identifier: "Africa/Johannesburg")), 3_600_000.0)
+        let release = try #require(Release.upcoming(time: time, day: "2027-01-04", now: time - hour, zone: zone))
+        #expect(release.text(zone: zone) == "Releasing on 2027/01/05 at 21:00")
+        #expect(!release.isOut(time - 1) && release.isOut(time))
+        // Just out still counts, and long out does not.
+        #expect(Release.upcoming(time: time, day: nil, now: time + hour) != nil && Release.upcoming(time: time, day: nil, now: time + 25 * hour) == nil)
+        // Only the day is known. At 23:30 in London, the next day has begun in Johannesburg.
+        let day = try #require(Release.upcoming(time: nil, day: "2027-01-06", now: time, zone: zone))
+        #expect(day.text(zone: zone) == "Releasing on 2027/01/06" && !day.isOut(time, zone: zone) && day.isOut(time + 4.5 * hour, zone: zone))
+        #expect(Release.upcoming(time: nil, day: "2027-01-04", now: time, zone: zone) == nil)
+        let unknown = try #require(Release.upcoming(time: nil, day: nil, now: time))
+        #expect(unknown.text() == "Release date not known" && !unknown.isOut(time))
+        // A list saved by an earlier version has no dates.
+        let old = try JSONDecoder().decode(UpNextEpisode.self, from: Data(#"{"show":7,"name":"","season":1,"episode":2,"time":1}"#.utf8))
+        #expect(old.release == nil)
     }
 
     private func shelf(_ ipad: Device, _ list: UpNextList) -> [String] {

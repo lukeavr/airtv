@@ -343,6 +343,25 @@ test('the next episodes come from Up Next, also while rewatching', async () => {
   await until('the card to go', async () => !(await card('next:9')));
   ipad.send('upnext', { read: Date.now(), hidden: {}, episodes: [{ show: 9, name: 'Sea Shore', season: 1, episode: 2, time }] });
   await until('the card to return', () => card('next:9'));
+  // Not out yet: the date takes the place of the usual text, and choosing it opens the show.
+  const release = Date.now() + 40 * 86400000;
+  await sleep(5);
+  ipad.send('upnext', { read: Date.now(), hidden: {}, episodes: [
+    { show: 9, name: 'Sea Shore', season: 1, episode: 2, time, release: { time: release } },
+    { show: 10, name: 'Sea Wall', season: 2, episode: 1, time, release: { day: '2999-01-05' } },
+    { show: 11, name: 'Sea Salt', season: 2, episode: 1, time, release: {} },
+    { show: 12, name: 'Sea Bird', season: 2, episode: 1, time, release: { time: Date.now() - 1000 } },
+  ] });
+  const shown = await tv.page.evaluate((time) => {
+    const date = new Date(time);
+    const two = (value) => `${value}`.padStart(2, '0');
+    return `S1 E2, Releasing on ${date.getFullYear()}/${two(date.getMonth() + 1)}/${two(date.getDate())} at ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }, release);
+  await until('the release date', async () => (await card('next:9'))?.endsWith(shown));
+  assert.match(await card('next:10'), /S2 E1, Releasing on 2999\/01\/05$/);
+  assert.match(await card('next:11'), /S2 E1, Release date not known$/);
+  assert.match(await card('next:12'), /S2 E1, Next episode, not in TorBox$/);
+  if (process.env.SHOT) await tv.page.screenshot({ path: process.env.SHOT });
   // Signing out of Trakt forgets the list.
   await sleep(5);
   ipad.send('upnext', { read: Date.now(), hidden: {} });
