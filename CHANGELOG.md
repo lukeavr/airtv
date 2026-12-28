@@ -20,7 +20,11 @@
 
 ### What has not run on a device
 
-All of it. The app has not been compiled with this change yet, because build 0.17 is being tested first. The rules for the choices pass their tests on Linux.
+All of it. The rules for the choices pass their tests on Linux.
+
+### After build 0.18
+
+- AirTV asks iOS to read its Shortcuts actions again each time it is opened. An iPhone did not list them, while an iPad with the same build did. It is not certain that this helps, because the cause seems to be in iOS 27. Not compiled yet.
 
 ## The Liquid Glass design (0.17, TV 0.8.0)
 
