@@ -140,7 +140,7 @@ The list is a simple file (JSON) in a format we agree with your uncle. AirTV rea
 - **Posters and details** come from The Movie Database. We know of no public domain marker there, so it cannot supply the list.
 - **What to expect:** a small selection from the 1970s, and more from earlier decades. In the United States, works published from 1931 to 1963 without a renewed copyright are in the public domain, and so are works up to 1977 without a copyright notice. Works from 1964 to 1977 with a notice are protected for 95 years. This follows [Cornell’s chart](https://guides.library.cornell.edu/copyright/publicdomain). Other countries have other rules.
 
-**Not included:** searching torrent trackers for titles from The Movie Database, including trackers you add yourself and searches you type by hand. It lists mostly commercial releases, so the search would mostly find unlicensed copies. For the same reason AirTV has no add-on catalogue or tracker search of its own. From version 12.0 it does use a Stremio add-on that you add by hand, read-only, to find a stream for one title (D18).
+**Not included:** searching torrent trackers for titles from The Movie Database, including trackers you add yourself and searches you type by hand. AirTV has no add-on catalogue and no tracker search of its own. From version 12.0 it does use a Stremio add-on that you add by hand, read-only, to find a stream for one title (D18); the add-on decides which sources it consults.
 
 ## How handoff works
 
