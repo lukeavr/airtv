@@ -89,8 +89,8 @@ struct ClearFrostTests {
         }
     }
 
-    @Test("Text stays readable on the top bar, with the accent over it", arguments: FrostLevel.allCases)
-    func topBar(level: FrostLevel) throws {
+    @Test("Text stays readable on a filter, with the accent over it", arguments: FrostLevel.allCases)
+    func filter(level: FrostLevel) throws {
         for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
             let pixels = image(a, b)
             let plan = FrostPlan(pixels: pixels, width: 64, level: level)
@@ -101,6 +101,19 @@ struct ClearFrostTests {
             let dark = accent.dark.over(plan.darkCard, opacity: FrostPlan.doneTint)
             #expect(RGBColor.white.contrast(with: dark) >= 4.5)
             #expect(accent.dark.readable(on: dark, besides: .white).contrast(with: dark) >= 4.45)
+        }
+    }
+
+    @Test("A large title stays readable on the clearer top bar, on every part", arguments: FrostLevel.allCases)
+    func topBar(level: FrostLevel) throws {
+        for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
+            let clear = try #require(FrostPlan(pixels: image(a, b), width: 64, level: level).clear)
+            for part in [a, b] {
+                let light = RGBColor.white.over(.white.over(part, opacity: clear.lightTint), opacity: clear.lightCardOpacity * FrostPlan.barShare)
+                #expect(RGBColor.black.contrast(with: light) >= 3)
+                let dark = FrostPlan.darkCardColor.over(.black.over(part, opacity: clear.darkTint), opacity: clear.darkCardOpacity * FrostPlan.barShare)
+                #expect(RGBColor.white.contrast(with: dark) >= 3)
+            }
         }
     }
 

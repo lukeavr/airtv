@@ -1,5 +1,27 @@
 # Changelog
 
+## Notes on 0.19 (0.20)
+
+### What changed
+
+- Page titles are shown in full again, and are two points larger.
+- The top bar is clearer: 70% of the strength of a card.
+- The tick on a watched title has a white border on the iPad and iPhone, in light and dark mode.
+
+### Files
+
+- `ios/AirTV/Screens/PageSearch.swift`, `Wallpaper.swift`, `Style.swift`, `ios/AirTV/Services/Appearance.swift`, `ios/AirTV/Core/AccentMatch.swift`
+
+### Test steps
+
+1. Open all six places on the iPhone and iPad. Each title is shown in full, also Continue Watching on the iPhone.
+2. Scroll in the Library, and look at the top bar over a light and a dark part of the wallpaper.
+3. Look at a watched title in light and dark mode.
+
+### What has not run on a device
+
+All of it. The test on Linux checks that a title stays readable on the clearer bar.
+
 ## Notes on the first two Liquid Glass builds (0.19)
 
 ### What changed

@@ -12,10 +12,12 @@ extension View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Text(title)
-                        .font(.title.bold())
+                        // A fixed size, because the longest title just fits beside the button on a narrow iPhone.
+                        .font(.system(size: 30, weight: .bold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        // The bar offers a toolbar item little room, and a text that accepts that is cut off after two letters.
+                        .fixedSize()
+                        .accessibilityShowsLargeContentViewer()
                         .foregroundStyle(Color.primary)
                         .accessibilityAddTraits(.isHeader)
                 }

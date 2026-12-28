@@ -42,14 +42,14 @@ private struct Tick: Shape {
 }
 
 extension View {
-    /// Darkens a picture, with a tick in the accent colour with a black border in its corner.
+    /// Darkens a picture, with a tick in the accent colour with a white border in its corner.
     func watchedMark(_ isWatched: Bool) -> some View {
         overlay {
             if isWatched {
                 ZStack(alignment: .topTrailing) {
                     Color.black.opacity(0.6)
                     ZStack {
-                        Tick().stroke(.black, style: .init(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                        Tick().stroke(.white, style: .init(lineWidth: 9, lineCap: .round, lineJoin: .round))
                         Tick().stroke(Color.accentFill, style: .init(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
                     }
                     .frame(width: 24, height: 18)

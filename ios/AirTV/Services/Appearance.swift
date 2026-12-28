@@ -259,11 +259,16 @@ final class Appearance {
     func usesWhiteText(_ scheme: ColorScheme) -> Bool { scheme == .dark || showsWallpaper && details?.plan.clear?.whiteText == true }
 
     /// A card over the wallpaper. The places have a clearer wallpaper, so their cards are more solid.
-    func card(_ depth: FrostDepth) -> Color {
+    func card(_ depth: FrostDepth) -> Color { card(depth, share: 1) }
+
+    /// The top bar: clearer than a card, because it only has a large title and buttons.
+    func bar(_ depth: FrostDepth) -> Color { card(depth, share: FrostPlan.barShare) }
+
+    private func card(_ depth: FrostDepth, share: Double) -> Color {
         let clear = depth == .place ? details?.plan.clear : nil
         let least = increaseContrast ? 0.92 : 0
-        let light = UIColor.white.withAlphaComponent(max(clear?.lightCardOpacity ?? FrostPlan.cardOpacity, least))
-        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(max(clear?.darkCardOpacity ?? FrostPlan.cardOpacity, least))
+        let light = UIColor.white.withAlphaComponent(max((clear?.lightCardOpacity ?? FrostPlan.cardOpacity) * share, least))
+        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(max((clear?.darkCardOpacity ?? FrostPlan.cardOpacity) * share, least))
         return Color(UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 

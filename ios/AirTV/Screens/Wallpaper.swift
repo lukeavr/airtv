@@ -311,7 +311,7 @@ private struct OnCard: ViewModifier {
     func body(content: Content) -> some View { content.environment(\.colorScheme, cardScheme ?? scheme) }
 }
 
-/// The top bar of a page over the wallpaper: a card up to the top of the screen, behind the title and the buttons.
+/// The top bar of a page over the wallpaper: clearer than a card, up to the top of the screen, behind the title and the buttons.
 private struct FrostedTopBar: ViewModifier {
     var depth: FrostDepth
     var isShown = true
@@ -321,7 +321,7 @@ private struct FrostedTopBar: ViewModifier {
             Color.clear.frame(height: 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
-                        Rectangle().fill(Appearance.shared.card(depth))
+                        Rectangle().fill(Appearance.shared.bar(depth))
                             .ignoresSafeArea(edges: [.top, .horizontal])
                             .onCard()
                     }

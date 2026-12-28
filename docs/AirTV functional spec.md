@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.2 (1.0 approved)**
+**Version 13.3 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.2 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.3 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -161,7 +161,7 @@ The title is made from the file name in this order:
 | --- | --- |
 | Saved | Every 5 seconds while playing, and on pause, skip, stop, close or handoff |
 | Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
-| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with an amber tick with a black border at the top right. A show’s poster gets this once every episode you have is watched. |
+| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour with a white border on the iPad and iPhone, amber with a black border on the TV. A show’s poster gets this once every episode you have is watched. |
 | Order | Most recently watched first, up to 20 videos |
 | Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
 
@@ -332,7 +332,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 ### Library and folders
 
 - **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
-- **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. They keep their size and place while the page scrolls.
+- **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. The large ones are 30 points, always shown in full. All keep their size and place while the page scrolls.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
 - **The TV bar** stays above the bottom bar while the paired TV plays. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that the bar appears if it is playing.
 - **Tapping a video** plays it from its saved position. Touch and hold also offers **Play from the beginning** and **Show original file name**.
@@ -456,7 +456,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its three choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open at full height on the iPhone and iPad.
-- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card; the page of a title keeps its picture there. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
+- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card at 70% of the strength of the others; the page of a title keeps its picture there. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
 - **No system background shows.** The wallpaper is measured from the whole window, with the parts under the status bar and the Home indicator, and a stretched copy lies under it.
 - **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
 
@@ -918,6 +918,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A94 | Scroll down in each place | The title keeps its size and place, level with the buttons |
 | A95 | Open TorBox and Stremio Addons from a poster and from a title’s page | Both open at full height |
 | A96 | On the iPhone, search on a place and on a folder: type a word, delete all of it and type again. Open the keyboard on the iPad too | The keyboard stays open throughout, and the wallpaper does not move |
+| A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a white border |
 
 ## Version history
 
@@ -925,6 +926,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 13.3 | 28 Dec 2026 | Large titles of 30 points in full, a top bar at 70% of a card, a white border around the tick on the iPad and iPhone. A97 added. | Your notes on build 0.19 |
 | 13.2 | 28 Dec 2026 | Top bar and filters exchange their frosting. Titles stay put. No shade behind text. Files and streams at full height. The wallpaper fills the whole window. A93 to A96 added. | Your notes on builds 0.17 and 0.18 |
 | 13.1 | 28 Dec 2026 | Four items in the bottom bar, with Recently added, Folders and Settings under More. A91 and A92 added. | You asked for it for both the iPad and the iPhone |
 | 13.0 | 28 Dec 2026 | The Liquid Glass design on the iPad, iPhone and TV, from build 0.17 and TV app 0.8.0. Look added, Settings in pages, `look.set` message, A85 to A90 added. | You accepted the proposal and asked for the TV in the same update |
