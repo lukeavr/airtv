@@ -1,9 +1,28 @@
 # Changelog
 
-## For the next build
+## Online, with the sites' own pages (0.28, Apple TV 0.3)
 
-- **iPhone and iPad:** More has a new place, **Online**, with Twitch's own site and room for YouTube's. A channel that is tapped plays in AirTV, or on the TV when that is already playing.
-- **iPhone and iPad:** the Twitch test no longer has a button for Twitch's own app. A stream that is handed over plays in AirTV on the LG TV and the Apple TV, which do not change.
+### What changed
+
+- **iPhone and iPad:** More has a new place, **Online**, with the sites of YouTube and Twitch themselves, for browsing and signing in.
+- A Twitch channel that is tapped there plays in AirTV. While a TV is playing in AirTV, the channel goes there and replaces what it plays. If the TV does not take it, it plays on the iPhone or iPad.
+- YouTube plays on its own page for now. Handing over to the TV comes in a later build.
+- The Twitch test no longer has a button for Twitch's own app.
+- **Apple TV and LG TV:** they get streams from the iPhone and iPad as before. They have no Online place, because browsing is for the iPhone and iPad, and an Apple TV cannot show websites.
+- 0.27 was never built, so this is the first build with its fix for Twitch streams.
+
+### Files
+
+- New: `Screens/OnlineView.swift`, `Screens/SiteBrowser.swift`
+- `RootView.swift`, `BottomBar.swift`, `LivePlayerView.swift`, `LiveSession.swift`, `TVModel.swift`, `LGRemote.swift`, `Core/Twitch.swift`, `CoreTests/TwitchTests.swift`
+
+### Test steps
+
+See `airtv-twitch-test.md`, version 2.0.
+
+### What has not run on a device
+
+All of it. Whether Twitch lets you sign in inside AirTV is not known.
 
 ## Twitch streams that did not start (0.27, Apple TV 0.3)
 
