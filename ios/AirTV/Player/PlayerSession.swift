@@ -82,7 +82,9 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var nextWork: Task<Void, Never>?
     /// The sound and subtitles chosen for this video, to carry on to the next one.
     @ObservationIgnored private var carried: CarriedTracks?
-    @ObservationIgnored private let app = AppModel.shared
+    /// Whose video this is. On an Apple TV, another profile can come on the screen while the last of this one is still being saved.
+    @ObservationIgnored let home = Homes.shared.current
+    private var app: AppModel { home.app }
     @ObservationIgnored private let player = PlayerModel.shared
     @ObservationIgnored private var openedAt = Date.now
     #if os(tvOS)
@@ -124,19 +126,19 @@ final class PlayerSession: Identifiable {
         Viewing(isWatched: TitleStore.shared.catalogue.isWatched(video, AppModel.shared.positions))
     }
 
-    var next: Video? { TitleStore.shared.following(video, limit: 1).first }
-    var nextKind: SkipPart.Next { TitleStore.shared.next(after: video) }
+    var next: Video? { home.titles.following(video, limit: 1).first }
+    var nextKind: SkipPart.Next { home.titles.next(after: video) }
     var subtitleFiles: [Library.Subtitle] { app.library.subtitles(for: video) }
     /// The show and episode this video is, when it is an episode.
     var episode: EpisodeRef? { episodePlace(of: video) }
     /// Whether this video is an episode of a show, even when its show or episode cannot be named.
     var isEpisode: Bool {
         if episodePlace(of: video) != nil { return true }
-        let titles = TitleStore.shared
+        let titles = home.titles
         if let card = titles.catalogue.card(for: video.id) {
             return card.kind == .show && !card.isCollection && titles.catalogue.entry(for: video.id)?.season != nil
         }
-        if let source = StremioStore.shared.source(of: video.id) {
+        if let source = home.stremio.source(of: video.id) {
             return source.kind == .show && source.season != nil && source.episode != nil
         }
         return false
@@ -163,12 +165,12 @@ final class PlayerSession: Identifiable {
     /// What the next episode is called, as "Show, S1 E3 · The reef".
     var nextEpisodeName: String {
         guard let ref = nextEpisode else { return "" }
-        let titles = TitleStore.shared
+        let titles = home.titles
         let number = "S\(ref.place.season) E\(ref.place.episode)"
         let name = titles.episodeName(ref.show, ref.place).map { "\(number) · \($0)" } ?? number
         let show = titles.catalogue.cards.first { !$0.isCollection && $0.summary?.id == ref.show }?.name
             ?? titles.card(ref.show.description)?.name
-            ?? StremioStore.shared.source(of: video.id)?.name
+            ?? home.stremio.source(of: video.id)?.name
         guard let show, !show.isEmpty else { return name }
         return "\(show), \(name)"
     }
@@ -179,13 +181,13 @@ final class PlayerSession: Identifiable {
 
     /// The show and episode a video is, from the library or from the addon it came from.
     private func episodePlace(of video: Video) -> EpisodeRef? {
-        let titles = TitleStore.shared
+        let titles = home.titles
         if let card = titles.catalogue.card(for: video.id), !card.isCollection, let id = card.summary?.id, id.kind == .show,
            let entry = titles.catalogue.entry(for: video.id), let season = entry.season, entry.episodes.count == 1,
            let episode = entry.episodes.first {
             return EpisodeRef(show: id, place: TitleCard.Place(season: season, episode: episode))
         }
-        if let source = StremioStore.shared.source(of: video.id), let id = TitleID(source.id), id.kind == .show, source.kind == .show,
+        if let source = home.stremio.source(of: video.id), let id = TitleID(source.id), id.kind == .show, source.kind == .show,
            let season = source.season, let episode = source.episode {
             return EpisodeRef(show: id, place: TitleCard.Place(season: season, episode: episode))
         }
@@ -196,7 +198,7 @@ final class PlayerSession: Identifiable {
 
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
-        TraktStore.shared.opened(self)
+        home.trakt.opened(self)
         open(at: resumeAt, paused: startsPaused)
         nowPlaying.start(.init(
             play: { [weak self] in if self?.player.state.paused == true { self?.togglePause() } },
@@ -231,7 +233,7 @@ final class PlayerSession: Identifiable {
         player.pictureInPicture.stop()
         player.stop(isLast: true)
         UIApplication.shared.isIdleTimerDisabled = false
-        TraktStore.shared.closed(self)
+        home.trakt.closed(self)
     }
 
     func tryAgain() {
@@ -298,7 +300,7 @@ final class PlayerSession: Identifiable {
         save()
         logResult()
         video = next
-        TraktStore.shared.sync(after: 1)
+        home.trakt.sync(after: 1)
         subtitleFile = nil
         leaveWebSubtitles()
         foundSubtitles = []
@@ -324,26 +326,26 @@ final class PlayerSession: Identifiable {
         if let next = self.next, let candidate = episodePlace(of: next), candidate.show == ref.show, candidate.place == ref.place {
             return play(next)
         }
-        guard StremioStore.shared.isReady else {
+        guard home.stremio.isReady else {
             nextProblem = "The next episode is not in your library, and no Stremio addons are set up."
             return
         }
-        let titles = TitleStore.shared
+        let titles = home.titles
         let show = titles.catalogue.cards.first(where: { !$0.isCollection && $0.summary?.id == ref.show })?.name
             ?? titles.card(ref.show.description)?.name
-            ?? StremioStore.shared.source(of: video.id)?.name
+            ?? home.stremio.source(of: video.id)?.name
             ?? ""
         // Keep the tracks now, in case the player lets go of them while the stream list is open.
         let tracks = currentTracks()
         if !tracks.isEmpty { carried = tracks }
         nextStreams = NextStreams(
-            title: ref.show, name: show, place: ref.place, provider: StremioStore.shared.source(of: video.id)?.provider
+            title: ref.show, name: show, place: ref.place, provider: home.stremio.source(of: video.id)?.provider
         )
     }
 
     /// The library's file for an episode: the same folder first, then the one watched last, then the largest.
     private func libraryVersion(of ref: EpisodeRef) -> Video? {
-        let titles = TitleStore.shared
+        let titles = home.titles
         var all: [Video] = []
         for card in titles.catalogue.cards where !card.isCollection && card.summary?.id == ref.show {
             all += card.versions(season: ref.place.season, episode: ref.place.episode)
@@ -525,7 +527,7 @@ final class PlayerSession: Identifiable {
         let track = { (track: PlayerTrack) in Message.Track(language: track.language, name: track.title, format: track.format) }
         let place = player.livePosition + lead
         guard place < duration - 1 else { return nil }
-        let titles = TitleStore.shared
+        let titles = home.titles
         return Message.Handoff(
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
             audio: plan.audio, subtitle: subtitleForTV(plan, showsAll: forAppleTV),
@@ -534,7 +536,7 @@ final class PlayerSession: Identifiable {
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { forAppleTV || !$0.isImage }.map(track)),
             deviceName: ThisDevice.name,
             // A video added from an add-on keeps where it came from, so that the other device can find its skip times and next episode.
-            source: StremioStore.shared.handoffSource(of: video.id)
+            source: home.stremio.handoffSource(of: video.id)
         )
     }
 
@@ -597,7 +599,7 @@ final class PlayerSession: Identifiable {
         subtitleWork = Task {
             let link = try? await app.link(to: video.id)
             var found: [FoundSubtitle]?
-            if let link { found = await SubtitleFinder.shared.find(for: video, link: link, duration: duration) }
+            if let link { found = await home.subtitles.find(for: video, link: link, duration: duration) }
             guard !Task.isCancelled, self.video == video else { return }
             isFindingSubtitles = false
             foundSubtitles = found ?? []
@@ -618,10 +620,10 @@ final class PlayerSession: Identifiable {
         subtitleFile = nil
         webSubtitle = found
         // One that only works here is looked for again, because what is kept does not say so.
-        SubtitleFinder.shared.keep(found.worksOnTV ? found.subtitle : nil, for: video.id)
+        home.subtitles.keep(found.worksOnTV ? found.subtitle : nil, for: video.id)
         let video = video
         subtitleWork = Task {
-            let file = try? await SubtitleFinder.shared.file(found.subtitle)
+            let file = try? await home.subtitles.file(found.subtitle)
             // It can have been moved while it was on its way.
             guard !Task.isCancelled, self.video == video, let now = webSubtitle?.subtitle, now.file == found.subtitle.file else { return }
             guard let file else {
@@ -637,7 +639,7 @@ final class PlayerSession: Identifiable {
         guard var found = webSubtitle else { return }
         found.subtitle.shift += seconds
         webSubtitle = found
-        if found.worksOnTV { SubtitleFinder.shared.keep(found.subtitle, for: video.id) }
+        if found.worksOnTV { home.subtitles.keep(found.subtitle, for: video.id) }
         player.shiftSubtitles(to: found.subtitle.shift)
     }
 
@@ -645,7 +647,7 @@ final class PlayerSession: Identifiable {
         subtitleWork?.cancel()
         isFindingSubtitles = false
         webSubtitle = nil
-        if forget { SubtitleFinder.shared.keep(nil, for: video.id) }
+        if forget { home.subtitles.keep(nil, for: video.id) }
     }
 
     private func say(_ text: String) {
@@ -659,7 +661,7 @@ final class PlayerSession: Identifiable {
 
     /// Switches the subtitle on that this video had before, or looks for one. Returns whether there was one.
     private func chooseKeptSubtitle() -> Bool {
-        guard let kept = SubtitleFinder.shared.kept(for: video.id) else { return false }
+        guard let kept = home.subtitles.kept(for: video.id) else { return false }
         chooseSubtitles(foundSubtitles.first { $0.subtitle.file == kept.file }.map {
             FoundSubtitle(subtitle: kept, release: $0.release, isSynced: $0.isSynced)
         } ?? FoundSubtitle(subtitle: kept, release: "", isSynced: false))

@@ -25,7 +25,7 @@ extension PlayerSession {
             text.firstIndex(where: \.selected).map { "text:\($0)" } ?? "off"
         }
         return Message.State(
-            status: status, file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName,
+            status: status, file: video.id.description, title: home.titles.name(of: video), folder: video.folderName,
             position: position, duration: duration, audio: audio.firstIndex(where: \.selected) ?? 0, subtitle: subtitle,
             tracks: .init(audio: audio.map(track), text: text.map(track))
         )

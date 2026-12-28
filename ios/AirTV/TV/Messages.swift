@@ -26,12 +26,32 @@ enum Message {
     struct Problem: Codable { var code: String }
     struct PairStart: Codable { var deviceId: String; var deviceName: String }
     struct PairCode: Codable { var code: String }
-    struct PairDone: Codable { var tvId: String; var tvName: String; var secret: String }
+    struct PairDone: Codable {
+        var tvId: String
+        var tvName: String
+        var secret: String
+        var profiles: [Profile]?
+        var profile: Profile?
+        var group: String?
+    }
     struct Hello: Codable { var deviceId: String; var secret: String; var time: Double; var lastSync: Double }
     struct KeySet: Codable { var torboxKey: String }
     struct StremioSet: Codable { var addons: [StremioEntry] }
     struct Started: Codable { var file: String; var position: Double; var loadTime: Double? }
     struct Failed: Codable { var file: String; var reason: String }
+
+    /// Everyone who uses the TV, as they are now.
+    struct Profiles: Codable, Equatable {
+        var profiles: [Profile]
+        /// The one that this device is linked to. Nil until it has chosen one.
+        var profile: Profile?
+        /// A key that only the devices of this profile have, with which they recognise each other.
+        var group: String?
+    }
+
+    /// Links this device to a profile of the TV, or to a new one.
+    struct ProfileSet: Codable { var id: String?; var name: String? }
+    struct ProfileDone: Codable { var profile: Profile }
 
     struct Welcome: Codable {
         var tvName: String
@@ -56,6 +76,12 @@ enum Message {
         var app: String?
         /// The Apple TV has lost its watch positions, because it had to make space, so it needs all of them again.
         var isEmpty: Bool?
+        /// Everyone who uses the TV. Nil when AirTV on the TV is too old to have profiles.
+        var profiles: [Profile]?
+        /// The one that this device is linked to. Nil until it has chosen one.
+        var profile: Profile?
+        /// A key that only the devices of this profile have, with which they recognise each other.
+        var group: String?
     }
 
     /// Choices of this device that an Apple TV follows, because it chooses tracks itself.
@@ -138,6 +164,8 @@ enum Message {
         var playAt: Double?
         /// Where the video came from, when its title is not in the library on the TV.
         var source: StreamSource? = nil
+        /// Take the place of a video of another profile. Without this, the TV refuses the video while one plays.
+        var replaces: Bool? = nil
     }
 
     struct State: Codable, Equatable {
@@ -150,6 +178,8 @@ enum Message {
         var audio: Int
         var subtitle: String
         var tracks: Tracks
+        /// The name of another profile whose video plays there. What it is stays with that profile.
+        var busy: String? = nil
     }
 
     struct Control: Encodable {

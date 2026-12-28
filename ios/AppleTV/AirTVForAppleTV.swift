@@ -7,8 +7,7 @@ struct TVApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootScreen()
-                .environment(AppModel.shared)
+            ProfileRoot()
                 .environment(TVNavigation.shared)
                 .preferredColorScheme(.dark)
                 .foregroundStyle(Color.words)
@@ -39,6 +38,24 @@ struct TVApp: App {
     }
 }
 
+/// The pages of the profile on the screen. Another profile starts with pages of its own, so nothing of the last one stays in them.
+private struct ProfileRoot: View {
+    private let homes = Homes.shared
+
+    @Environment(TVNavigation.self) private var navigation
+    private let playback = TVPlayback.shared
+
+    var body: some View {
+        let app = homes.current.app
+        RootScreen().environment(app).id(homes.current.id)
+            .pairingCode()
+            // It stays while the profile changes, because a video that is handed over changes the profile and opens the player at once.
+            .fullScreenCover(isPresented: Binding(get: { playback.isOpen }, set: { if !$0, playback.isOpen { playback.stop() } })) {
+                PlayerScreen().environment(app).environment(navigation).preferredColorScheme(.dark).foregroundStyle(Color.words).pairingCode()
+            }
+    }
+}
+
 /// Pages that open from the first one.
 enum Page: Hashable {
     /// Everything, one kind, or what is neither a movie nor a show.
@@ -58,6 +75,9 @@ final class TVNavigation {
     static let shared = TVNavigation()
 
     var path: [Page] = []
+    /// Takes the place of the pages. With more than one profile, AirTV asks who is watching each time it starts. Coming back to it while it is
+    /// still running does not ask again.
+    var people: People? = TVModel.shared.profiles.count > 1 ? .who : nil
     /// One line at the bottom of the screen, for a few seconds.
     private(set) var note: String?
     @ObservationIgnored private var noteWork: Task<Void, Never>?
@@ -90,7 +110,9 @@ struct RootScreen: View {
     var body: some View {
         @Bindable var navigation = navigation
         ZStack {
-            if app.hasLibrary, !app.key.isEmpty {
+            if let people = navigation.people {
+                PeopleScreen(start: people)
+            } else if app.hasLibrary, !app.key.isEmpty {
                 NavigationStack(path: $navigation.path) {
                     HomeScreen().navigationDestination(for: Page.self) { page in
                         switch page {
@@ -117,10 +139,6 @@ struct RootScreen: View {
             }
         }
         .overlay(alignment: .bottom) { NoteLine(text: navigation.note) }
-        .pairingCode()
-        .fullScreenCover(isPresented: Binding(get: { playback.isOpen }, set: { if !$0, playback.isOpen { playback.stop() } })) {
-            PlayerScreen().environment(app).environment(navigation).preferredColorScheme(.dark).foregroundStyle(Color.words).pairingCode()
-        }
         .onChange(of: app.hasLibrary) { _, has in if !has { navigation.path = [] } }
     }
 }
@@ -129,20 +147,32 @@ struct RootScreen: View {
 private struct ReadyScreen: View {
     @Environment(AppModel.self) private var app
     private let hub = TVModel.shared
+    /// The name to look for while linking a device. Nil when there is nothing to choose.
+    private var profile: String? { hub.profiles.count > 1 ? hub.active?.name : nil }
+
+    private var title: String {
+        if hub.hasDevices { return "Ready to play" }
+        return profile.map { "Link an iPad or iPhone to \($0)" } ?? "Add this Apple TV on your iPad or iPhone"
+    }
+
+    private var help: String {
+        if hub.hasDevices { return "Start a video on your iPad or iPhone, then tap the TV icon." }
+        let choice = profile.map { "Then choose \($0) there. " } ?? ""
+        return "Open AirTV there, go to Settings, TV, and add \(hub.name). \(choice)Both have to be on the same Wi-Fi network."
+    }
 
     var body: some View {
         VStack(alignment: .leading) {
-            HStack {
+            HStack(spacing: 36) {
                 Text("AirTV").font(.system(size: 42, weight: .bold))
                 Spacer()
                 Text(hub.name).font(.system(size: 32)).foregroundStyle(Color.quiet)
+                ProfileButton()
             }
             Spacer()
             VStack(alignment: .leading, spacing: 15) {
-                Text(hub.hasDevices ? "Ready to play" : "Add this Apple TV on your iPad or iPhone").font(.system(size: 78, weight: .bold))
-                Text(hub.hasDevices ? "Start a video on your iPad or iPhone, then tap the TV icon."
-                    : "Open AirTV there, go to Settings, TV, and add \(hub.name). Both have to be on the same Wi-Fi network.")
-                    .font(.system(size: 38)).foregroundStyle(Color.quiet)
+                Text(title).font(.system(size: 78, weight: .bold))
+                Text(help).font(.system(size: 38)).foregroundStyle(Color.quiet)
                 if app.isRefreshing { ProgressView("Loading your library").padding(.top, 40) }
                 if let problem = hub.problem ?? app.problems.first ?? (app.needsNewKey ? "TorBox refused the key. Connect your iPad or iPhone once more." : nil) {
                     Text(problem).font(.system(size: 32)).foregroundStyle(Color.quiet).padding(.top, 40)
@@ -152,8 +182,6 @@ private struct ReadyScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background { Wallpaper() }
-        // Without something that can be chosen, the remote's Back button does nothing here.
-        .focusable(hub.code == nil)
     }
 }
 

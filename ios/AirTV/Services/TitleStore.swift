@@ -4,26 +4,29 @@ import SwiftUI
 @MainActor
 @Observable
 final class TitleStore {
-    static let shared = TitleStore()
+    /// The one of the profile on the screen.
+    static var shared: TitleStore { Homes.shared.current.titles }
+    @ObservationIgnored private let home: Home
 
     private(set) var catalogue = Catalogue()
     /// The titles of the local library, with their files when TorBox has them.
-    private(set) var localCards: [TitleCard] = LocalStore.shared.library.cards(Catalogue())
+    private(set) var localCards: [TitleCard]
     /// What the Library shows. Everything that belongs to files, such as Continue Watching and Trakt, uses the whole catalogue instead.
-    var shown: [TitleCard] { LocalStore.shared.source == .local ? localCards : catalogue.cards }
+    var shown: [TitleCard] { home.local.source == .local ? localCards : catalogue.cards }
     /// The files have been arranged at least once.
     private(set) var isReady = false
     /// How many titles still have to be looked up.
     private(set) var waiting = 0
-    private(set) var key = Keychain.text("tmdb") ?? ""
+    private(set) var key: String
     private(set) var problem: String?
     /// Languages of names that iOS could translate after downloading them.
-    private(set) var missingLanguages = Set(UserDefaults.standard.stringArray(forKey: "missingLanguages") ?? []) {
-        didSet { UserDefaults.standard.set(missingLanguages.sorted(), forKey: "missingLanguages") }
+    private(set) var missingLanguages: Set<String> {
+        didSet { UserDefaults.standard.set(missingLanguages.sorted(), forKey: home.choice("missingLanguages")) }
     }
 
     @ObservationIgnored private var library = Library()
-    @ObservationIgnored private var matches = SavedFile<Matches>("matches").load() ?? Matches()
+    @ObservationIgnored private var matches: Matches
+    @ObservationIgnored private let matchesFile: SavedFile<Matches>
     private(set) var genres: [Guess.Kind: [Int: String]] = [:]
     /// Titles seen in Explore since the app opened, so that their pages can open.
     @ObservationIgnored private var seen: [TitleID: TitleSummary] = [:]
@@ -40,14 +43,22 @@ final class TitleStore {
     private nonisolated static let betweenTrakt = Duration.milliseconds(800)
     private static let detailLife: TimeInterval = 7 * 24 * 60 * 60
 
-    private init() { matches.useNewestRules() }
+    init(_ home: Home) {
+        self.home = home
+        matchesFile = home.file("matches")
+        matches = matchesFile.load() ?? Matches()
+        key = Keychain.text(home.secret("tmdb")) ?? ""
+        missingLanguages = Set(UserDefaults.standard.stringArray(forKey: home.choice("missingLanguages")) ?? [])
+        localCards = home.local.library.cards(Catalogue())
+        matches.useNewestRules()
+    }
 
     // MARK: The key
 
     func useKey(_ text: String) async throws {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         try await MovieDatabase(key: key).check()
-        Keychain.set(key, for: "tmdb")
+        Keychain.set(key, for: home.secret("tmdb"))
         self.key = key
         problem = nil
         lookUp()
@@ -55,7 +66,7 @@ final class TitleStore {
 
     func removeKey() {
         looking?.cancel()
-        Keychain.set(nil as String?, for: "tmdb")
+        Keychain.set(nil as String?, for: home.secret("tmdb"))
         key = ""
         waiting = 0
         learning?.cancel()
@@ -68,7 +79,7 @@ final class TitleStore {
         (details, episodes, seen, missingLanguages) = ([:], [:], [:], [])
         learning?.cancel()
         localCards = []
-        SavedFile<Matches>("matches").delete()
+        matchesFile.delete()
         try? FileManager.default.removeItem(at: Self.folder)
         Pictures.clear()
     }
@@ -90,11 +101,11 @@ final class TitleStore {
             let made = await Task.detached(priority: .userInitiated) { Catalogue(library, matches) }.value
             guard !Task.isCancelled else { return }
             catalogue = made
-            localCards = LocalStore.shared.library.cards(made)
+            localCards = home.local.library.cards(made)
             isReady = true
             if waiting == 0 {
-                TVModel.shared.libraryChanged()
-                TraktStore.shared.sync(after: 5)
+                home.tv.libraryChanged()
+                home.trakt.sync(after: 5)
             }
         }
         arranging = task
@@ -103,7 +114,7 @@ final class TitleStore {
 
     /// The local library has changed, here or on another device.
     func localChanged() {
-        localCards = LocalStore.shared.library.cards(catalogue)
+        localCards = home.local.library.cards(catalogue)
         learnThemes()
     }
 
@@ -112,13 +123,13 @@ final class TitleStore {
         guard learning == nil, !key.isEmpty else { return }
         learning = Task {
             let database = MovieDatabase(key: key)
-            while !Task.isCancelled, let entry = LocalStore.shared.library.titles.first(where: { $0.themes == nil }) {
+            while !Task.isCancelled, let entry = home.local.library.titles.first(where: { $0.themes == nil }) {
                 if let known = matches.titles[entry.id], let themes = known.themes {
-                    LocalStore.shared.learn(entry.id, themes: themes, language: known.language)
+                    home.local.learn(entry.id, themes: themes, language: known.language)
                 } else {
                     // Without an answer, it is asked again after the next change.
                     guard let found = try? await database.themes(entry.id), !Task.isCancelled else { break }
-                    LocalStore.shared.learn(entry.id, themes: found.themes ?? [], language: found.language)
+                    home.local.learn(entry.id, themes: found.themes ?? [], language: found.language)
                 }
             }
             learning = nil
@@ -135,7 +146,7 @@ final class TitleStore {
             let wanted = catalogue.guesses.filter { matches.needsLookup($0.key) }.map(\.value)
             waiting = wanted.count
             guard !wanted.isEmpty else {
-                TVModel.shared.libraryChanged()
+                home.tv.libraryChanged()
                 await listEpisodes()
                 await addThemes(database)
                 return await askTrakt(database)
@@ -232,7 +243,7 @@ final class TitleStore {
 
     /// Looks up in Trakt what The Movie Database did not match. This goes on in the background, slowly enough for Trakt's limits.
     private func askTrakt(_ database: MovieDatabase) async {
-        guard !Task.isCancelled, let trakt = TraktStore.shared.finder else { return }
+        guard !Task.isCancelled, let trakt = home.trakt.finder else { return }
         let wanted = catalogue.guesses.filter { matches.needsTrakt($0.key) }.sorted { $0.key < $1.key }
         guard !wanted.isEmpty else { return }
         var (asked, found) = (0, 0)
@@ -333,13 +344,13 @@ final class TitleStore {
         lookUp()
     }
 
-    private func save() { SavedFile<Matches>("matches").save(matches) }
+    private func save() { matchesFile.save(matches) }
 
     #if os(tvOS)
     /// Takes in what a paired iPad or iPhone found, so that both show the same titles. What was chosen by hand there counts here too.
     func take(_ part: MatchesForTV.Part) async {
         if !part.movieKey.isEmpty, part.movieKey != key {
-            Keychain.set(part.movieKey, for: "tmdb")
+            Keychain.set(part.movieKey, for: home.secret("tmdb"))
             key = part.movieKey
             problem = nil
         }
@@ -397,8 +408,8 @@ final class TitleStore {
 
     /// The next episodes of a show, also from other folders, or the videos after this one in its folder.
     func following(_ video: Video, limit: Int = 50) -> [Video] {
-        let positions = AppModel.shared.positions
-        return catalogue.card(for: video.id)?.episodes(after: video, limit: limit, positions) ?? Array(AppModel.shared.library.following(video).prefix(limit))
+        let positions = home.app.positions
+        return catalogue.card(for: video.id)?.episodes(after: video, limit: limit, positions) ?? Array(home.app.library.following(video).prefix(limit))
     }
 
     func next(after video: Video) -> SkipPart.Next {
@@ -426,7 +437,7 @@ final class TitleStore {
 
     /// The card in the library, or one without files for a title of the local library or of Explore.
     func card(_ id: String) -> TitleCard? {
-        catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] ?? LocalStore.shared.library[$0]?.summary }.map { title in
+        catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] ?? home.local.library[$0]?.summary }.map { title in
             TitleCard(id: id, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         }
     }
@@ -434,7 +445,7 @@ final class TitleStore {
     /// Looks up a show that is not in the library, so that its page can open and its picture shows.
     @discardableResult
     func learn(_ id: TitleID) async -> TitleSummary? {
-        if let known = catalogue.card(id.description)?.summary ?? seen[id] ?? LocalStore.shared.library[id]?.summary { return known }
+        if let known = catalogue.card(id.description)?.summary ?? seen[id] ?? home.local.library[id]?.summary { return known }
         guard let found = await details(id)?.summary else { return nil }
         seen[id] = found
         return found

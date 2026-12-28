@@ -210,6 +210,8 @@ struct TitledPage<Buttons: View, Content: View>: View {
     /// Between the parts of the page.
     var spacing = 42.0
     var isLazy = false
+    /// The main pages show whose library it is.
+    var showsProfile = false
     @ViewBuilder var buttons: Buttons
     @ViewBuilder var content: Content
 
@@ -239,6 +241,7 @@ struct TitledPage<Buttons: View, Content: View>: View {
             HStack(spacing: 21) { buttons }.buttonStyle(PillButton(height: 72)).fixedSize()
             Spacer(minLength: 0)
             if !detail.isEmpty { Text(detail).font(.system(size: 30)).foregroundStyle(Color.quiet).lineLimit(1) }
+            if showsProfile { ProfileButton() }
         }
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         .focusSection()
@@ -252,8 +255,8 @@ struct TitledPage<Buttons: View, Content: View>: View {
 }
 
 extension TitledPage where Buttons == EmptyView {
-    init(title: String, detail: String = "", spacing: Double = 42, isLazy: Bool = false, @ViewBuilder content: () -> Content) {
-        self.init(title: title, detail: detail, spacing: spacing, isLazy: isLazy, buttons: { EmptyView() }, content: content)
+    init(title: String, detail: String = "", spacing: Double = 42, isLazy: Bool = false, showsProfile: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(title: title, detail: detail, spacing: spacing, isLazy: isLazy, showsProfile: showsProfile, buttons: { EmptyView() }, content: content)
     }
 }
 

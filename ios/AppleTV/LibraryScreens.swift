@@ -13,7 +13,7 @@ struct HomeScreen: View {
         let cards = titles.shown
         let newest = cards.sorted { $0.added > $1.added }
         let shelf = app.continueWatching
-        TitledPage(title: "AirTV", detail: hub.name) {
+        TitledPage(title: "AirTV", detail: hub.name, showsProfile: true) {
             Button { refresh() } label: {
                 if app.isRefreshing { HStack(spacing: 14) { ProgressView(); Text("Refreshing") } } else { Label("Refresh", systemImage: "arrow.clockwise") }
             }
@@ -24,7 +24,7 @@ struct HomeScreen: View {
             Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
             SourceMenu()
             Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
-            if hub.showsYouTube { Button("YouTube", systemImage: "play.tv") { openYouTube() } }
+            if Homes.shared.current.tv.showsYouTube { Button("YouTube", systemImage: "play.tv") { openYouTube() } }
         } content: {
             if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
             row("Recently added", newest, .all(nil))
@@ -112,7 +112,7 @@ struct AllScreen: View {
         let shown = all.filter { filter.shows($0, app.positions) }
         TitledPage(
             title: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles",
-            detail: shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)", spacing: 10
+            detail: shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)", spacing: 10, showsProfile: true
         ) {
             if !othersOnly { filters(TitleFilter.Choices(all)) }
             if shown.isEmpty {

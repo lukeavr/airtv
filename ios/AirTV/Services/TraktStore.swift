@@ -4,16 +4,18 @@ import SwiftUI
 @MainActor
 @Observable
 final class TraktStore {
-    static let shared = TraktStore()
+    /// The one of the profile on the screen.
+    static var shared: TraktStore { Homes.shared.current.trakt }
+    @ObservationIgnored private let home: Home
 
-    private(set) var clientID = Keychain.text("traktClient") ?? ""
-    private(set) var name = UserDefaults.standard.string(forKey: "traktName") ?? ""
+    private(set) var clientID: String
+    private(set) var name: String
     /// The code to enter on Trakt's site while signing in.
     private(set) var code: TraktCode?
     private(set) var isSyncing = false
     private(set) var synced: Date?
     private(set) var problem: String?
-    private var tokens = Keychain.data("trakt").flatMap { try? JSONDecoder().decode(TraktTokens.self, from: $0) }
+    private var tokens: TraktTokens?
 
     /// The video open on this device. Its place is sent when it is closed.
     @ObservationIgnored private(set) weak var session: PlayerSession?
@@ -22,7 +24,8 @@ final class TraktStore {
     @ObservationIgnored private var waits = false
     @ObservationIgnored private var watching: Task<Void, Never>?
 
-    @ObservationIgnored private var state = SavedFile<TraktState>("trakt").load() ?? TraktState()
+    @ObservationIgnored private var state: TraktState
+    @ObservationIgnored private let stateFile: SavedFile<TraktState>
     @ObservationIgnored private var planned: (task: Task<Void, Never>, time: Date)?
     @ObservationIgnored private var wantsMore = false
     @ObservationIgnored private var syncing: Task<Void, Never>?
@@ -46,7 +49,14 @@ final class TraktStore {
 
     var isSignedIn: Bool { tokens != nil }
 
-    private init() {}
+    init(_ home: Home) {
+        self.home = home
+        clientID = Keychain.text(home.secret("traktClient")) ?? ""
+        name = UserDefaults.standard.string(forKey: home.choice("traktName")) ?? ""
+        tokens = Keychain.data(home.secret("trakt")).flatMap { try? JSONDecoder().decode(TraktTokens.self, from: $0) }
+        stateFile = home.file("trakt")
+        state = stateFile.load() ?? TraktState()
+    }
 
     /// For looking up titles. Nil while signed out.
     var finder: TraktClient? { isSignedIn ? client : nil }
@@ -60,16 +70,16 @@ final class TraktStore {
         let client = TraktClient(clientID: id, send: Self.sender(id))
         try await approve(client) { [self] tokens in
             clientID = id
-            Keychain.set(id, for: "traktClient")
+            Keychain.set(id, for: home.secret("traktClient"))
             keep(tokens)
             let user = (try? await client.userName(tokens.access)) ?? ""
             // The same account carries on with what it was told before.
             if user.isEmpty || user != name {
                 state = TraktState()
-                AppModel.shared.forgetUpNext()
+                home.app.forgetUpNext()
             }
             (name, problem) = (user, nil)
-            UserDefaults.standard.set(user, forKey: "traktName")
+            UserDefaults.standard.set(user, forKey: home.choice("traktName"))
             log("Trakt: signed in")
             watch()
             sync(after: 0)
@@ -78,11 +88,11 @@ final class TraktStore {
 
     /// The TV gets a sign-in of its own, because each one can be renewed by one device only.
     func signInTV() async throws {
-        try await approve(client) { [clientID] in TVModel.shared.setTrakt($0, clientID: clientID) }
+        try await approve(client) { [clientID] in home.tv.setTrakt($0, clientID: clientID) }
         log("Trakt: TV signed in")
     }
 
-    func signOutTV() { TVModel.shared.setTrakt(nil, clientID: "") }
+    func signOutTV() { home.tv.setTrakt(nil, clientID: "") }
 
     /// Shows a code, then waits until it has been entered on Trakt's site.
     private func approve(_ client: TraktClient, then use: @escaping (TraktTokens) async -> Void) async throws {
@@ -108,7 +118,7 @@ final class TraktStore {
             return
         }
         clientID = given.clientId
-        Keychain.set(clientID, for: "traktClient")
+        Keychain.set(clientID, for: home.secret("traktClient"))
         keep(TraktTokens(access: given.access, refresh: given.refresh, expires: .now.addingTimeInterval(given.expiresIn)))
         (state, problem) = (TraktState(), nil)
         log("Trakt: signed in")
@@ -125,7 +135,7 @@ final class TraktStore {
     /// Paired devices leave telling Trakt to an Apple TV that is signed in.
     private func accountChanged() {
         #if os(tvOS)
-        TVModel.shared.traktChanged()
+        home.tv.traktChanged()
         #endif
     }
 
@@ -156,9 +166,9 @@ final class TraktStore {
         accountChanged()
         live = TraktLive()
         (name, synced, state) = ("", nil, TraktState())
-        UserDefaults.standard.removeObject(forKey: "traktName")
-        SavedFile<TraktState>("trakt").delete()
-        AppModel.shared.forgetUpNext()
+        UserDefaults.standard.removeObject(forKey: home.choice("traktName"))
+        stateFile.delete()
+        home.app.forgetUpNext()
     }
 
     func clear() {
@@ -166,12 +176,12 @@ final class TraktStore {
         if isSignedIn { signOut() } else { forgetAccount() }
         clientID = ""
         problem = nil
-        Keychain.set(nil as String?, for: "traktClient")
+        Keychain.set(nil as String?, for: home.secret("traktClient"))
     }
 
     private func keep(_ new: TraktTokens?) {
         tokens = new
-        Keychain.set(new.flatMap { try? JSONEncoder().encode($0) }, for: "trakt")
+        Keychain.set(new.flatMap { try? JSONEncoder().encode($0) }, for: home.secret("trakt"))
     }
 
     // MARK: Keeping in step
@@ -223,7 +233,7 @@ final class TraktStore {
         planned = nil
         wantsMore = false
         guard isSignedIn else { return }
-        guard TitleStore.shared.isReady, TitleStore.shared.waiting == 0 else {
+        guard home.titles.isReady, home.titles.waiting == 0 else {
             sync(after: 5)
             return
         }
@@ -252,7 +262,7 @@ final class TraktStore {
 
     private func run() async {
         // Until every title has been looked up, some files cannot be told apart from unknown ones.
-        guard isSignedIn, TitleStore.shared.isReady, TitleStore.shared.waiting == 0 else { return }
+        guard isSignedIn, home.titles.isReady, home.titles.waiting == 0 else { return }
         do {
             try await exchange()
             (synced, problem) = (.now, nil)
@@ -277,7 +287,7 @@ final class TraktStore {
         let everything = new.allRead.map { Date.now.timeIntervalSince($0) > Self.readAllAfter } ?? true
         var token = try await access(client)
         // The place where a video was left has to be there before places are read.
-        if session == nil, !TVModel.shared.isPlaying, let step = live.ending {
+        if session == nil, !home.tv.isPlaying, let step = live.ending {
             try? await client.show(step, token)
             live.told(step, at: .now)
             new.told(step, at: .now)
@@ -295,20 +305,20 @@ final class TraktStore {
 
         defer { if isSignedIn { remember(new) } }
         try await readUpNext(client, &new, token)
-        let catalogue = TitleStore.shared.catalogue
+        let catalogue = home.titles.catalogue
         let merge = await Task.detached(priority: .utility) { TraktMerge(catalogue) }.value
-        let records = merge.fromTrakt(new, AppModel.shared.positions, knowsNext: AppModel.shared.upNext.episodes != nil)
-        if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
+        let records = merge.fromTrakt(new, home.app.positions, knowsNext: home.app.upNext.episodes != nil)
+        if home.app.merge(records) { home.tv.sendAllPositions() }
 
-        var busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
+        var busy = [session?.video.id.description, home.tv.isPlaying ? home.tv.state?.file : nil].compactMap(\.self)
         #if os(iOS)
         busy += OtherDevices.shared.playing.compactMap(\.state?.file)
         #endif
-        let (own, tvs) = (ThisDevice.name, TVModel.shared.allPaired)
+        let (own, tvs) = (ThisDevice.name, home.tv.allPaired)
         // This device never waits for itself. The TV tells Trakt itself when it is signed in, and another device is
         // left ten minutes; when this device does not know a TV or the other device, it cannot know they will tell
         // Trakt, so it waits too (the TV's own play from about the same time is seen and not added twice).
-        let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
+        let news = merge.toTrakt(new, home.app.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
             device != own && tvs.allSatisfy { $0.name != device || $0.trakt == true }
         }
         try await client.tell(news, &new, token)
@@ -322,7 +332,7 @@ final class TraktStore {
 
     /// Reads Up Next when it can have changed. Without an answer, the last list stays, and everything else goes on.
     private func readUpNext(_ client: TraktClient, _ state: inout TraktState, _ token: String, always: Bool = false) async throws {
-        let (app, titles, now) = (AppModel.shared, TitleStore.shared, (Date.now.timeIntervalSince1970 * 1000).rounded())
+        let (app, titles, now) = (home.app, home.titles, (Date.now.timeIntervalSince1970 * 1000).rounded())
         let isOld = app.upNext.episodes == nil || now - app.upNext.read > Self.upNextLife
         guard always || isOld || state.upNextFor != state.changes else { return }
         do {
@@ -359,7 +369,7 @@ final class TraktStore {
             for index in missing.prefix(Positions.continueLimit) { episodes[index].backdrop = await titles.learn(episodes[index].title)?.backdrop }
             try Task.checkCancellation()
             guard isSignedIn else { throw CancellationError() }
-            if app.merge(UpNextList(episodes: episodes, read: now)) { TVModel.shared.sendUpNext() }
+            if app.merge(UpNextList(episodes: episodes, read: now)) { home.tv.sendUpNext() }
             // Asked again at the next sync when The Movie Database did not answer.
             state.upNextFor = isComplete ? state.changes : nil
             let again = episodes.filter { next in
@@ -378,7 +388,7 @@ final class TraktStore {
     private func upcoming(
         _ client: TraktClient, _ state: inout TraktState, _ token: String, besides episodes: [UpNextEpisode], dropped: [Int: Double], now: Double
     ) async throws -> [UpNextEpisode] {
-        let titles = TitleStore.shared
+        let titles = home.titles
         let times = episodes.map(\.time).sorted(by: >)
         let oldest = times.count >= Positions.continueLimit ? times[Positions.continueLimit - 1] : 0
         var (all, releases): ([UpNextEpisode], [String: TraktState.KnownRelease]) = ([], [:])
@@ -422,7 +432,7 @@ final class TraktStore {
     private func remember(_ new: TraktState) {
         guard new != state else { return }
         state = new
-        SavedFile<TraktState>("trakt").save(new)
+        stateFile.save(new)
     }
 
     private func access(_ client: TraktClient, renew: Bool = false) async throws -> String {
@@ -451,7 +461,7 @@ final class TraktStore {
     func watch() {
         guard isSignedIn, watching == nil else { return }
         watching = Task {
-            while isSignedIn, session != nil || TVModel.shared.isPlaying || live.shown != nil {
+            while isSignedIn, session != nil || home.tv.isPlaying || live.shown != nil {
                 let wait = await tellWhatPlays() ? Self.lookEvery : Self.lookAgainAfter
                 try? await Task.sleep(for: .seconds(wait))
             }
@@ -461,7 +471,7 @@ final class TraktStore {
 
     private func tellWhatPlays() async -> Bool {
         // One thing at a time, because Trakt allows one change each second. A TV that is loading will play again in a moment.
-        let tv = TVModel.shared
+        let tv = home.tv
         guard syncing == nil, tv.state?.status != "loading", tv.state?.status != "buffering" else { return true }
         if tv.isPlaying, tv.paired?.trakt == true, session?.isPlaying != true {
             live.handedOver()
@@ -485,14 +495,14 @@ final class TraktStore {
     }
 
     private var playingNow: TraktLive.Look? {
-        let tv = TVModel.shared
+        let tv = home.tv
         var now: (file: FileID, position: Double, duration: Double)?
         if let session, session.isPlaying {
             now = (session.video.id, session.position, session.duration)
         } else if tv.isOwnVideo, let state = tv.state, state.status == "playing", let file = state.file.flatMap({ FileID($0) }) {
             now = (file, tv.livePosition, state.duration)
         }
-        guard let now, now.duration > 0, let item = TraktMerge.item(for: now.file, in: TitleStore.shared.catalogue) else { return nil }
+        guard let now, now.duration > 0, let item = TraktMerge.item(for: now.file, in: home.titles.catalogue) else { return nil }
         return .init(item: item, position: now.position, duration: now.duration)
     }
 

@@ -6,6 +6,12 @@ import Network
 final class HubLink {
     /// Nil until the device has introduced itself.
     var deviceId: String?
+    /// The profile of the device on this Apple TV. Nil until it has chosen one: nothing is shared with it before that.
+    var profile: String?
+    /// Its profile has changed, so it has to connect again. Whatever it still sends belongs to the old one.
+    var isOver = false
+    /// What it was told last about another profile's video.
+    var busy: String?
     /// Add this to one of the device's times to get this Apple TV's time. Whole milliseconds, so that a time that goes there and back stays the same.
     var offset = 0.0
     /// The newest change of a position that the device has been sent, on this Apple TV's clock.

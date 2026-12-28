@@ -8,7 +8,7 @@ struct ExploreScreen: View {
     @State private var lists: [ExploreList] = []
 
     var body: some View {
-        TitledPage(title: "Explore") {
+        TitledPage(title: "Explore", showsProfile: true) {
             Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
             Button("Browse movies", systemImage: "film") { navigation.open(.list(.browse(.init(kind: .movie)))) }
             Button("Browse TV shows", systemImage: "tv") { navigation.open(.list(.browse(.init(kind: .show)))) }
@@ -167,6 +167,11 @@ struct SearchScreen: View {
 
     var body: some View {
         ScrollView {
+            HStack {
+                Spacer()
+                ProfileButton()
+            }
+            .focusSection()
             if !wanted.isEmpty { ExploreGrid(list: .search(wanted)) }
         }
         .scrollIndicators(.hidden)

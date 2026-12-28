@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Connects this Apple TV with iPads and iPhones. On an LG TV, AirTV's service does this (`tv/service/src/hub.ts`), with the same messages.
 ///
-/// The iPad app has a class of the same name, for the other end of the connection. The code that both apps share tells it about changes here too.
+/// The iPad app has a class of the same name, for the other end of the connection. Each profile has its own devices, and `HomeOnTV` has what goes
+/// to and fro between them. What plays belongs to the profile on the screen: other profiles' devices only hear that the TV is in use, and by whom.
 @MainActor
 @Observable
 final class TVModel {
@@ -17,11 +18,22 @@ final class TVModel {
             var name: String
             /// SHA-256 of the secret that the device got at pairing.
             var secretHash: String
+            /// Its profile. Nil for the first one, as before there were profiles. Empty until one is chosen.
+            var profile: String?
+        }
+
+        struct StoredProfile: Codable {
+            var profile: Profile
+            /// A key that this Apple TV gives to the devices of the profile, so that they recognise each other.
+            var group: String
         }
 
         var tvId = UUID().uuidString
         var name = UIDevice.current.name
         var devices: [Device] = []
+        var profiles: [StoredProfile]?
+        /// The profile that was on the screen last.
+        var active: String?
     }
 
     private struct Pairing {
@@ -38,55 +50,142 @@ final class TVModel {
     }
     /// The code to enter on the device that is being paired.
     private(set) var code: String?
-    /// How many devices are connected.
+    /// How many devices of the profile on the screen are connected.
     private(set) var connected = 0
     /// Why no device can connect.
     private(set) var problem: String?
-
-    /// The online services that a device switched on or off last.
-    private var online = UserDefaults.standard.data(forKey: TVModel.onlineKey).flatMap { try? JSONDecoder().decode(Message.Online.self, from: $0) }
-    var showsYouTube: Bool { online?.youTube ?? false }
-    private static let onlineKey = "online"
 
     @ObservationIgnored private var listener: HubListener?
     @ObservationIgnored private var links: [HubLink] = []
     @ObservationIgnored private var pairing: Pairing?
     @ObservationIgnored private var checking: Task<Void, Never>?
-    /// Changes to the library are made one after another, in the order in which they came.
-    @ObservationIgnored private var inbox: Task<Void, Never>?
-    @ObservationIgnored private let libraryVersion = SavedFile<String>("library-version")
 
     static let kind = "appletv"
     private static let codeLife = 2 * 60.0
     private static let codeTries = 5
-    private static let mostDevices = 10
+    private static let mostDevices = 20
     private static let mostLinks = 20
-    private static let mostRecords = 500
     private static let checkEvery = 10.0
 
-    // This must not use AppModel, which asks for the name while it is being made.
-    private init() { save() }
+    // This must not use a home, because which one is on the screen is asked here while it is being made.
+    private init() {
+        if config.profiles?.isEmpty ?? true {
+            config.profiles = [.init(profile: Profile(id: Profile.first, name: "", among: []), group: Self.random())]
+        }
+        save()
+    }
 
     private func save() { Keychain.set(try? JSONEncoder().encode(config), for: "hub") }
 
     var name: String { config.name }
-    var hasDevices: Bool { !config.devices.isEmpty }
+    /// Whether the profile on the screen has a device.
+    var hasDevices: Bool { !devices(of: activeProfile).isEmpty }
 
-    // MARK: What the shared code asks of the TV that an iPad is paired with
+    // MARK: Profiles
 
-    // An Apple TV has no TV of its own.
-    let paired: PairedTV? = nil
-    let allPaired: [PairedTV] = []
-    let isOwnVideo = false
-    func forgetAll() { forget() }
-    let state: Message.State? = nil
-    let isPlaying = false
-    let livePosition = 0.0
-    func setTrakt(_ tokens: TraktTokens?, clientID: String) {}
-    /// Paired devices have the addons they use themselves. The ones added here stay here, as on an LG TV.
-    func addonsChanged() {}
-    /// The iPad and the iPhone make the library that everything else follows.
-    func libraryChanged() {}
+    private var stored: [Config.StoredProfile] { config.profiles ?? [] }
+    var profiles: [Profile] { stored.map(\.profile) }
+    /// The ID of the profile on the screen.
+    var activeProfile: String { stored.contains { $0.profile.id == config.active } ? config.active ?? Profile.first : stored.first?.profile.id ?? Profile.first }
+    var active: Profile? { profiles.first { $0.id == activeProfile } }
+
+    private func devices(of profile: String) -> [Config.Device] { config.devices.filter { self.profile(of: $0) == profile } }
+    /// The names of the devices that are linked to a profile.
+    func deviceNames(of profile: String) -> [String] { devices(of: profile).map(\.name) }
+
+    /// Nil until the device has chosen one, and after its profile was removed.
+    private func profile(of device: Config.Device) -> String? {
+        let id = device.profile ?? Profile.first
+        return stored.contains { $0.profile.id == id } ? id : nil
+    }
+
+    private func about(_ profile: String?) -> Message.Profiles {
+        let own = stored.first { $0.profile.id == profile }
+        return .init(profiles: profiles, profile: own?.profile, group: own?.group)
+    }
+
+    /// After a change to the names, the number of profiles or a key.
+    private func profilesChanged() { for link in known { send(link, "profiles", about(link.profile)) } }
+
+    /// Makes a profile. Nil when there are too many.
+    @discardableResult
+    func addProfile(_ name: String) -> Profile? {
+        guard let new = add(name) else { return nil }
+        profilesChanged()
+        return new
+    }
+
+    private func add(_ name: String) -> Profile? {
+        guard stored.count < Profile.most else { return nil }
+        // An ID is never used again, so nothing of a removed profile can come back in a new one.
+        let new = Profile(id: String(Self.random().prefix(12)), name: name, among: profiles)
+        config.profiles = stored + [.init(profile: new, group: Self.random())]
+        return new
+    }
+
+    func renameProfile(_ id: String, _ name: String) {
+        let clean = Profile.clean(name)
+        guard !clean.isEmpty, let index = stored.firstIndex(where: { $0.profile.id == id }) else { return }
+        config.profiles?[index].profile.name = clean
+        profilesChanged()
+        sendState()
+    }
+
+    /// Puts another profile on the screen. What played before is saved for the old one first.
+    func chooseProfile(_ id: String) {
+        guard id != activeProfile, stored.contains(where: { $0.profile.id == id }) else { return }
+        TVPlayback.shared.stop()
+        config.active = id
+        TVNavigation.shared.path = []
+        Homes.shared.show(id)
+        count()
+        sendState()
+        let home = Homes.shared.current
+        home.trakt.returned()
+        Task { await home.app.refreshIfOld() }
+        log("changed the profile")
+    }
+
+    /// Removes a profile with all it had on this Apple TV, and unlinks its devices from it. The last one stays.
+    func removeProfile(_ id: String) {
+        guard stored.count > 1, stored.contains(where: { $0.profile.id == id }) else { return }
+        if id == activeProfile, let other = profiles.first(where: { $0.id != id }) { chooseProfile(other.id) }
+        // Each of them chooses again, also when one profile is left. Otherwise its history would end up with someone else's.
+        for index in config.devices.indices where profile(of: config.devices[index]) == id { config.devices[index].profile = "" }
+        let left = links(of: id)
+        config.profiles?.removeAll { $0.profile.id == id }
+        for link in left { end(link) }
+        Homes.shared.erase(id)
+        profilesChanged()
+        count()
+    }
+
+    /// A device chooses its profile, or makes one.
+    private func chooseProfile(for link: HubLink, _ data: Data, id: String) {
+        let wanted = Self.body(Message.ProfileSet.self, data)
+        guard let index = config.devices.firstIndex(where: { $0.id == link.deviceId }),
+              let new = wanted?.name.map({ add($0) }) ?? profiles.first(where: { $0.id == wanted?.id }) else {
+            return send(link, "error", Message.Problem(code: "profile"), id: id)
+        }
+        // The old profile's devices no longer recognise this one.
+        if let old = profile(of: config.devices[index]), old != new.id { regroup(old) }
+        config.devices[index].profile = new.id
+        send(link, "profile.done", Message.ProfileDone(profile: new), id: id)
+        for other in links where other.deviceId == link.deviceId { end(other) }
+        profilesChanged()
+        count()
+    }
+
+    /// A device has left the profile, so the others get a new key to recognise each other with.
+    private func regroup(_ profile: String) {
+        if let index = stored.firstIndex(where: { $0.profile.id == profile }) { config.profiles?[index].group = Self.random() }
+    }
+
+    /// The device connects again, for its new profile.
+    private func end(_ link: HubLink) {
+        link.isOver = true
+        link.close(afterSending: true)
+    }
 
     // MARK: Network
 
@@ -140,16 +239,16 @@ final class TVModel {
         link.open()
     }
 
-    private func count() { connected = Set(known.compactMap(\.deviceId)).count }
-    private var known: [HubLink] { links.filter { $0.deviceId != nil } }
+    private func count() { connected = Set(links(of: activeProfile).compactMap(\.deviceId)).count }
+    private var known: [HubLink] { links.filter { $0.deviceId != nil && !$0.isOver } }
+    /// The connected devices of a profile.
+    func links(of profile: String) -> [HubLink] { known.filter { $0.profile == profile } }
 
-    private func send(_ link: HubLink, _ type: String, _ body: some Encodable, id: String = UUID().uuidString) {
+    func send(_ link: HubLink, _ type: String, _ body: some Encodable, id: String = UUID().uuidString) {
         if let data = try? JSONEncoder().encode(Message.Envelope(type: type, id: id, body: body)) { link.send(data) }
     }
 
-    private func broadcast(_ type: String, _ body: some Encodable, except: HubLink? = nil) {
-        for link in known where link !== except { send(link, type, body) }
-    }
+    private func tellActive(_ type: String, _ body: some Encodable) { for link in links(of: activeProfile) { send(link, type, body) } }
 
     private func refuse(_ link: HubLink, _ code: String, id: String = UUID().uuidString) {
         log("refused, \(code)")
@@ -180,19 +279,12 @@ final class TVModel {
         }
     }
 
-    /// The library as an app from before Apple TVs sends it. Only the key and the version are of use here.
-    private struct OldLibrary: Decodable {
-        var version: String
-        var part: Int
-        var parts: Int
-        var movieKey: String?
-    }
-
-    private static func body<Body: Decodable>(_ type: Body.Type, _ data: Data) -> Body? {
+    static func body<Body: Decodable>(_ type: Body.Type, _ data: Data) -> Body? {
         try? JSONDecoder().decode(Message.Content<Body>.self, from: data).body
     }
 
     private func receive(_ link: HubLink, _ data: Data) {
+        guard !link.isOver else { return }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else { return refuse(link, "badMessage") }
         let id = header.id ?? UUID().uuidString
         guard header.v == Message.version else { return refuse(link, "version", id: id) }
@@ -203,77 +295,36 @@ final class TVModel {
         default: break
         }
         guard link.deviceId != nil else { return refuse(link, "notPaired", id: id) }
-        let app = AppModel.shared
         switch header.type {
-        case "key.set":
-            guard let key = Self.body(Message.KeySet.self, data)?.torboxKey, !key.isEmpty else { return }
-            then { await app.take(key: key) }
-        case "handoff":
-            guard let handoff = Self.body(Message.Handoff.self, data) else { return refuse(link, "badMessage", id: id) }
-            TVPlayback.shared.open(handoff)
-        case "control":
-            guard let control = Self.body(Control.self, data) else { return }
-            TVPlayback.shared.control(control.action, number: control.number, text: control.text)
-        case "trakt.set":
-            if let given = Self.body(Message.TraktSet.self, data) { TraktStore.shared.use(given) }
-        case "stremio.set":
-            if let given = Self.body(Message.StremioSet.self, data) { StremioStore.shared.take(given.addons) }
-        case "look.set":
-            if let look = Self.body(Message.Look.self, data) { Appearance.shared.take(look) }
-        case "online.set":
-            guard let new = Self.body(Message.Online.self, data), new.changed > (online?.changed ?? 0) else { return }
-            online = new
-            UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: Self.onlineKey)
-        case "matches":
-            guard let part = Self.body(MatchesForTV.Part.self, data) else { return }
-            then { [weak self] in await self?.take(part) }
-        case "library":
-            guard let old = Self.body(OldLibrary.self, data) else { return }
-            then { [weak self] in
-                await self?.take(.init(version: old.version, part: old.part, parts: old.parts, movieKey: old.movieKey ?? "", entries: [:], titles: []))
-            }
-        case "choices":
-            guard let choices = Self.body(Message.Choices.self, data) else { return }
-            let hidden = app.settings.showHidden
-            (app.settings.audioLanguage, app.settings.subtitleLanguage) = (choices.audioLanguage, choices.subtitleLanguage)
-            guard hidden != choices.showHidden else { return }
-            app.settings.showHidden = choices.showHidden
-            then { await app.rebuild() }
-        case "upnext":
-            guard let list = Self.body(UpNextList.self, data), app.merge(list) else { return }
-            broadcast("upnext", app.upNext, except: link)
-        case "local":
-            if let entries = Self.body(LocalLibrary.Message.self, data)?.entries { receiveLocal(link, entries) }
-        case "positions":
-            guard let records = Self.body(Message.Positions.self, data)?.records else { return }
-            receivePositions(link, records)
-        case "tv.rename":
-            rename(Self.body(Message.Rename.self, data)?.tvName ?? "")
-        case "device.forget":
-            forget(link)
+        case "profile.set": return chooseProfile(for: link, data, id: id)
+        case "device.forget": return forget(link)
         default: break
         }
-    }
-
-    private func then(_ work: @escaping @MainActor () async -> Void) {
-        let before = inbox
-        inbox = Task {
-            await before?.value
-            await work()
+        guard let profile = link.profile else {
+            if header.type == "handoff", let handoff = Self.body(Message.Handoff.self, data) {
+                send(link, "failed", Message.Failed(file: handoff.file, reason: "noProfile"), id: id)
+            }
+            return
         }
-    }
-
-    private func take(_ part: MatchesForTV.Part) async {
-        await TitleStore.shared.take(part)
-        guard part.part == part.parts - 1 else { return }
-        libraryVersion.save(part.version)
-        // The device has seen something new in TorBox, or a title was chosen there.
-        await AppModel.shared.refreshNow()
-    }
-
-    /// Empty when there is none, or when tvOS has cleared it away.
-    private var library: String {
-        FileManager.default.fileExists(atPath: SavedFile<Matches>("matches").url.path) ? libraryVersion.load() ?? "" : ""
+        switch header.type {
+        case "handoff":
+            guard let handoff = Self.body(Message.Handoff.self, data) else { return refuse(link, "badMessage", id: id) }
+            guard profile == activeProfile || !isBusy || handoff.replaces == true else {
+                return send(link, "failed", Message.Failed(file: handoff.file, reason: "busy"), id: id)
+            }
+            chooseProfile(profile)
+            // Whoever hands over a video is watching.
+            TVNavigation.shared.people = nil
+            TVPlayback.shared.open(handoff)
+        case "control":
+            // What plays belongs to another profile.
+            guard profile == activeProfile, let control = Self.body(Control.self, data) else { return }
+            TVPlayback.shared.control(control.action, number: control.number, text: control.text)
+        case "tv.rename":
+            rename(Self.body(Message.Rename.self, data)?.tvName ?? "")
+        default:
+            Homes.shared.home(profile).tv.receive(header.type, data, from: link)
+        }
     }
 
     private func welcome(_ link: HubLink, _ data: Data, id: String) {
@@ -282,108 +333,59 @@ final class TVModel {
             return refuse(link, "notPaired", id: id)
         }
         link.deviceId = device.id
+        link.profile = profile(of: device)
         link.offset = (Self.now - hello.time).rounded()
         count()
-        let app = AppModel.shared
+        let home = link.profile.map { Homes.shared.home($0) }
+        let state = state(for: link)
+        link.busy = state.busy
+        let about = about(link.profile)
         send(link, "welcome", Message.Welcome(
             tvName: config.name,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             time: Self.now,
-            state: TVPlayback.shared.state,
+            state: state,
             appOpen: true,
-            hasKey: !app.key.isEmpty,
-            library: library,
-            trakt: TraktStore.shared.isSignedIn,
-            stremio: StremioStore.shared.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) },
-            look: Appearance.shared.changed,
+            // Without a profile, nothing is asked from the device yet.
+            hasKey: home.map { !$0.app.key.isEmpty } ?? true,
+            library: home?.tv.library ?? "",
+            trakt: home?.trakt.isSignedIn ?? false,
+            stremio: home?.stremio.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) } ?? [],
+            look: home?.appearance.changed ?? 0,
             kind: Self.kind,
             app: Bundle.main.bundleIdentifier,
-            isEmpty: app.positions.records.isEmpty
+            isEmpty: home?.app.positions.records.isEmpty ?? false,
+            profiles: about.profiles,
+            profile: about.profile,
+            group: about.group
         ), id: id)
-        link.sent = 0
-        sendPositions(to: link)
-        if app.upNext.read > 0 { send(link, "upnext", app.upNext) }
-        send(LocalStore.shared.library.all, to: link)
+        home?.tv.welcome(link)
     }
-
-    // MARK: The local library
-
-    /// Sends every device what was added to the local library here, or removed from it.
-    func sendLocal(_ entries: [LocalEntry]) { for link in known { send(entries, to: link) } }
-
-    private func send(_ entries: [LocalEntry], to link: HubLink) {
-        let own = entries.map { entry in
-            var entry = entry
-            entry.changed -= link.offset
-            return entry
-        }
-        for start in stride(from: 0, to: own.count, by: LocalLibrary.messageSize) {
-            send(link, "local", LocalLibrary.Message(entries: Array(own[start..<min(start + LocalLibrary.messageSize, own.count)])))
-        }
-    }
-
-    private func receiveLocal(_ link: HubLink, _ entries: [LocalEntry]) {
-        let new = LocalStore.shared.merge(entries.prefix(LocalLibrary.messageSize).map { entry in
-            var entry = entry
-            entry.changed = min(entry.changed + link.offset, Self.now)
-            return entry
-        })
-        for other in known where other !== link { send(new, to: other) }
-    }
-
-    // MARK: Positions
-
-    /// Sends every device what has changed here since the last time.
-    func sendPositions() { for link in known { sendPositions(to: link) } }
-
-    /// Records from Trakt can be older than what was sent last, so everything is sent once more. The devices keep the newest of each.
-    func sendAllPositions() {
-        for link in known { link.sent = 0 }
-        sendPositions()
-    }
-
-    private func sendPositions(to link: HubLink) {
-        let changed = AppModel.shared.positions.changed(since: link.sent)
-        guard let newest = changed.first else { return }
-        link.sent = newest.changed
-        send(changed, to: link)
-    }
-
-    private func send(_ records: [PositionRecord], to link: HubLink) {
-        let own = records.map { record in
-            var record = record
-            record.changed -= link.offset
-            return record
-        }
-        for start in stride(from: 0, to: own.count, by: Self.mostRecords) {
-            send(link, "positions", Message.Positions(records: Array(own[start..<min(start + Self.mostRecords, own.count)])))
-        }
-    }
-
-    private func receivePositions(_ link: HubLink, _ records: [PositionRecord]) {
-        let app = AppModel.shared
-        let accepted = records.prefix(Self.mostRecords).map { record in
-            var record = record
-            record.changed = min(record.changed + link.offset, Self.now)
-            return record
-        }
-        .filter { record in app.positions.records[record.file].map { $0.changed < record.changed } ?? true }
-        guard app.merge(accepted) else { return }
-        for other in known where other !== link { send(accepted, to: other) }
-        TraktStore.shared.sync(after: 10)
-    }
-
-    func sendUpNext() { broadcast("upnext", AppModel.shared.upNext) }
-    func traktChanged() { broadcast("trakt", Message.TraktState(signedIn: TraktStore.shared.isSignedIn)) }
-
-    /// Asks the connected devices to bring their library and Trakt history in step, which sends the result here.
-    func check() async { broadcast("refresh", Message.Empty()) }
 
     // MARK: What plays
 
-    func send(_ state: Message.State) { broadcast("state", state) }
-    func started(_ body: Message.Started) { broadcast("started", body) }
-    func failed(_ body: Message.Failed) { broadcast("failed", body) }
+    /// Tells every device what it may know about it.
+    func sendState() {
+        for link in known {
+            let state = state(for: link)
+            // The devices of other profiles are only told when that changes.
+            if link.profile != activeProfile, link.busy == state.busy { continue }
+            link.busy = state.busy
+            send(link, "state", state)
+        }
+    }
+
+    private func state(for link: HubLink) -> Message.State {
+        if link.profile == activeProfile { return TVPlayback.shared.state }
+        var state = Message.State.idle
+        if isBusy { state.busy = active?.name }
+        return state
+    }
+
+    private var isBusy: Bool { !["idle", "ended", "error"].contains(TVPlayback.shared.state.status) }
+
+    func started(_ body: Message.Started) { tellActive("started", body) }
+    func failed(_ body: Message.Failed) { tellActive("failed", body) }
 
     // MARK: Pairing
 
@@ -410,13 +412,23 @@ final class TVModel {
             if now.tries >= Self.codeTries { endPairing() }
             return send(link, "error", Message.Problem(code: pairing == nil ? "codeExpired" : "wrongCode"), id: id)
         }
-        let secret = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
-        let others = config.devices.filter { $0.id != now.deviceId }
-        config.devices = (others + [.init(id: now.deviceId, name: now.deviceName, secretHash: Self.hash(secret))]).suffix(Self.mostDevices)
+        let secret = Self.random()
+        // With one profile there is nothing to choose. Otherwise the device chooses next, even when it had a profile before.
+        let only = stored.count == 1 ? stored[0].profile.id : ""
+        let old = config.devices.filter { $0.id == now.deviceId }
+        let all = config.devices.filter { $0.id != now.deviceId } + [.init(id: now.deviceId, name: now.deviceName, secretHash: Self.hash(secret), profile: only)]
+        for gone in (only.isEmpty ? old : []) + all.dropLast(Self.mostDevices) { if let left = profile(of: gone) { regroup(left) } }
+        config.devices = all.suffix(Self.mostDevices)
+        for other in links where other.deviceId == now.deviceId && other !== link { end(other) }
         link.deviceId = now.deviceId
+        link.profile = only.isEmpty ? nil : only
         endPairing()
         count()
-        send(link, "pair.done", Message.PairDone(tvId: config.tvId, tvName: config.name, secret: secret), id: id)
+        let about = about(link.profile)
+        send(link, "pair.done", Message.PairDone(
+            tvId: config.tvId, tvName: config.name, secret: secret, profiles: about.profiles, profile: about.profile, group: about.group
+        ), id: id)
+        profilesChanged()
         log("paired a device")
     }
 
@@ -434,18 +446,23 @@ final class TVModel {
     }
 
     private func forget(_ link: HubLink) {
+        let profile = link.profile
         config.devices.removeAll { $0.id == link.deviceId }
+        for other in links where other.deviceId == link.deviceId { end(other) }
+        guard let profile else { return }
+        regroup(profile)
         // Without a device, nothing that came from one stays.
-        guard hasDevices else { return AppModel.shared.clearSavedData() }
-        for other in links where other.deviceId == link.deviceId { other.close() }
+        if devices(of: profile).isEmpty { Homes.shared.home(profile).app.clearSavedData() }
+        profilesChanged()
+        count()
     }
 
-    /// Everything saved here is being removed.
-    func forget() {
-        TVPlayback.shared.stop()
-        config.devices = []
-        libraryVersion.delete()
-        for link in known { link.close() }
+    /// Everything saved for a profile is being removed.
+    func forgetDevices(of profile: String) {
+        if profile == activeProfile { TVPlayback.shared.stop() }
+        let others = config.devices.filter { self.profile(of: $0) != profile }
+        config.devices = others
+        for link in links(of: profile) { end(link) }
     }
 
     private func rename(_ text: String) {
@@ -457,7 +474,8 @@ final class TVModel {
 
     // MARK: Helpers
 
-    private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
+    static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
+    private static func random() -> String { (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined() }
     private static func hash(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
     private func log(_ text: String) { EventLog.shared.add("Hub: \(text)") }
 }

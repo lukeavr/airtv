@@ -203,7 +203,7 @@ final class TVPlayback {
         let before = state
         state = read()
         told = .now
-        TVModel.shared.send(state)
+        TVModel.shared.sendState()
         if state.status == "error", before.status != "error", let live {
             TVModel.shared.failed(.init(file: live.channel.file, reason: live.failureReason))
         } else if state.status == "error", before.status != "error", let session {

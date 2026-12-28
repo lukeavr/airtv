@@ -5,10 +5,12 @@ import SwiftUI
 @MainActor
 @Observable
 final class AppModel {
-    static let shared = AppModel()
+    /// The one of the profile on the screen.
+    static var shared: AppModel { Homes.shared.current.app }
+    @ObservationIgnored private let home: Home
 
-    private(set) var key = Keychain.text("torbox") ?? ""
-    let settings = Settings()
+    private(set) var key: String
+    let settings: Settings
 
     // MARK: Library
 
@@ -33,10 +35,10 @@ final class AppModel {
 
     // MARK: Watching
 
-    private(set) var positions = SavedFile<Positions>("positions").load() ?? Positions()
+    private(set) var positions: Positions
     /// Trakt's Up Next, which decides the next episodes in Continue Watching.
-    private(set) var upNext = SavedFile<UpNextList>("up-next").load() ?? UpNextList()
-    private(set) var folderTracks = SavedFile<[String: FolderTracks]>("tracks").load() ?? [:]
+    private(set) var upNext: UpNextList
+    private(set) var folderTracks: [String: FolderTracks]
     private var links: [FileID: (link: String, time: Date)] = [:]
     private static let linkLife: TimeInterval = (2 * 60 + 45) * 60
 
@@ -45,15 +47,22 @@ final class AppModel {
     private let monitor = NWPathMonitor()
     private(set) var usesMobileData = false
 
-    private init() {
+    init(_ home: Home) {
+        self.home = home
+        settings = Settings(home)
+        key = Keychain.text(home.secret("torbox")) ?? ""
+        (positionsFile, upNextFile, tracksFile) = (home.file("positions"), home.file("up-next"), home.file("tracks"))
+        positions = positionsFile.load() ?? Positions()
+        upNext = upNextFile.load() ?? UpNextList()
+        folderTracks = tracksFile.load() ?? [:]
         for kind in FileID.Kind.allCases {
-            if let saved = Self.file(for: kind).load() {
+            if let saved = file(for: kind).load() {
                 downloads[kind] = saved
                 hasLibrary = true
             }
         }
         library = Library(allDownloads, showHidden: settings.showHidden)
-        TitleStore.shared.libraryChanged(library)
+        home.titles.libraryChanged(library)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.usesMobileData = path.status == .satisfied && path.usesInterfaceType(.cellular)
@@ -62,7 +71,11 @@ final class AppModel {
         monitor.start(queue: .global(qos: .utility))
     }
 
-    private static func file(for kind: FileID.Kind) -> SavedFile<[Download]> { SavedFile("list-\(kind.rawValue)") }
+    @ObservationIgnored private let positionsFile: SavedFile<Positions>
+    @ObservationIgnored private let upNextFile: SavedFile<UpNextList>
+    @ObservationIgnored private let tracksFile: SavedFile<[String: FolderTracks]>
+
+    private func file(for kind: FileID.Kind) -> SavedFile<[Download]> { home.file("list-\(kind.rawValue)") }
 
     // MARK: The key
 
@@ -70,7 +83,7 @@ final class AppModel {
     func useKey(_ text: String) async throws {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         try await TorBox(key: key).check()
-        Keychain.set(key, for: "torbox")
+        Keychain.set(key, for: home.secret("torbox"))
         self.key = key
         needsNewKey = false
         links = [:]
@@ -78,14 +91,14 @@ final class AppModel {
     }
 
     func removeKey() {
-        Keychain.set(nil as String?, for: "torbox")
+        Keychain.set(nil as String?, for: home.secret("torbox"))
         key = ""
         links = [:]
     }
 
     func clearSavedData() {
         removeKey()
-        for kind in FileID.Kind.allCases { Self.file(for: kind).delete() }
+        for kind in FileID.Kind.allCases { file(for: kind).delete() }
         downloads = [:]
         hasLibrary = false
         problems = []
@@ -94,19 +107,19 @@ final class AppModel {
         library = Library()
         searchIndex = nil
         positions = Positions()
-        SavedFile<Positions>("positions").delete()
+        positionsFile.delete()
         upNext = UpNextList()
-        SavedFile<UpNextList>("up-next").delete()
+        upNextFile.delete()
         folderTracks = [:]
-        SavedFile<[String: FolderTracks]>("tracks").delete()
-        LocalStore.shared.clear()
-        TitleStore.shared.clear()
-        StremioStore.shared.clear()
-        SubtitleFinder.shared.clear()
-        TraktStore.shared.clear()
-        TVModel.shared.forgetAll()
+        tracksFile.delete()
+        home.local.clear()
+        home.titles.clear()
+        home.stremio.clear()
+        home.subtitles.clear()
+        home.trakt.clear()
+        home.tv.forgetAll()
         settings.reset()
-        Appearance.shared.reset()
+        home.appearance.reset()
     }
 
     // MARK: Loading the library
@@ -120,10 +133,10 @@ final class AppModel {
     func pullToRefresh() async {
         let fresh = refreshedFresh.map { Date.now.timeIntervalSince($0) > Self.freshAfter } ?? true
         if fresh { refreshedFresh = .now }
-        let trakt = Task { await TraktStore.shared.syncNow() }
+        let trakt = Task { await home.trakt.syncNow() }
         await refresh(ifOlderThan: 0, fresh: fresh)
         await trakt.value
-        await TVModel.shared.check()
+        await home.tv.check()
     }
 
     private func refresh(ifOlderThan age: TimeInterval, fresh: Bool = false) async {
@@ -149,7 +162,7 @@ final class AppModel {
                     if downloads[kind] != list {
                         downloads[kind] = list
                         hasChanged = true
-                        let file = Self.file(for: kind)
+                        let file = self.file(for: kind)
                         Task.detached { file.save(list) }
                         // The first time, each list appears as it arrives.
                         if library.items.isEmpty { await rebuild() }
@@ -189,7 +202,7 @@ final class AppModel {
             }.value
             guard !Task.isCancelled else { return }
             (library, searchIndex) = (made.library, made.index)
-            TitleStore.shared.libraryChanged(library)
+            home.titles.libraryChanged(library)
         }
         building = task
         await task.value
@@ -208,7 +221,7 @@ final class AppModel {
         var list = downloads[.torrent] ?? []
         if let index = list.firstIndex(where: { $0.id == download.id }) { list[index] = download } else { list.append(download) }
         downloads[.torrent] = list
-        let file = Self.file(for: .torrent)
+        let file = self.file(for: .torrent)
         Task.detached { file.save(list) }
         hasLibrary = true
         await rebuild()
@@ -220,7 +233,7 @@ final class AppModel {
     /// The key was checked there.
     func take(key text: String) async {
         guard text != key else { return }
-        Keychain.set(text, for: "torbox")
+        Keychain.set(text, for: home.secret("torbox"))
         key = text
         needsNewKey = false
         links = [:]
@@ -247,23 +260,23 @@ final class AppModel {
     // MARK: Positions
 
     var continueWatching: [ShelfItem] {
-        TitleStore.shared.catalogue.shelf(positions, upNext, videos: library.videos) { StremioStore.shared.source(of: $0)?.showPlace }
+        home.titles.catalogue.shelf(positions, upNext, videos: library.videos) { home.stremio.source(of: $0)?.showPlace }
     }
 
     var startedShows: [Int: [ShowPlay]] {
-        TitleStore.shared.catalogue.startedShows(positions) { StremioStore.shared.source(of: $0)?.showPlace }
+        home.titles.catalogue.startedShows(positions) { home.stremio.source(of: $0)?.showPlace }
     }
 
     func isContinuing(_ video: Video) -> Bool { continueWatching.contains { $0.video == video } }
 
     func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
         positions.put(PositionRecord(
-            file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: position, duration: duration,
+            file: video.id.description, title: home.titles.name(of: video), folder: video.folderName, position: position, duration: duration,
             watched: watched, changed: Self.now, device: ThisDevice.name
         ))
-        SavedFile<Positions>("positions").save(positions)
+        positionsFile.save(positions)
         #if os(tvOS)
-        TVModel.shared.sendPositions()
+        home.tv.sendPositions()
         #endif
     }
 
@@ -275,20 +288,20 @@ final class AppModel {
         for (index, video) in videos.enumerated() {
             let old = positions[video.id]
             positions.put(PositionRecord(
-                file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: 0, duration: old?.duration ?? 0,
+                file: video.id.description, title: home.titles.name(of: video), folder: video.folderName, position: 0, duration: old?.duration ?? 0,
                 watched: watched, marked: watched ? true : nil, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: ThisDevice.name
             ))
         }
-        SavedFile<Positions>("positions").save(positions)
-        TVModel.shared.sendPositions()
-        TraktStore.shared.sync(after: 3)
+        positionsFile.save(positions)
+        home.tv.sendPositions()
+        home.trakt.sync(after: 3)
     }
 
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
     /// A next episode that has been watched before keeps its mark.
     func removeFromContinueWatching(_ video: Video) {
-        if let show = TitleStore.shared.catalogue.showPlace(of: video.id)?.show ?? StremioStore.shared.source(of: video.id)?.showPlace?.show { hideNext(show) }
-        let card = TitleStore.shared.catalogue.card(for: video.id)
+        if let show = home.titles.catalogue.showPlace(of: video.id)?.show ?? home.stremio.source(of: video.id)?.showPlace?.show { hideNext(show) }
+        let card = home.titles.catalogue.card(for: video.id)
         let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
         mark(all.filter { video in positions[video.id].map { !$0.watched && ($0.position > 0 || $0.next == true) } ?? false }, watched: false)
     }
@@ -296,7 +309,7 @@ final class AppModel {
     /// The same for a next episode that is not in the library.
     func removeFromContinueWatching(_ next: UpNextEpisode) {
         hideNext(next.show)
-        let all = TitleStore.shared.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }.flatMap(\.entries).map(\.video)
+        let all = home.titles.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }.flatMap(\.entries).map(\.video)
         let started = all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }
         if !started.isEmpty { mark(started, watched: false) }
     }
@@ -305,14 +318,14 @@ final class AppModel {
     func hideNext(_ show: Int) {
         var new = upNext
         new.hide(show)
-        if merge(new) { TVModel.shared.sendUpNext() }
+        if merge(new) { home.tv.sendUpNext() }
     }
 
     /// Takes in Trakt's Up Next, or the list that the TV has. Returns whether any of it was new.
     @discardableResult
     func merge(_ list: UpNextList) -> Bool {
         guard upNext.merge(list) else { return false }
-        SavedFile<UpNextList>("up-next").save(upNext)
+        upNextFile.save(upNext)
         return true
     }
 
@@ -320,21 +333,21 @@ final class AppModel {
     func forgetUpNext() {
         guard upNext != UpNextList() else { return }
         merge(UpNextList(read: Self.now))
-        TVModel.shared.sendUpNext()
+        home.tv.sendUpNext()
     }
 
     /// Takes in what the TV, another device or Trakt knows. Returns whether any of it was new.
     @discardableResult
     func merge(_ records: [PositionRecord]) -> Bool {
         let changed = records.filter { positions.put($0) }
-        if !changed.isEmpty { SavedFile<Positions>("positions").save(positions) }
+        if !changed.isEmpty { positionsFile.save(positions) }
         return !changed.isEmpty
     }
 
     /// Remembers a track chosen by hand for the other videos in the folder.
     func remember(in folder: String, _ change: (inout FolderTracks) -> Void) {
         change(&folderTracks[folder, default: FolderTracks()])
-        SavedFile<[String: FolderTracks]>("tracks").save(folderTracks)
+        tracksFile.save(folderTracks)
     }
 
     private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
@@ -358,41 +371,43 @@ final class Settings {
         var title: String { rawValue.capitalized }
     }
 
-    var audioLanguage: String { didSet { store.set(audioLanguage, forKey: "audioLanguage") } }
+    var audioLanguage: String { didSet { store.set(audioLanguage, forKey: home.choice("audioLanguage")) } }
     /// Empty when subtitles are off.
-    var subtitleLanguage: String { didSet { store.set(subtitleLanguage, forKey: "subtitleLanguage") } }
-    var mobileData: MobileData { didSet { store.set(mobileData.rawValue, forKey: "mobileData") } }
-    var showHidden: Bool { didSet { store.set(showHidden, forKey: "showHidden") } }
+    var subtitleLanguage: String { didSet { store.set(subtitleLanguage, forKey: home.choice("subtitleLanguage")) } }
+    var mobileData: MobileData { didSet { store.set(mobileData.rawValue, forKey: home.choice("mobileData")) } }
+    var showHidden: Bool { didSet { store.set(showHidden, forKey: home.choice("showHidden")) } }
     /// The exact name of the shortcut that wakes the TV, for the backup method.
-    var wakeShortcut: String { didSet { store.set(wakeShortcut, forKey: "wakeShortcut") } }
+    var wakeShortcut: String { didSet { store.set(wakeShortcut, forKey: home.choice("wakeShortcut")) } }
     /// This person's other iPhones and iPads can control what plays here, and the other way round.
-    var sharesPlayback: Bool { didSet { store.set(sharesPlayback, forKey: "sharesPlayback") } }
+    var sharesPlayback: Bool { didSet { store.set(sharesPlayback, forKey: home.choice("sharesPlayback")) } }
     /// YouTube and Twitch are only shown after they are switched on.
     var youTube: Bool {
         didSet {
             guard youTube != oldValue else { return }
-            store.set(youTube, forKey: "youTube")
+            store.set(youTube, forKey: home.choice("youTube"))
             youTubeChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
         }
     }
     /// When YouTube was last switched on or off, in milliseconds since 1970, or 0.
-    private(set) var youTubeChanged: Double { didSet { store.set(youTubeChanged, forKey: "youTubeChanged") } }
-    var twitch: Bool { didSet { store.set(twitch, forKey: "twitch") } }
-    var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: "sort") } }
+    private(set) var youTubeChanged: Double { didSet { store.set(youTubeChanged, forKey: home.choice("youTubeChanged")) } }
+    var twitch: Bool { didSet { store.set(twitch, forKey: home.choice("twitch")) } }
+    var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: home.choice("sort")) } }
 
-    private let store = UserDefaults.standard
+    @ObservationIgnored private let store = UserDefaults.standard
+    @ObservationIgnored private let home: Home
 
-    init() {
-        audioLanguage = store.string(forKey: "audioLanguage") ?? "en"
-        subtitleLanguage = store.string(forKey: "subtitleLanguage") ?? ""
-        mobileData = MobileData(rawValue: store.string(forKey: "mobileData") ?? "") ?? .ask
-        showHidden = store.bool(forKey: "showHidden")
-        wakeShortcut = store.string(forKey: "wakeShortcut") ?? ""
-        sharesPlayback = store.object(forKey: "sharesPlayback") as? Bool ?? true
-        youTube = store.bool(forKey: "youTube")
-        youTubeChanged = store.double(forKey: "youTubeChanged")
-        twitch = store.bool(forKey: "twitch")
-        sort = SortOrder(rawValue: store.string(forKey: "sort") ?? "") ?? .name
+    init(_ home: Home) {
+        self.home = home
+        audioLanguage = store.string(forKey: home.choice("audioLanguage")) ?? "en"
+        subtitleLanguage = store.string(forKey: home.choice("subtitleLanguage")) ?? ""
+        mobileData = MobileData(rawValue: store.string(forKey: home.choice("mobileData")) ?? "") ?? .ask
+        showHidden = store.bool(forKey: home.choice("showHidden"))
+        wakeShortcut = store.string(forKey: home.choice("wakeShortcut")) ?? ""
+        sharesPlayback = store.object(forKey: home.choice("sharesPlayback")) as? Bool ?? true
+        youTube = store.bool(forKey: home.choice("youTube"))
+        youTubeChanged = store.double(forKey: home.choice("youTubeChanged"))
+        twitch = store.bool(forKey: home.choice("twitch"))
+        sort = SortOrder(rawValue: store.string(forKey: home.choice("sort")) ?? "") ?? .name
     }
 
     func reset() {

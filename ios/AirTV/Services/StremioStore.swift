@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class StremioStore {
-    static let shared = StremioStore()
+    /// The one of the profile on the screen.
+    static var shared: StremioStore { Homes.shared.current.stremio }
+    @ObservationIgnored private let home: Home
 
     /// The addons, in the order they were added, as normalized addresses.
     private(set) var addons: [String] = []
@@ -22,14 +24,16 @@ final class StremioStore {
     /// True when at least one addon is configured.
     var isReady: Bool { !addons.isEmpty }
 
-    private init() {
-        let saved = Self.load()
+    init(_ home: Home) {
+        self.home = home
+        key = home.secret("stremio")
+        let saved = Self.load(key)
         addons = saved.addons
         names = saved.names
         sources = saved.sources ?? [:]
     }
 
-    private static let key = "stremio"
+    @ObservationIgnored private let key: String
 
     /// What is kept in the Keychain: the addons, in order, and the names their manifests gave.
     private struct Saved: Codable {
@@ -38,7 +42,7 @@ final class StremioStore {
         var sources: [String: Source]? = nil
     }
 
-    private static func load() -> Saved {
+    private static func load(_ key: String) -> Saved {
         guard let text = Keychain.text(key), let data = text.data(using: .utf8) else { return Saved(addons: []) }
         if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             let addons = saved.addons.compactMap { StremioRule.normalize($0) }.filter { !$0.isEmpty }
@@ -51,7 +55,7 @@ final class StremioStore {
 
     private func save() {
         let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names, sources: sources))).flatMap { String(data: $0, encoding: .utf8) }
-        Keychain.set(text, for: Self.key)
+        Keychain.set(text, for: key)
     }
 
     /// One video that was added from an addon: the title it belongs to and, for a show, its episode.
@@ -74,7 +78,7 @@ final class StremioStore {
 
     /// The addon that the show's last video from an addon came from, so that its next episode can come from there too.
     func provider(for show: TitleID) -> String? {
-        let positions = AppModel.shared.positions
+        let positions = home.app.positions
         return sources.filter { $0.value.id == show.description }.max {
             (positions.records[$0.key]?.changed ?? 0, $0.key) < (positions.records[$1.key]?.changed ?? 0, $1.key)
         }?.value.provider
@@ -86,7 +90,7 @@ final class StremioStore {
         sources[file.description] = source
         // Keep the list short. Old entries are only needed while their video is in the library.
         if sources.count > 300 {
-            let videos = Set(AppModel.shared.library.videos.keys.map(\.description))
+            let videos = Set(home.app.library.videos.keys.map(\.description))
             sources = sources.filter { videos.contains($0.key) || $0.key == file.description }
         }
         save()
@@ -165,12 +169,12 @@ final class StremioStore {
         problems = [:]
         checking = []
         sources = [:]
-        Keychain.set(nil as String?, for: Self.key)
+        Keychain.set(nil as String?, for: key)
         sync()
     }
 
     /// Tells the TV, which keeps its own copy so that it works without this device.
-    private func sync() { TVModel.shared.addonsChanged() }
+    private func sync() { home.tv.addonsChanged() }
 
     /// The stream's title without the addon's extra lines, if any.
     nonisolated static func describe(_ stream: StremioStream) -> String {
@@ -224,7 +228,7 @@ final class StremioStore {
 
     /// The title's IMDb ID, for subtitles and for addons that do not know The Movie Database's. Nil without a key or when it has none.
     func imdbID(_ id: TitleID) async -> String? {
-        let key = TitleStore.shared.key
+        let key = home.titles.key
         guard !key.isEmpty else { return nil }
         return try? await MovieDatabase(key: key).imdbID(id)
     }
@@ -238,7 +242,7 @@ final class StremioStore {
         _ stream: StremioStream, titleName: String, id: TitleID? = nil, season: Int? = nil, episode: Int? = nil,
         progress: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Video {
-        let app = AppModel.shared
+        let app = home.app
         guard !app.key.isEmpty else { throw TorBoxError.key }
         let torbox = TorBox(key: app.key)
         let cached = try await torbox.cached([stream.hash]).contains(stream.hash.lowercased())

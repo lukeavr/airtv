@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class LocalStore {
-    static let shared = LocalStore()
+    /// The one of the profile on the screen.
+    static var shared: LocalStore { Homes.shared.current.local }
+    @ObservationIgnored private let home: Home
 
     private struct Saved: Codable {
         var library = LocalLibrary()
@@ -23,15 +25,14 @@ final class LocalStore {
         }
     }
 
-    /// Whose library this is. On a TV, each profile can have one of its own. Until there are profiles, everything belongs to the first.
     @ObservationIgnored private let name: String
 
     // This must not use the other stores, which ask for the library while they are being made.
-    private init(profile: String = "1") {
-        let name = "local-library-\(profile)"
+    init(_ home: Home) {
+        let name = "local-library-\(home.id)"
         var saved = Self.load(name) ?? Saved()
         saved.library.prune(now: Self.now)
-        self.name = name
+        (self.home, self.name) = (home, name)
         self.saved = saved
     }
 
@@ -53,7 +54,7 @@ final class LocalStore {
         let new = entries.filter { saved.library.put($0) }
         guard !new.isEmpty else { return [] }
         save()
-        TitleStore.shared.localChanged()
+        home.titles.localChanged()
         return new
     }
 
@@ -67,8 +68,8 @@ final class LocalStore {
 
     private func changed(_ entries: [LocalEntry]) {
         save()
-        TitleStore.shared.localChanged()
-        TVModel.shared.sendLocal(entries)
+        home.titles.localChanged()
+        home.tv.sendLocal(entries)
     }
 
     private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
