@@ -56,6 +56,8 @@ struct StremioChoice: Equatable {
     var name: String
     var season: Int?
     var episode: Int?
+    /// The addon whose stream is taken at once, when it has one.
+    var provider: String? = nil
 
     /// The current episode of a show in the library. Without one, the addons pick the show's first episode.
     static func of(_ card: TitleCard?, place: TitleCard.Place?) -> StremioChoice? {
@@ -84,7 +86,8 @@ private struct StremioChoiceSheet: ViewModifier {
     func body(content: Content) -> some View {
         content
             .stremioSheet(isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
-                          id: choice?.title, name: choice?.name ?? "", season: choice?.season, episode: choice?.episode) { video in
+                          id: choice?.title, name: choice?.name ?? "", season: choice?.season, episode: choice?.episode,
+                          preferProvider: choice?.provider) { video in
                 choice = nil
                 navigation.play(video)
             }

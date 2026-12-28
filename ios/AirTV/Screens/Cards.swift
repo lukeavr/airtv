@@ -153,11 +153,107 @@ struct VersionButtons: View {
     }
 }
 
+/// One card of Continue Watching.
+struct ShelfCard: View {
+    var item: ShelfItem
+
+    var body: some View {
+        switch item {
+        case .video(let video, let isNext): ContinueCard(video: video, isNext: isNext)
+        case .missing(let next): NextEpisodeCard(next: next)
+        }
+    }
+}
+
+/// The next episode of a show, when the library does not have it. It is found in the same way as by the player's Next episode button.
+private struct NextEpisodeCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    var next: UpNextEpisode
+    @State private var choice: StremioChoice?
+    @State private var showsProblem = false
+
+    var body: some View {
+        let titles = TitleStore.shared
+        let card = titles.catalogue.cards.first { !$0.isCollection && $0.summary?.id == next.title }
+        let name = card?.name ?? next.name
+        let release = next.release.flatMap { $0.isOut(Date.now.timeIntervalSince1970 * 1000) ? nil : $0 }
+        Button {
+            if release != nil { open(card) } else if StremioStore.shared.isReady { choice = streams(name) } else { showsProblem = true }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Picture(url: (card?.summary?.backdrop ?? next.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
+                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay(alignment: .bottom) {
+                    if let release {
+                        ShelfLine(isPlayable: false) { Text(release.text()).lineLimit(1).minimumScaleFactor(0.7) }
+                    } else {
+                        ShelfLine { Text("Next episode") }
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Go to show", systemImage: "tv") { open(card) }
+            StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
+            Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
+        }
+        .stremioChoice($choice)
+        .alert("Next episode", isPresented: $showsProblem) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The next episode is not in your library, and no Stremio addons are set up.")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func open(_ card: TitleCard?) {
+        Task {
+            if card == nil { await TitleStore.shared.learn(next.title) }
+            navigation.path.append(.title(card?.id ?? next.title.description))
+        }
+    }
+
+    private func streams(_ name: String) -> StremioChoice {
+        StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode, provider: StremioStore.shared.provider(for: next.title))
+    }
+}
+
+/// The line over the bottom of a picture in Continue Watching.
+private struct ShelfLine<Content: View>: View {
+    var isPlayable = true
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if isPlayable { Image(systemName: "play.fill") }
+            content
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.white)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
 /// Something to continue, with its picture.
-struct ContinueCard: View {
+private struct ContinueCard: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     var video: Video
+    /// The next episode of a show, rather than a video that was started.
+    var isNext: Bool
 
     var body: some View {
         let titles = TitleStore.shared.catalogue
@@ -172,20 +268,13 @@ struct ContinueCard: View {
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(alignment: .bottom) {
-                    if let record = app.positions[video.id] {
-                        HStack(spacing: 10) {
-                            Image(systemName: "play.fill")
-                            if record.next == true {
-                                Text("Next episode")
-                            } else {
-                                ProgressLine(share: record.share)
-                                Text(timeLeft(record.timeLeft))
-                            }
+                    if isNext {
+                        ShelfLine { Text("Next episode") }
+                    } else if let record = app.positions[video.id] {
+                        ShelfLine {
+                            ProgressLine(share: record.share)
+                            Text(timeLeft(record.timeLeft))
                         }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(12)
-                        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
                     }
                 }
                 .clipShape(.rect(cornerRadius: 14))

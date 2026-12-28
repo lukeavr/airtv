@@ -174,8 +174,14 @@ struct TraktClient: Sendable {
             var paused_at: String?
         }
 
+        struct Shows: Decodable {
+            var hidden_at: String?
+            var dropped_at: String?
+        }
+
         var movies: Times
         var episodes: Times
+        var shows: Shows?
     }
 
     private struct Numbers: Decodable { var tmdb: Int? }
@@ -190,6 +196,7 @@ struct TraktClient: Sendable {
         var season: Int
         var number: Int
         var runtime: Double?
+        var first_aired: String?
     }
 
     /// A play, or a place where a video was left.
@@ -226,6 +233,7 @@ struct TraktClient: Sendable {
         let now = try await get(Activities.self, "sync/last_activities", token: token)
         let plays = "\(now.movies.watched_at ?? "") \(now.episodes.watched_at ?? "")"
         let paused = "\(now.movies.paused_at ?? "") \(now.episodes.paused_at ?? "")"
+        state.showsChanged = "\(now.shows?.hidden_at ?? "") \(now.shows?.dropped_at ?? "")"
         let hasNewPlays = everything || plays != state.playsChanged
         if hasNewPlays {
             var new = everything ? [:] : state.plays
@@ -257,6 +265,88 @@ struct TraktClient: Sendable {
             }
             if entries.isEmpty || !everything && !isNew { return }
         }
+    }
+
+    private struct Next: Decodable {
+        struct Show: Decodable {
+            var title: String?
+            var ids: Numbers
+        }
+
+        struct Progress: Decodable {
+            var last_watched_at: String?
+            var next_episode: Episode?
+        }
+
+        var show: Show
+        var progress: Progress
+
+        var episode: UpNextEpisode? {
+            guard let number = show.ids.tmdb, let next = progress.next_episode else { return nil }
+            return UpNextEpisode(
+                show: number, name: show.title ?? "", season: next.season, episode: next.number, time: TraktClient.time(progress.last_watched_at) ?? 0,
+                release: TraktClient.time(next.first_aired).flatMap { $0 > Date.now.timeIntervalSince1970 * 1000 ? Release(time: $0) : nil }
+            )
+        }
+    }
+
+    private static let upNextPage = 100
+    private static let upNextPages = 10
+
+    /// The next episode of every show being watched. Trakt's own apps ask the same question for their Continue Watching shelf.
+    func upNext(_ token: String) async throws -> [UpNextEpisode] {
+        var (all, shows): ([UpNextEpisode], Set<Int>) = ([], [])
+        // Trakt does not say how many pages there are, so reading stops at an empty one.
+        for page in 1...Self.upNextPages {
+            let entries = try await get(
+                [Lossy<Next>].self, "sync/progress/up_next_nitro", ["intent": "continue", "page": "\(page)", "limit": "\(Self.upNextPage)"], token: token
+            )
+            if entries.isEmpty { break }
+            for next in entries.compactMap({ $0.value?.episode }) where shows.insert(next.show).inserted { all.append(next) }
+        }
+        return all
+    }
+
+    private struct Found: Decodable {
+        struct Show: Decodable {
+            struct IDs: Decodable { var trakt: Int }
+            var ids: IDs
+        }
+
+        var show: Show?
+    }
+
+    /// When an episode comes out, or nil when Trakt does not know.
+    func release(_ show: Int, _ place: TitleCard.Place, _ token: String) async throws -> Double? {
+        // Trakt's pages of a show go by its own number.
+        guard let id = try await get([Lossy<Found>].self, "search/tmdb/\(show)", ["type": "show"], token: token).lazy.compactMap({ $0.value?.show?.ids.trakt }).first else { return nil }
+        let reply = try await call(TraktRequest(path: "shows/\(id)/seasons/\(place.season)/episodes/\(place.episode)", query: ["extended": "full"]), token, allowing: [404])
+        guard reply.status == 200 else { return nil }
+        guard let episode = try? JSONDecoder().decode(Episode.self, from: reply.data) else { throw TraktFailure.noAnswer }
+        return Self.time(episode.first_aired)
+    }
+
+    private struct Hidden: Decodable {
+        var hidden_at: String?
+        var show: Next.Show?
+    }
+
+    /// The shows that were hidden or dropped on Trakt, with when that was.
+    func dropped(_ token: String) async throws -> [Int: Double] {
+        var all: [Int: Double] = [:]
+        for section in ["progress_watched", "dropped"] {
+            for page in 1...Self.upNextPages {
+                let entries = try await get(
+                    [Lossy<Hidden>].self, "users/hidden/\(section)", ["type": "show", "page": "\(page)", "limit": "\(Self.upNextPage)"], token: token
+                )
+                if entries.isEmpty { break }
+                for entry in entries.compactMap(\.value) {
+                    guard let show = entry.show?.ids.tmdb else { continue }
+                    all[show] = max(Self.time(entry.hidden_at) ?? 0, all[show] ?? 0)
+                }
+            }
+        }
+        return all
     }
 
     // MARK: Telling Trakt

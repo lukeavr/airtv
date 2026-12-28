@@ -307,6 +307,71 @@ test('the next episode after a play added elsewhere shows in Continue Watching',
   await until('the card to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="continue:torrent:7:2"]')));
 });
 
+test('the next episodes come from Up Next, also while rewatching', async () => {
+  const card = (id) => tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`)?.textContent, id);
+  const time = Date.now() + 200000;
+  // Watched long ago, so AirTV's own rule would never offer it.
+  ipad.received.length = 0;
+  ipad.send('upnext', {
+    read: Date.now() - 1000,
+    hidden: {},
+    episodes: [{ show: 7, name: 'Sea Life', season: 1, episode: 2, time }, { show: 9, name: 'Sea Shore', season: 1, episode: 2, time: time - 1 }, { show: 'bad' }],
+  });
+  await until('the next episode in the library', () => card('next:7'));
+  assert.match(await card('next:7'), /S1 E2, Next episode$/);
+  assert.match(await card('next:9'), /Sea Shore.*not in TorBox/);
+  // An older reading changes nothing.
+  ipad.send('upnext', { read: 5, hidden: {}, episodes: [] });
+  // It plays from the start, because it was watched before.
+  await tv.page.evaluate(() => document.querySelector('[data-id="next:7"]').click());
+  const state = await ipad.next('state', (body) => body.status === 'playing', 15000);
+  assert.equal(state.file, 'torrent:7:2');
+  assert.ok(state.position < 10, 'from the start');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await until('the library', () => card('next:9'));
+
+  // Finished here, so Trakt's answer is old.
+  ipad.send('positions', {
+    records: [{ file: 'torrent:7:2', title: 'Sea Life S1 E2', folder: 'Sea Life', position: 0, duration: 600, watched: true, changed: Date.now(), device: '' }],
+  });
+  ipad.send('upnext', { read: Date.now() - 500, hidden: {}, episodes: [{ show: 7, name: 'Sea Life', season: 1, episode: 2, time: Date.now() - 60000 }, { show: 9, name: 'Sea Shore', season: 1, episode: 2, time: time - 1 }] });
+  await until('the old answer to go', async () => !(await card('next:7')));
+
+  // Removing one tells every device, and a later play brings it back.
+  await tv.page.evaluate(() => document.querySelector('[data-id="next:9"]').dispatchEvent(new CustomEvent('hold')));
+  await until('its menu', async () => (await tv.text()).includes('Remove from Continue Watching'));
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent.includes('Remove from')).click());
+  const told = await ipad.next('upnext', (body) => body.hidden[9]);
+  assert.equal(told.hidden[9], time - 1);
+  await until('the card to go', async () => !(await card('next:9')));
+  ipad.send('upnext', { read: Date.now(), hidden: {}, episodes: [{ show: 9, name: 'Sea Shore', season: 1, episode: 2, time }] });
+  await until('the card to return', () => card('next:9'));
+  // Not out yet: the date takes the place of the usual text, and choosing it opens the show.
+  const release = Date.now() + 40 * 86400000;
+  await sleep(5);
+  ipad.send('upnext', { read: Date.now(), hidden: {}, episodes: [
+    { show: 9, name: 'Sea Shore', season: 1, episode: 2, time, release: { time: release } },
+    { show: 10, name: 'Sea Wall', season: 2, episode: 1, time, release: { day: '2999-01-05' } },
+    { show: 11, name: 'Sea Salt', season: 2, episode: 1, time, release: {} },
+    { show: 12, name: 'Sea Bird', season: 2, episode: 1, time, release: { time: Date.now() - 1000 } },
+  ] });
+  const shown = await tv.page.evaluate((time) => {
+    const date = new Date(time);
+    const two = (value) => `${value}`.padStart(2, '0');
+    return `S1 E2, Releasing on ${date.getFullYear()}/${two(date.getMonth() + 1)}/${two(date.getDate())} at ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }, release);
+  await until('the release date', async () => (await card('next:9'))?.endsWith(shown));
+  assert.match(await card('next:10'), /S2 E1, Releasing on 2999\/01\/05$/);
+  assert.match(await card('next:11'), /S2 E1, Release date not known$/);
+  assert.match(await card('next:12'), /S2 E1, Next episode, not in TorBox$/);
+  if (process.env.SHOT) await tv.page.screenshot({ path: process.env.SHOT });
+  // Signing out of Trakt forgets the list.
+  await sleep(5);
+  ipad.send('upnext', { read: Date.now(), hidden: {} });
+  await until('no next episodes', async () => !(await card('next:9')));
+});
+
 test('holding OK marks episodes, seasons and shows as watched', async () => {
   const hold = async (id) => {
     await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);
@@ -969,6 +1034,26 @@ test('the credits of an episode with no next one say Skip credits, and Next epis
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('a next episode that is not in TorBox comes from the addon its show came from last', async () => {
+  // Another episode than before, so that TorBox does not have its torrent yet.
+  addon.streams['tt0000009:1:3'] = [
+    { name: 'Other\n2160p', title: 'Sea Shore 2160p\n👤 90 💾 9 GB', infoHash: '13dd34fea0ff15a451c1723062a901aa3a0ad459', behaviorHints: { filename: 'Sea.Shore.S01E03.mkv' } },
+  ];
+  ipad.send('upnext', { read: Date.now(), hidden: {}, episodes: [{ show: 9, name: 'Sea Shore', season: 1, episode: 3, time: Date.now() }] });
+  await until('the card', () => tv.page.evaluate(() => !!document.querySelector('[data-id="next:9"]')));
+  box.added.length = 0;
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="next:9"]').click());
+  const next = await ipad.next('state', (body) => body.status === 'playing', 25000);
+  assert.equal(next.title, 'Sea Shore, S1 E3');
+  assert.equal(box.added.length, 1, 'the stream was taken without choosing');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await sleep(5);
+  ipad.send('upnext', { read: Date.now(), hidden: {} });
+  await until('the card to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="next:9"]')));
 });
 
 test('Next episode shows without skip times when there is a later episode, and not on the last one', async () => {

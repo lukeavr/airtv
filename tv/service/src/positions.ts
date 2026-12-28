@@ -75,11 +75,12 @@ export class Positions {
       .map(({ received, extras, ...record }) => record);
   }
 
-  continueWatching(): Card[] {
+  /** `knowsNext` is whether Trakt's Up Next says which episodes come next. */
+  continueWatching(knowsNext = false): Card[] {
     return this.newest()
-      .filter((record) => !record.watched && (record.position >= 60 || record.next))
+      .filter((record) => !record.watched && (record.position >= 60 || (record.next && !knowsNext)))
       .slice(0, CARDS)
-      .map(({ file, title, folder, position, duration, next }) => ({ file, title, folder, position, duration, next }));
+      .map(({ file, title, folder, position, duration, changed, next }) => ({ file, title, folder, position, duration, changed, next: knowsNext ? undefined : next }));
   }
 
   /** Everything known, for the marks in the library. */

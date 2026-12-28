@@ -32,6 +32,14 @@ final class TraktStore {
     private static let readAllAfter: TimeInterval = 7 * 24 * 60 * 60
     private static let returnAfter: TimeInterval = 5 * 60
     private static let renewBefore: TimeInterval = 60 * 60
+    /// Shows that are looked up at most to find what is not out yet.
+    private static let upcomingLookups = 40
+    /// Release dates can move, so they are read again after a day.
+    private static let releaseLife = 24 * 60 * 60 * 1000.0
+    /// The Movie Database's day can be earlier than Trakt's moment.
+    private static let releaseSlack = 7 * 24 * 60 * 60 * 1000.0
+    /// New episodes come out without anything changing in the account.
+    private static let upNextLife: Double = 60 * 60 * 1000
     private static let lookEvery: TimeInterval = 2
     /// After Trakt could not be told what plays.
     private static let lookAgainAfter: TimeInterval = 30
@@ -56,7 +64,10 @@ final class TraktStore {
             keep(tokens)
             let user = (try? await client.userName(tokens.access)) ?? ""
             // The same account carries on with what it was told before.
-            if user.isEmpty || user != name { state = TraktState() }
+            if user.isEmpty || user != name {
+                state = TraktState()
+                AppModel.shared.forgetUpNext()
+            }
             (name, problem) = (user, nil)
             UserDefaults.standard.set(user, forKey: "traktName")
             log("Trakt: signed in")
@@ -117,6 +128,7 @@ final class TraktStore {
         (name, synced, state) = ("", nil, TraktState())
         UserDefaults.standard.removeObject(forKey: "traktName")
         SavedFile<TraktState>("trakt").delete()
+        AppModel.shared.forgetUpNext()
     }
 
     func clear() {
@@ -250,9 +262,11 @@ final class TraktStore {
         try Task.checkCancellation()
         remember(new)
 
+        defer { if isSignedIn { remember(new) } }
+        try await readUpNext(client, &new, token)
         let catalogue = TitleStore.shared.catalogue
         let merge = await Task.detached(priority: .utility) { TraktMerge(catalogue) }.value
-        let records = merge.fromTrakt(new, AppModel.shared.positions)
+        let records = merge.fromTrakt(new, AppModel.shared.positions, knowsNext: AppModel.shared.upNext.episodes != nil)
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
@@ -263,11 +277,111 @@ final class TraktStore {
         let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
             device != own && (device != tv?.name || tv?.trakt == true)
         }
-        defer { if isSignedIn { remember(new) } }
         try await client.tell(news, &new, token)
+        // A play from here moves its show on.
+        if !news.plays.isEmpty { try await readUpNext(client, &new, token, always: true) }
         waits = news.isWaiting
         if !records.isEmpty || !news.isEmpty {
             log("Trakt: \(records.count) records taken in. Sent \(news.plays.count) plays and \(news.progress.count) places, removed \(news.removed.count) places")
+        }
+    }
+
+    /// Reads Up Next when it can have changed. Without an answer, the last list stays, and everything else goes on.
+    private func readUpNext(_ client: TraktClient, _ state: inout TraktState, _ token: String, always: Bool = false) async throws {
+        let (app, titles, now) = (AppModel.shared, TitleStore.shared, (Date.now.timeIntervalSince1970 * 1000).rounded())
+        let isOld = app.upNext.episodes == nil || now - app.upNext.read > Self.upNextLife
+        guard always || isOld || state.upNextFor != state.changes else { return }
+        do {
+            var episodes = try await client.upNext(token)
+            // An earlier episode that was played last decides. What follows it is found as by the player's Next episode button.
+            var isComplete = true
+            let last = state.lastPlays
+            for index in episodes.indices {
+                let next = episodes[index]
+                guard let play = last[next.show], play.place.isBefore(next.place) else { continue }
+                switch await EpisodeLookup.nextResult(next.title, play.place, using: titles) {
+                case .known(let after): episodes[index] = next.overridden(by: play, after: after)
+                case .unknown: isComplete = false
+                }
+            }
+            // Shows that Trakt does not list, but that were gone back to: finished ones, and ones with a later episode left partway.
+            let gone = try await dropped(client, token)
+            for show in state.returns(besides: Set(episodes.map(\.show)), started: app.startedShows, dropped: gone, now: now).prefix(Positions.continueLimit) {
+                let id = TitleID(.show, show.show)
+                guard case .known(let after) = await EpisodeLookup.nextResult(id, show.play.place, using: titles), let name = await titles.learn(id)?.name else {
+                    isComplete = false
+                    continue
+                }
+                if let next = show.next(name, after: after) { episodes.append(next) }
+            }
+            // Shows without another episode that is out: the next one is shown with its date.
+            let coming = try await upcoming(client, &state, token, besides: episodes, dropped: gone, now: now)
+            episodes += coming
+            let changed = episodes.count { $0.listed != nil }
+            let added = episodes.count { $0.added == true }
+            let known = Set(titles.catalogue.cards.compactMap { $0.summary?.id })
+            // Only the newest ones fit on the shelf.
+            let missing = episodes.indices.filter { !known.contains(episodes[$0].title) }.sorted { episodes[$0].time > episodes[$1].time }
+            for index in missing.prefix(Positions.continueLimit) { episodes[index].backdrop = await titles.learn(episodes[index].title)?.backdrop }
+            try Task.checkCancellation()
+            guard isSignedIn else { throw CancellationError() }
+            if app.merge(UpNextList(episodes: episodes, read: now)) { TVModel.shared.sendUpNext() }
+            // Asked again at the next sync when The Movie Database did not answer.
+            state.upNextFor = isComplete ? state.changes : nil
+            let again = episodes.filter { next in
+                titles.catalogue.cards.contains { $0.summary?.id == next.title && $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
+            }
+            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode, \(added) added, \(coming.count) not out yet")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            log("Trakt: Up Next could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+        }
+    }
+
+    /// The next episodes of shows that have been watched as far as they are out. Only those that can fit on the shelf are looked up.
+    private func upcoming(
+        _ client: TraktClient, _ state: inout TraktState, _ token: String, besides episodes: [UpNextEpisode], dropped: [Int: Double], now: Double
+    ) async throws -> [UpNextEpisode] {
+        let titles = TitleStore.shared
+        let times = episodes.map(\.time).sorted(by: >)
+        let oldest = times.count >= Positions.continueLimit ? times[Positions.continueLimit - 1] : 0
+        var (all, releases): ([UpNextEpisode], [String: TraktState.KnownRelease]) = ([], [:])
+        for show in state.caughtUp(besides: Set(episodes.map(\.show)), dropped: dropped).prefix(Self.upcomingLookups) where show.play.time >= oldest {
+            guard all.count < Positions.continueLimit else { break }
+            let id = TitleID(.show, show.show)
+            // Most shows are over, or their next episode is not listed yet.
+            guard case .known(let after?) = await EpisodeLookup.nextResult(id, show.play.place, using: titles), let name = await titles.learn(id)?.name else { continue }
+            let day = await titles.episodeList(id, season: after.season)?.first { $0.number == after.episode }?.aired
+            // Long out, so Trakt counts the episodes of this show in another way.
+            if let day, day < String(TraktClient.text(now - Self.releaseSlack).prefix(10)) { continue }
+            let key = TraktItem(title: id, place: after).key
+            var known = state.releases?[key]
+            if known.map({ now - $0.read > Self.releaseLife }) ?? true {
+                do {
+                    known = .init(time: try await client.release(show.show, after, token), read: now)
+                } catch {
+                    try Task.checkCancellation()
+                    log("Trakt: a release date could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+                }
+            }
+            if let known { releases[key] = known }
+            guard let release = Release.upcoming(time: known?.time, day: day, now: now) else { continue }
+            all.append(UpNextEpisode(show: show.show, name: name, season: after.season, episode: after.episode, time: show.play.time, added: true, release: release))
+        }
+        state.releases = releases
+        return all
+    }
+
+    /// Up Next does not depend on this answer, so it goes on without one.
+    private func dropped(_ client: TraktClient, _ token: String) async throws -> [Int: Double] {
+        do {
+            return try await client.dropped(token)
+        } catch {
+            try Task.checkCancellation()
+            log("Trakt: dropped shows could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+            return [:]
         }
     }
 

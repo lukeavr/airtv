@@ -20,6 +20,12 @@ struct TraktState: Codable, Equatable, Sendable {
         var time: Double
     }
 
+    struct KnownRelease: Codable, Equatable, Sendable {
+        /// Nil when Trakt does not know it.
+        var time: Double?
+        var read: Double
+    }
+
     struct Left: Codable, Equatable, Sendable {
         var share: Double
         var time: Double
@@ -35,8 +41,17 @@ struct TraktState: Codable, Equatable, Sendable {
     /// Trakt's own times of the last change, to see whether anything is new.
     var playsChanged: String?
     var pausedChanged: String?
+    /// When a show was last hidden or dropped on Trakt.
+    var showsChanged: String?
+    /// The changes that Up Next was last read for.
+    var upNextFor: String?
+    /// What Trakt said about episodes that may not be out yet, by their key.
+    var releases: [String: KnownRelease]?
     /// When every play was last read. In between, only new ones are.
     var allRead: Date?
+
+    /// Changes whenever Up Next can have changed. The number is of AirTV's own rules, so that an update reads it again.
+    var changes: String { "3 \(playsChanged ?? "") \(showsChanged ?? "")" }
 
     mutating func told(_ step: TraktLive.Step, at time: Date) {
         guard case .pause(let look) = step else { return }
@@ -130,8 +145,8 @@ struct TraktMerge: Sendable {
 
     // MARK: From Trakt
 
-    /// Records that are newer on Trakt than here.
-    func fromTrakt(_ state: TraktState, _ positions: Positions) -> [PositionRecord] {
+    /// Records that are newer on Trakt than here. `knowsNext` is whether Trakt's Up Next says which episodes come next.
+    func fromTrakt(_ state: TraktState, _ positions: Positions, knowsNext: Bool = false) -> [PositionRecord] {
         var (done, new): (Set<FileID>, [PositionRecord]) = ([], [])
         for (item, videos) in files where state.plays[item.key] != nil || state.paused[item.key] != nil {
             let old = newest(item, positions)
@@ -158,7 +173,9 @@ struct TraktMerge: Sendable {
                 new.append(record)
             }
         }
-        // The next episode to watch after the latest play of a show, as Trakt's own Continue Watching shows it.
+        // Up Next also knows about rewatching, and never changes what has been watched.
+        if knowsNext { return new }
+        // Until Up Next has been read: the next episode in the library after the latest play of a show.
         for card in catalogue.cards {
             guard card.kind == .show, !card.isCollection, let title = card.summary?.id, card.id == title.description else { continue }
             let prefix = "\(title.description)/"

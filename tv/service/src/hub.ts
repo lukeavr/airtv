@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
-import type { AppEvent, AppReport } from '../../../shared/internal';
+import type { AppEvent, AppReport, NextCard } from '../../../shared/internal';
 import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { itemOf, type Library } from './library';
@@ -9,6 +9,7 @@ import { log } from './log';
 import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
 import type { Look, Trakt } from './trakt';
+import type { UpNext } from './upnext';
 
 const PORTS = [8766, 8767, 8768, 8769, 8770];
 const CODE_LIFE = 2 * 60 * 1000;
@@ -55,6 +56,7 @@ export class Hub {
     private config: Config,
     private positions: Positions,
     private library: Library,
+    private upNext: UpNext,
     private storage: string,
     private appVersion: string,
     private saveConfig: () => void,
@@ -161,6 +163,10 @@ export class Hub {
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
+      case 'upnext':
+        if (!this.upNext.merge(body)) return;
+        this.sendSnapshot();
+        return this.broadcast('upnext', this.upNext.list, link);
       case 'positions':
         return this.receivePositions(link, body.records);
       case 'tv.rename':
@@ -195,6 +201,7 @@ export class Hub {
       id,
     );
     this.sendPositions(link, this.positions.receivedSince(Number(body.lastSync) || 0));
+    if (this.upNext.list.read) this.send(link, 'upnext', this.upNext.list);
   }
 
   private handOff(link: Link, body: Handoff, id: string): void {
@@ -230,6 +237,25 @@ export class Hub {
     if (!accepted.length) return;
     this.sendSnapshot();
     for (const other of this.links) if (other.deviceId && other !== link) this.sendPositions(other, accepted);
+  }
+
+  /** Leaves a show out of Continue Watching, on every device, until another episode of it is played. */
+  hideNext(show: number): void {
+    if (!this.upNext.hide(show)) return;
+    this.sendSnapshot();
+    this.broadcast('upnext', this.upNext.list);
+  }
+
+  /** The next episodes for Continue Watching, with the addon that each show came from last. */
+  private nextCards(): NextCard[] | undefined {
+    const sources = Object.entries(this.config.sources ?? {})
+      .map(([file, source]) => ({ item: itemOf(source), provider: source.provider, record: this.positions.get(file) }))
+      .sort((a, b) => (b.record?.changed ?? 0) - (a.record?.changed ?? 0));
+    return this.upNext.shown
+      // The library says so for its own videos. Trakt hears of an episode a moment after it was finished here.
+      ?.filter(({ show, season, episode, time }) => !sources.some(({ item, record }) =>
+        item?.kind === 'show' && item.number === show && item.season === season && item.episodes[0] === episode && !!record?.watched && record.changed > time))
+      .map((next) => ({ ...next, provider: sources.find(({ item, provider }) => provider && item?.kind === 'show' && item.number === next.show)?.provider }));
   }
 
   mark(files: { file: string; title: string; folder: string }[], watched: boolean): void {
@@ -367,6 +393,7 @@ export class Hub {
       this.config.torboxKey = '';
       this.config.stremio = [];
       this.library.clear();
+      this.upNext.clear();
       this.trakt?.signOut();
     }
     this.saveConfig();
@@ -453,13 +480,15 @@ export class Hub {
   }
 
   private sendSnapshot(): void {
+    const upNext = this.nextCards();
     this.app?.({
       event: 'snapshot',
       tvName: this.config.tvName,
-      cards: this.positions.continueWatching(),
+      cards: this.positions.continueWatching(!!upNext),
       hasKey: this.config.torboxKey !== '',
       library: this.library.version,
       stremio: this.config.stremio ?? [],
+      upNext,
     });
   }
 }

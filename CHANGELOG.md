@@ -1,5 +1,42 @@
 # Changelog
 
+## Episodes that are not out yet (version 12.11)
+
+### What changed
+
+- When you have watched everything of a show that is out, Continue Watching has its next episode with **Releasing on 2027/01/05 at 21:00**, on the iPad, iPhone and TV. The time is in the device’s time zone.
+- The moment comes from Trakt. When it has none, the day comes from The Movie Database. Without either, the card says **Release date not known**.
+- Choosing such a card opens the show.
+
+### Test steps
+
+1. Install both apps, because the TV app has changed too.
+2. Mark the latest episode of a running show as watched and pull down in the library. Its next episode appears with its date.
+3. Compare the date and time with Trakt’s site, and check that the TV has the same card.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
+## Shows that Up Next lacks (version 12.10)
+
+### What changed
+
+- An episode left partway no longer holds its show’s card after you watch an earlier one. With S3 E12 left partway and S3 E8 watched last, the card shows S3 E9. S3 E12 keeps its place.
+- A finished show that you start again gets a card, for up to 90 days after its last play. Dropping it on Trakt removes it.
+- Settings, Trakt, **Up Next** marks these shows with **added by AirTV**.
+- Removing a next episode that is not in TorBox also forgets where the show’s other episodes were left, so that none takes its place. This is the only change in the TV app.
+
+### Test steps
+
+1. Leave a later episode of a show partway, then mark an earlier one as watched on Trakt. After **Sync now**, the card shows the one after it.
+2. Mark an early episode of a show you have finished as watched. Its next episode appears in Continue Watching.
+3. Check that the TV shows the same cards.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
 ## Questions that open in the wrong place on the iPad
 
 ### What changed
@@ -103,6 +140,49 @@ A73 to A77 in the functional spec.
 ### What has not run on a device
 
 Nothing in this version has run on an iPad, iPhone or TV yet. The rules were tried on a computer with real subtitles from the service. The TV checks ran against a simulated TV.
+
+## An earlier episode overrides Up Next (version 12.7)
+
+### What changed
+
+- When the last play of a show in Trakt’s history is an earlier episode than the one Up Next has, Continue Watching shows the episode after that play. With S1 E11 watched last, that is S1 E12, or S2 E1 after the end of the season, instead of S3 E4. Marks by hand count too.
+- It uses Trakt’s history rather than each device’s own, so the iPad, iPhone and TV agree.
+- Settings, Trakt, **Up Next** also says which episode Trakt has, when it is another one.
+
+### Test steps
+
+1. Pick a show that is well along in Up Next, and mark an early episode as watched. After a few seconds its card shows the episode after it.
+2. Mark the last episode of a season: the card shows the first one of the next season.
+3. Play or mark the furthest episode again: the card follows Trakt again.
+
+The TV app is the same as in version 12.6. The TV gets the result from the iPad or iPhone.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
+## Up Next in Continue Watching (version 12.6)
+
+### What changed
+
+- Trakt’s Up Next list now decides the next episode of each show in Continue Watching, on the iPad, iPhone and TV. A show you are rewatching gets its next episode too, if Trakt lists it, and watched episodes keep their mark.
+- A next episode that is not in TorBox has a card as well. Choosing it goes the same way as the player’s Next episode button, which itself is unchanged.
+- Remove from Continue Watching leaves a show out on every device until another episode of it is played. Nothing changes on Trakt.
+- Settings, Trakt, **Up Next** lists what Trakt returned, to compare with Trakt’s own app.
+- Places in videos you started work as before. Until Up Next has been read once, the rule of version 12.5 applies.
+
+### Test steps
+
+1. Open Settings, tap **Sync now**, then **Up Next**. Compare it with Continue Watching in Trakt’s app, and look for a show you are rewatching.
+2. That show is in Continue Watching with **Next episode**. Its episodes keep their watched marks.
+3. Choose a card that says **not in TorBox**, on the iPad and on the TV: it opens like the player’s Next episode button.
+4. Remove a next episode on the TV. It goes from the iPad and iPhone too, and returns after you play another episode of the show.
+
+Install both apps. With the older TV app, the TV keeps its own list.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
 
 ## Continue Watching after a Trakt play (version 12.5)
 

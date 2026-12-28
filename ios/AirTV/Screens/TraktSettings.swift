@@ -19,6 +19,9 @@ struct TraktSettings: View {
                     }
                     Button("Sync now") { Task { await trakt.syncNow() } }
                 }
+                if let next = AppModel.shared.upNext.episodes {
+                    NavigationLink(value: Route.upNext) { LabeledContent("Up Next", value: next.count == 1 ? "1 show" : "\(next.count) shows") }
+                }
                 if let problem = trakt.problem { Text(problem).foregroundStyle(.secondary) }
                 if let signedIn = tv.paired?.trakt {
                     LabeledContent(tv.name, value: signedIn ? "Signed in" : "Not signed in")
@@ -37,6 +40,36 @@ struct TraktSettings: View {
         } footer: {
             Text("Keeps your watch history and the places where you stopped in step with Trakt. It also looks up names that The Movie Database does not know. Your files and links are never sent.")
         }
+    }
+}
+
+/// What Trakt last answered for Up Next, to compare with the shelf in Trakt's own app.
+struct UpNextView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        List {
+            Section {
+                ForEach((app.upNext.episodes ?? []).sorted { $0.time > $1.time }) { next in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(next.name)
+                        Text(detail(next)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Every show in Trakt\u{2019}s Up Next, with its next episode. When you watched an earlier episode last, the one after that comes next. AirTV adds shows that you went back to and Trakt does not list, and next episodes that are not out yet. Continue Watching shows the newest ones, together with what you started.")
+            }
+        }
+        .navigationTitle("Up Next on Trakt")
+    }
+
+    private func detail(_ next: UpNextEpisode) -> String {
+        let cards = TitleStore.shared.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }
+        let isHere = cards.contains { !$0.versions(season: next.season, episode: next.episode).isEmpty }
+        let isWatched = cards.contains { $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
+        let isRemoved = app.upNext.shown?.contains(next) == false
+        return ["S\(next.season) E\(next.episode)", isHere ? nil : "not in TorBox", isWatched ? "watched before" : nil, next.listed.map { "Trakt has S\($0.season) E\($0.episode)" }, next.release?.text(), next.added == true ? "added by AirTV" : nil, isRemoved ? "removed by you" : nil]
+            .compactMap(\.self).joined(separator: ", ")
     }
 }
 

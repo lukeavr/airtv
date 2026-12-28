@@ -18,6 +18,7 @@ import { Subtitles } from './subtitles';
 import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
+import { UpNext } from './upnext';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
@@ -69,6 +70,7 @@ async function start(): Promise<Running> {
     settings,
     positions,
     library,
+    new UpNext(store, saved),
     store.kind,
     version,
     () => void store.save('config', settings),
@@ -163,6 +165,9 @@ method('library', ({ library }, { from }) => library.page(Number(from) || 0));
 
 /** Marks files as watched or not, in this order, so that the last one is the newest. */
 method('mark', ({ hub }, { files, watched }) => hub.mark(files, !!watched));
+
+/** Removes the next episode of a show from Continue Watching. */
+method('hideNext', ({ hub }, { show }) => hub.hideNext(Number(show)));
 
 method('watched', ({ positions }) => ({ watched: positions.all() }));
 

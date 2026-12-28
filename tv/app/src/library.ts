@@ -1,10 +1,10 @@
-import type { About, Card, ExploreQuery } from '../../../shared/internal';
+import type { About, Card, ExploreQuery, NextCard } from '../../../shared/internal';
 import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { languageLine } from '../../../shared/streams';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
-import { type Place, type Range, Titles } from './titles';
+import { type Place, type Range, releaseText, type ShelfItem, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
 
 /** What a page of the library can hold. */
@@ -75,6 +75,8 @@ export class LibraryScreens {
   /** Adds more titles to the page, when it has any. */
   private more?: () => void;
   cards: Card[] = [];
+  /** Trakt's Up Next, once an iPad or iPhone has read it. */
+  upNext?: NextCard[];
   tvName = '';
   addons: StremioAddon[] = [];
   /** What the addons page says about an addon that just answered or failed. */
@@ -446,7 +448,7 @@ export class LibraryScreens {
   private drawHome(): HTMLElement {
     const { list } = this.titles;
     const recent = [...list].sort((a, b) => b.added - a.added).slice(0, ROW);
-    const continuing = this.titles.continuing(this.cards);
+    const continuing = this.titles.shelf(this.cards, this.upNext);
     return this.screen(
       el('header', '', el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
       this.refreshLine(),
@@ -456,7 +458,7 @@ export class LibraryScreens {
         this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
         this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
       ]),
-      continuing.length > 0 && this.row('Continue Watching', continuing.map((card) => this.continueCard(card))),
+      continuing.length > 0 && this.row('Continue Watching', continuing.map((item) => ('card' in item ? this.continueCard(item.card) : this.nextCard(item)))),
       this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),
       ...(['show', 'movie', 'folder'] as const).map((kind) => {
         const all = list.filter((title) => title.kind === kind);
@@ -864,6 +866,63 @@ export class LibraryScreens {
     return node;
   }
 
+  /** The next episode of a show. One that is not in TorBox is found in the same way as by the player's Next episode button. */
+  private nextCard({ next, known }: Extract<ShelfItem, { next: NextCard }>): HTMLElement {
+    const place = { season: next.season, episode: next.episode };
+    const title = known?.title ?? this.showOf(next);
+    const release = known ? undefined : releaseText(next.release);
+    const press = () => {
+      if (known) return this.start(title, known.file, undefined, place);
+      if (release) return this.openShow(title);
+      if (this.canAddon(title)) return this.findStreams(title, place, undefined, { prefer: next.provider });
+      this.note = 'The next episode is not in your library, and no Stremio addons are set up.';
+      this.draw();
+    };
+    const node = button(
+      'still',
+      press,
+      el('span', 'picture', el('span', 'tile', title.name), title.backdrop && picture(title.backdrop, 'w780')),
+      el('span', 'name', title.name),
+      el('span', 'left', `S${next.season} E${next.episode}, ${release ?? `Next episode${known ? '' : ', not in TorBox'}`}`),
+    );
+    first(this.focusable(`next:${next.show}`, node));
+    return this.withMenu(node, () => (known ? this.showContinueMenu(title, known.file, place) : this.showNextMenu(title, next)));
+  }
+
+  /** The show in the library or from Explore, or one made from what Trakt says about it. */
+  private showOf({ show, name, backdrop }: NextCard): Title {
+    const id = `show:${show}`;
+    return this.titles.list.find((title) => title.id === id || title.id.startsWith(`${id}@`)) ?? this.explore.seen.get(id) ?? { id, kind: 'show', name, backdrop, added: 0, files: [] };
+  }
+
+  private openShow(title: Title): void {
+    if (!this.titles.get(title.id)) this.explore.seen.set(title.id, title);
+    this.open({ name: 'title', id: title.id });
+  }
+
+  /** What can be done with a next episode that is not in TorBox. */
+  private showNextMenu(title: Title, { season, episode }: NextCard): void {
+    this.show(`${title.name}, S${season} E${episode}`, () => [
+      this.item('Go to show', () => {
+        this.choosing = undefined;
+        this.openShow(title);
+      }),
+      this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, { season, episode })),
+      this.item('Remove from Continue Watching', () => {
+        this.choosing = undefined;
+        this.draw();
+        this.stopContinuing(title);
+      }),
+    ].filter(Boolean) as HTMLElement[]);
+  }
+
+  /** Forgets where the title's started files were left. A next episode that has been watched before keeps its mark. */
+  private stopContinuing(title: Title): void {
+    const show = Number(/^show:(\d+)/.exec(title.id)?.[1]);
+    if (show) void call(`${SERVICE}/hideNext`, { show });
+    this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false);
+  }
+
   private continueCard(card: Card): HTMLElement {
     const known = this.titles.of(card.file);
     const file = known?.file;
@@ -992,7 +1051,7 @@ export class LibraryScreens {
       title.files.length > 0 && this.item('TorBox', () => this.choose(title, place)),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
       ...this.markItems(title, range),
-      this.item('Remove from Continue Watching', () => this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false)),
+      this.item('Remove from Continue Watching', () => this.stopContinuing(title)),
     ].filter(Boolean) as HTMLElement[]);
   }
 
@@ -1006,7 +1065,7 @@ export class LibraryScreens {
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
       usual && this.item('Play from the beginning', () => this.start(title, usual, 0, place)),
       ...(usual ? this.markItems(title, range) : []),
-      usual && this.cards.some((card) => card.file === usual.file) && this.item('Remove from Continue Watching', () => this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false)),
+      usual && this.titles.shelf(this.cards, this.upNext).some((item) => ('card' in item ? item.card.file : item.known?.file.file) === usual.file) && this.item('Remove from Continue Watching', () => this.stopContinuing(title)),
     ].filter(Boolean) as HTMLElement[]);
   }
 

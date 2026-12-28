@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.9 (1.0 approved)**
+**Version 12.11 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -566,6 +566,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | tv.rename | iPad | The new TV name |
 | device.forget | iPad | Nothing; the TV removes the device that sent it |
 | `error` | Both | `code` |
+| `upnext` | Both | `episodes`, `read` and `hidden`: Trakt’s Up Next, with a `release` for episodes that are not out yet, when it was read, and the shows removed by hand. The newest reading wins. |
 | library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
 | `stremio.set` | iPad | addons: each one’s address and name |
 | `refresh` | TV | Nothing. Asks a paired iPad or iPhone to refresh its TorBox lists and Trakt history. Each refreshes once at a time. |
@@ -675,12 +676,20 @@ The Client ID and the sign-in are kept in the Keychain of that device, and each 
 | --- | --- |
 | A play that is newer than AirTV’s own record | Marked as watched, with Trakt’s date |
 | A place that is newer than AirTV’s own record | In Continue Watching. The place is that share of the video’s length. If AirTV does not know the length yet, it uses Trakt’s, so the place can be a little off. |
-| An episode of a show is played, wherever it was watched | The next episode the library has stands in Continue Watching, as Trakt’s own shelf does, until it is played or another play moves the show on. It is not sent back to Trakt as a place. |
+| A show is in Up Next | Its next episode stands in Continue Watching with **Next episode**, also when it was watched before. A watched mark stays. It is not sent back to Trakt as a place. |
 | A play is removed | Nothing changes, and AirTV does not add it again |
 
 - **Only titles found in The Movie Database** are shared, by their number there, with the season and episode. Everything else stays in AirTV.
 - **The newest action wins** for each movie and episode, whichever file it was.
 - **Rewatching.** A video you start again after finishing it is in Continue Watching, because AirTV decides this by itself. Trakt gets the place and later the new play. Its own page shows a finished show as finished, because rewatch progress there is for paying members.
+- **Up Next** is the list that Trakt’s own web app uses for its shelf. Each show has one card: the video you started, when that happened after the last play in Up Next or is the next episode itself, and otherwise the next episode. An episode finished in AirTV leaves at once, before Trakt has answered again. Continue Watching holds the 20 newest cards.
+- **An earlier episode overrides Up Next.** Trakt counts on from the furthest episode. If the show’s last play in Trakt’s history is an earlier one, its card shows the episode after that play: with S1 E11 watched last, S1 E12 or the first of season 2 instead of S3 E4. Marks by hand count, because they are plays on Trakt too. Specials do not count, and of episodes marked at the same moment the furthest does. The episode after comes from The Movie Database, as for the Next episode button. Until it answers, Trakt’s own next episode stays. Playing a later episode ends the override.
+- **Shows that Up Next lacks follow the same rule.** AirTV adds one when its last play in Trakt’s history is of an earlier episode than one you watched or left partway before. An episode left partway keeps its place, and gives way until you reach it or play it again. A finished show that you start again leaves the shelf 90 days after its last play, or when you hide or drop it on Trakt after that play. AirTV adds only episodes up to the furthest one you had reached, because later ones may not be out yet.
+- **A next episode that is not out yet** stands in Continue Watching when you have watched everything before it. The place of the play icon and **Next episode** has **Releasing on 2027/01/05 at 21:00**, in the time zone of the device. The episode comes from The Movie Database and its moment from Trakt. When Trakt has no moment, The Movie Database gives only the day, and without either the card says **Release date not known**. Choosing the card opens the show. Once the episode is out, the card is a usual next episode. An episode that neither site lists has no card, and one that is already in TorBox can be played as usual. AirTV looks at the 40 shows watched last, and reads each date again after a day.
+- **A next episode that is not in TorBox** says so on its card. Choosing it does what the player’s Next episode button does: the stream of the addon that the show’s last addon video came from is taken at once, and otherwise the streams are listed. Without addons, AirTV says that the episode is not in the library.
+- **Remove from Continue Watching** leaves the show out on every device until another episode of it is played. Nothing changes on Trakt.
+- **Until Up Next has been read once,** AirTV works out the next episode itself: the first one in the library after the last play. If a later reading fails, the last list stays.
+- **To compare with Trakt’s app,** Settings has **Up Next** under Trakt, with every show Trakt returned and its next episode.
 - **A file with several episodes** counts for all of them when it is finished. Its place is not shared.
 - **From the TV.** If the TV is not signed in to Trakt, what you watch there reaches Trakt when an iPad or iPhone that is signed in next connects to the TV. Plays keep their own date. Places get the time at which they are sent. What comes from Trakt goes to the TV in the same way.
 
@@ -716,7 +725,7 @@ From build 0.14, Trakt shows what is playing on this device, or on the TV while 
 - A second after a video closes, and a few seconds after a mark or after the TV stops
 - When you pull down in the library, or tap **Sync now** in Settings
 
-AirTV first asks Trakt whether anything has changed, and reads only new plays. Everything is read again once a week, which finds plays added with an old date. Changes are sent at most once a second, as Trakt asks. If Trakt is busy or offline, nothing is lost, and the next sync sends it. Syncing waits until **Finding details** has finished.
+AirTV first asks Trakt whether anything has changed, and reads only new plays. Up Next is read again after a play, after a show is hidden or dropped on Trakt, and when it is over an hour old, because new episodes come out. Everything is read again once a week, which finds plays added with an old date. Changes are sent at most once a second, as Trakt asks. If Trakt is busy or offline, nothing is lost, and the next sync sends it. Syncing waits until **Finding details** has finished.
 
 ## Messages you may see
 
@@ -853,6 +862,9 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A67 | Look at the Explore page on the iPad and iPhone | Every title card is the same size; the name takes up to three lines and wraps; the details sit directly below the name, with blank space below shorter names; no extra requests to The Movie Database |
 | A68 | Play an episode on the iPad, iPhone or TV that has no skip times, but The Movie Database lists a later episode | A Next episode button shows throughout the video with the player controls, hiding when they hide; pressing it plays the next episode by the usual TorBox-first, then addons route |
 | A69 | Watch an episode of a show to its end on Trakt from another device, then look at Continue Watching on the iPad and TV | The show’s next episode appears with **Next episode**, and leaves once it is played or another play moves the show on |
+| A70 | Compare Settings, Trakt, Up Next with the shelf in Trakt’s app, with a show that you are rewatching | Both have the same shows and next episodes. The rewatched one is in Continue Watching on the iPad, iPhone and TV, and its episodes keep their watched marks |
+| A71 | Choose a next episode in Continue Watching that is not in TorBox, on the iPad and on the TV | The addon that the show’s last addon video came from is used at once, or its streams are listed, as with the player’s Next episode button |
+| A72 | Remove a next episode from Continue Watching on the TV, then play another episode of the show | It leaves on every device, and the show returns with the episode after that play |
 | A73 | Play an MKV that has subtitles in pictures or another language, then choose Find English subtitles | English words appear within a few seconds, marked as synced, and match the speech at the start, middle and end |
 | A74 | Move that video to the TV, then back | The same subtitles are on, and still in time, on each |
 | A75 | Do the same with a video that has no subtitles of its own | English words appear with a message that they may not be in time; Earlier and Later move them |
@@ -861,6 +873,9 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A78 | Play an episode that had no skip times before, on the iPad and on the TV | If one of the databases has it, the skip button appears at the right time on both. The problem report names the source, such as “intro (SkipDB)” |
 | A79 | Play an MKV with chapters named Intro or Credits, on the iPad and on the TV | The buttons follow those chapters exactly |
 | A80 | Compare how fast a video starts with the version before | No slower on either device |
+| A81 | Mark an early episode as watched, of a show that Up Next has further on, on the iPad, the TV and Trakt’s site in turn | After a sync, Continue Watching shows the episode after it on every device. Settings, Trakt, Up Next also says which episode Trakt has |
+| A82 | For a show that Up Next lacks, watch an earlier episode on Trakt: once with a later episode left partway in AirTV, once with a show you have finished | After a sync, Continue Watching shows the episode after it on every device. The one left partway still resumes from its place. Settings, Trakt, Up Next says **added by AirTV** |
+| A83 | Mark the latest episode of a running show as watched | After a sync, its next episode is in Continue Watching on the iPad, iPhone and TV, with its release date and time. Choosing it opens the show |
 
 ## Version history
 
@@ -868,8 +883,12 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.11 | 28 Dec 2026 | Next episodes that are not out yet stand in Continue Watching with their release date. `release` in the `upnext` message. A83 added. | You asked for it after testing version 12.10 |
+| 12.10 | 28 Dec 2026 | The last play also decides for shows that Up Next lacks: finished ones started again, and ones with a later episode left partway. A82 added. | You asked for it after testing version 12.7 |
 | 12.9 | 28 Dec 2026 | Skip times also come from chapter names in the video, SkipDB and IntroDB. A78 to A80 added. | You approved it after the investigation of skip times |
 | 12.8 | 28 Dec 2026 | English subtitles found online for movies and episodes, lined up with the video from its index, on the iPad, iPhone and TV. A73 to A77 added. | Your request for free English subtitles that stay in time |
+| 12.7 | 28 Dec 2026 | The show’s last play in Trakt’s history overrides Up Next when it is an earlier episode. A81 added. | Your notes after testing Up Next |
+| 12.6 | 28 Dec 2026 | Trakt’s Up Next decides the next episodes in Continue Watching, also while rewatching and for episodes that are not in TorBox. Up Next in Settings. The `upnext` message. A70 to A72 added. | You approved it after comparing AirTV with Trakt’s own shelf |
 | 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does. A69 added. | Your question about the next episode not showing after a Trakt play |
 | 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it. A Next episode button shows for an episode whenever The Movie Database lists a later episode, even with no skip times, and hides with the player controls. A67 and A68 added. | Your notes after testing the Stremio build |
 | 12.3 | 27 Dec 2026 | Bottom navigation on the iPad and iPhone with Settings as a place, and the iPhone search field above it. Pulling down refreshes Trakt and checks the TV. TorBox and Stremio Addons in the play button, card and episode menus. Icon-only remote buttons and trailer. Three-line Explore cards without blank lines. Always-dark addon streams and wait screen (replaces the 12.2 light-mode rule). Skip times for every video, a skip-times menu, only the skip button with the UI hidden, and Next episode from The Movie Database, TorBox and addons with carried tracks. Manual marks add a Trakt play at the current time. The TV has Refresh on Library and Explore, the same menus, the skip-times menu and Next episode. A56 to A66 added. | Your notes after testing the Stremio build |

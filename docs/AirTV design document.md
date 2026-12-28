@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.5**
+**Version 12.11**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -237,8 +237,8 @@ AirTV keeps its own watch history and Trakt’s in step, both ways, much as Infu
 
 - **Signing in.** You create a free app on Trakt’s developer site and enter its Client ID in Settings, then approve AirTV on Trakt’s site with a short code. Each iPad and iPhone signs in by itself. From build 0.15 the TV has its own sign-in too, which you approve once from the iPad or iPhone. Without it, its watching reaches Trakt through them, with the right date.
 - **Watch history.** Finishing a movie or episode adds a play to Trakt. Finishing it again adds another one, as long as multiple plays are allowed in Trakt’s own settings. Otherwise Trakt replaces the older play. From build 0.14, Trakt also shows what is playing now.
-- **Rewatching.** AirTV decides by itself what is in Continue Watching, and the newest action wins. If you start something again after you finished it, it goes on the shelf, even though Trakt counts it as watched. Trakt’s own rewatch progress is for its paying members, so its site keeps showing the show as finished.
-- **From Trakt.** What you watched in other apps is marked in AirTV, videos you left partway appear in Continue Watching with their place, and an episode played anywhere puts the show’s next episode in Continue Watching, as Trakt’s own shelf does, until it is played or another play moves the show on.
+- **Rewatching.** AirTV decides by itself what is in Continue Watching, and the newest action wins. If you start something again after you finished it, it goes on the shelf, even though Trakt counts it as watched. Trakt’s own rewatch progress is for its paying members, so its site can keep showing the show as finished. Whether Up Next lists a show you rewatch is up to Trakt.
+- **From Trakt.** What you watched in other apps is marked in AirTV, videos you left partway appear in Continue Watching with their place, and Trakt’s Up Next list decides the next episode of each show there, also while you rewatch it. When the last episode you watched or marked is an earlier one, the show carries on after that one instead. That also holds for shows that Up Next lacks: finished ones that you start again, and ones with a later episode left partway. When you have watched everything that is out, the next episode is there with its release date. A next episode that is not in TorBox opens in the same way as with the player’s Next episode button.
 - **Marking as watched by hand** adds a play to Trakt with the current date and time, on the iPad, iPhone and TV, also for a video that is not in the library when its title is known. **Marking as unwatched** changes AirTV only; AirTV never removes plays from Trakt.
 - **Only titles found in The Movie Database** are added to your history, by their number there. From build 0.16, AirTV also looks up names in Trakt that The Movie Database did not match. File names and links are never sent.
 
@@ -384,6 +384,10 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 12.11 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.10 | None |
+| 12.10 | 28 Dec 2026 | The override also covers shows that are not in Up Next. | You asked for it after testing version 12.7 | None |
+| 12.7 | 28 Dec 2026 | An earlier episode that was watched or marked last overrides Up Next, from Trakt’s watch history, so that every device agrees. | Your notes after testing Up Next | None |
+| 12.6 | 28 Dec 2026 | Trakt’s Up Next list decides the next episode of each show in Continue Watching, also for shows being rewatched and for episodes that are not in TorBox. | You approved it after comparing AirTV with Trakt’s own shelf | None |
 | 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does; it is not sent back to Trakt as a place. | Your question about the next episode not showing after a Trakt play | None |
 | 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it, leaving blank space below shorter names. A Next episode button shows for an episode throughout the video whenever The Movie Database lists a later episode, even without skip times, hiding with the player controls. | Your notes after testing the Stremio build | D9: the Explore card layout with a reserved three-line text block |
 | 12.3 | 27 Dec 2026 | A Liquid Glass bottom bar with all six places on the iPad and iPhone, Settings as a place, and the iPhone search field above it. Pulling down refreshes Trakt and checks the TV. TorBox and Stremio Addons in the play button, card and episode menus with the agreed order, and TorBox file lists for the current or next episode. Icon-only Remote and Trailer buttons. Explore cards with up to three lines and the details directly below the last line, with no blank lines and differing heights. The addon stream list and wait screen are always white on black. Skip times for every video, a read-only skip-times option, only the skip button while the controls are hidden, and Next episode decided by The Movie Database, from TorBox then addons, carrying audio and subtitles. Manual marks add a Trakt play at the current time. The TV has Refresh on Library and Explore, the same menus, the skip-times option and Next episode. | Your notes after testing the Stremio build | D9: the bottom bar, card layout and always-dark wait screen; D18: addon provenance for skip times and next episode |

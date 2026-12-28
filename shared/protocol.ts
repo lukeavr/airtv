@@ -93,6 +93,39 @@ export interface PositionRecord {
   device: string;
 }
 
+/** The next episode of a show, from Trakt's Up Next. */
+export interface UpNextEpisode {
+  /** The show's number in The Movie Database. */
+  show: number;
+  name: string;
+  season: number;
+  episode: number;
+  /** When an episode of the show was last watched, in milliseconds since 1970. */
+  time: number;
+  /** The path of a wide picture, for a show that is not in the library. */
+  backdrop?: string;
+  /** For an episode that was not out yet when the list was read. */
+  release?: Release;
+}
+
+/** When an episode comes out. Without either, nobody knows yet. */
+export interface Release {
+  /** Milliseconds since 1970. */
+  time?: number;
+  /** Such as 2027-01-05, when only the day is known. */
+  day?: string;
+}
+
+/** Trakt's Up Next as an iPad or iPhone last read it. The newest reading wins. UpNext.swift has the same rules. */
+export interface UpNextList {
+  /** Left out until Trakt has answered once. */
+  episodes?: UpNextEpisode[];
+  /** Milliseconds since 1970. */
+  read: number;
+  /** Shows removed from Continue Watching, with the time their entry had. A later play brings the show back. */
+  hidden: Record<string, number>;
+}
+
 export type ErrorCode =
   | 'version'
   | 'notPaired'

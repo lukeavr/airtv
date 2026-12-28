@@ -247,7 +247,7 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
         }
     }
 
-    struct Place: Equatable, Hashable, Sendable {
+    struct Place: Codable, Equatable, Hashable, Sendable {
         var season: Int
         var episode: Int
     }

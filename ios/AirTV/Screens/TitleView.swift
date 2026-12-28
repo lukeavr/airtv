@@ -201,7 +201,7 @@ struct TitleView: View {
                     StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
                     Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
                     WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
-                    if app.continueWatching.contains(video) {
+                    if app.isContinuing(video) {
                         Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                     }
                     Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
@@ -478,7 +478,7 @@ private struct EpisodeCard: View {
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
                 WatchedButtons(card: card, range: .place(place))
-                if app.continueWatching.contains(video) {
+                if app.isContinuing(video) {
                     Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }
                 Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
