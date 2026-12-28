@@ -90,6 +90,7 @@ final class LiveSession: Identifiable {
                 let found = try await TwitchStreams.qualities(of: channel)
                 guard !Task.isCancelled else { return }
                 qualities = found
+                log("address after \(seconds(Date.now.timeIntervalSince(openedAt))), \(found.count) qualities")
                 quality = TwitchRule.choose(UserDefaults.standard.string(forKey: Self.qualityKey), from: found)
                 guard let quality else { return }
                 player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", isLive: true))
@@ -184,7 +185,8 @@ final class LiveSession: Identifiable {
 
     /// Asks Twitch again once. It then says whether the channel is still live.
     private func reopen(_ cause: String) {
-        log("opening again, \(cause)")
+        let state = player.state
+        log("opening again, \(cause), \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready, steps: \(state.steps.joined(separator: ", "))")
         if let reopenedAt, Date.now.timeIntervalSince(reopenedAt) < 60 {
             return fail("This stream could not be played.", reason: "format", code: cause)
         }

@@ -42,7 +42,7 @@ final class LGRemote {
     func launchTwitch(_ channel: String) async throws {
         let reply = try await call("com.webos.applicationManager/listApps")
         let apps = reply["apps"] as? [[String: Any]] ?? []
-        guard let app = apps.first(where: { ($0["title"] as? String)?.lowercased() == "twitch" })?["id"] as? String else { throw TVError.refused("noTwitch") }
+        guard let app = apps.first(where: { ($0["title"] as? String)?.lowercased().contains("twitch") == true })?["id"] as? String else { throw TVError.refused("noTwitch") }
         _ = try await call("system.launcher/launch", ["id": app, "contentId": channel, "params": ["contentTarget": "https://www.twitch.tv/\(channel)"]])
     }
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## Twitch streams that did not start (0.27, Apple TV 0.3)
+
+### What changed
+
+- **iPhone, iPad and Apple TV:** a live stream no longer uses the setting that reconnects a broken video. With it, the player took the end of every small part of a stream for a break and waited seconds each time. This was reproduced with a stand-in stream, not with Twitch.
+- The problem report says how long Twitch took to give an address, and which steps the player reached.
+- The iPad and iPhone app also finds a Twitch app on the LG TV whose name has more words than Twitch.
+- The LG TV app does not change, because it plays streams with LG's own player.
+- Includes the fix for the iPad from 0.26.
+
+### Files
+
+- `MPVCore.swift`, `LiveSession.swift`, `LGRemote.swift`, `ios/project.yml`
+
+### Test steps
+
+1. **iPad:** open every page of Settings and go back. AirTV does not freeze.
+2. **iPhone and iPad:** play a live channel in Settings, Twitch test.
+3. **Apple TV:** hand the channel over.
+
+### What has not run on a device
+
+All of it.
+
 ## Freeze when a Settings page opens on the iPad (0.26)
 
 ### What changed

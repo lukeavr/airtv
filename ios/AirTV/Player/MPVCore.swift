@@ -122,6 +122,8 @@ final class MPVCore {
             self.set("aid", "auto")
             self.set("sid", request.subtitleLanguages.isEmpty ? "no" : "auto")
             self.line(shift: 0, speed: 1)
+            // A live stream comes in small parts without a known size. FFmpeg would take the end of each for a break, and wait seconds before the next.
+            self.set("stream-lavf-o", request.isLive ? "" : Self.reconnects)
             self.set("pause", request.paused ? "yes" : "no")
             self.run(["loadfile", request.link, "replace"])
         }
@@ -227,6 +229,9 @@ final class MPVCore {
 
     // MARK: Setup
 
+    /// Carries on by itself after a short break in the connection.
+    private static let reconnects = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"
+
     private func start() {
         guard let handle = mpv_create() else {
             snapshot.failure = "The player could not start"
@@ -248,8 +253,7 @@ final class MPVCore {
             ("tls-ca-file", Bundle.main.path(forResource: "cacert", ofType: "pem") ?? ""),
             ("cache", "yes"),
             ("demuxer-max-bytes", "150MiB"),
-            // Carries on by itself after a short break in the connection.
-            ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"),
+            ("stream-lavf-o", Self.reconnects),
             // Subtitles that are not in the wanted language stay off.
             ("subs-fallback", "no"),
             // Separate subtitle files are read as UTF-8, or as Windows-1252 if that fails.
@@ -300,6 +304,7 @@ final class MPVCore {
     private static let steps = [
         "Trying demuxers": "connected", "stream level seek": "jump", "All headers are parsed": "headers",
         "Parsing cues": "index", "execute seek": "to the saved place", "seek done": "there",
+        "https: HTTP error": "refused", "https: Will reconnect": "reconnecting", "hls: Failed to open": "part missing",
     ]
 
     private func note(_ step: String) {
