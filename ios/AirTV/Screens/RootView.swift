@@ -243,11 +243,7 @@ struct RootView: View {
             Text("Connect to Wi-Fi, or allow mobile data in Settings.")
         }
         .darkened(navigation.isDarkened)
-        .background {
-            // The size of the whole window, so that every copy of the wallpaper lines up.
-            Color.clear.ignoresSafeArea()
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { Appearance.shared.windowSize = $0 }
-        }
+        .background { WindowReader() }
     }
 
     private func playChosenFile() {

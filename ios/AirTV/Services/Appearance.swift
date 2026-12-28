@@ -258,12 +258,6 @@ final class Appearance {
     /// the Home Screen.
     func usesWhiteText(_ scheme: ColorScheme) -> Bool { scheme == .dark || showsWallpaper && details?.plan.clear?.whiteText == true }
 
-    /// How strong the shade behind that text is.
-    func textShade(_ scheme: ColorScheme) -> Double {
-        guard showsWallpaper, let clear = details?.plan.clear else { return 0 }
-        return scheme == .dark ? clear.darkShade : clear.lightShade
-    }
-
     /// A card over the wallpaper. The places have a clearer wallpaper, so their cards are more solid.
     func card(_ depth: FrostDepth) -> Color {
         let clear = depth == .place ? details?.plan.clear : nil

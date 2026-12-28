@@ -1,5 +1,33 @@
 # Changelog
 
+## Notes on the first Liquid Glass build (0.19)
+
+### What changed
+
+- **White or black bar at the bottom.** The wallpaper was measured without the parts under the status bar and the Home indicator, so it was too short. It now fills the window, and a stretched copy lies under it for the moments in which a size changes.
+- **Frosting.** The top bar has the frosting that the filters had, on every page and sheet. The filters have the one with a little accent that the top bar had, and so do All, Movies and TV shows, in the Library and in Explore. A filter that is on has the accent colour.
+- **Titles** keep their size and place while a page scrolls.
+- **No glow** behind the text under pictures.
+- **TorBox and stream lists** open at full height.
+- **Shortcuts.** AirTV asks iOS to read its actions again each time it is opened. An iPhone did not list them, while an iPad with the same build did. It is not certain that this helps, because the cause seems to be in iOS 27.
+
+### Files
+
+- `ios/AirTV/Screens/Wallpaper.swift`, `RootView.swift`: the size of the window, the top bar and the cards.
+- `ios/AirTV/Screens/PageSearch.swift`: the title. `Filters.swift`, `LibraryView.swift`: the filters and All, Movies and TV shows.
+- `ios/AirTV/Screens/Style.swift`: the height of the lists. `ios/AirTV/Core/AccentMatch.swift`: the shade is gone.
+
+### Test steps
+
+1. With a wallpaper, open every place, a folder and Settings in light and dark mode, on the iPad in both directions. No bar shows at the bottom.
+2. Scroll in each place. The title does not move or shrink, and is level with the buttons.
+3. Open TorBox and Stremio Addons from a poster and from a title’s page.
+4. Read the names under posters over a busy part of the wallpaper.
+
+### What has not run on a device
+
+All of it. It is not compiled yet either: it waits for the notes on build 0.18.
+
 ## Four items in the bottom bar (0.18)
 
 ### What changed
@@ -21,10 +49,6 @@
 ### What has not run on a device
 
 All of it. The rules for the choices pass their tests on Linux.
-
-### After build 0.18
-
-- AirTV asks iOS to read its Shortcuts actions again each time it is opened. An iPhone did not list them, while an iPad with the same build did. It is not certain that this helps, because the cause seems to be in iOS 27. Not compiled yet.
 
 ## The Liquid Glass design (0.17, TV 0.8.0)
 

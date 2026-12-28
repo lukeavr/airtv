@@ -89,20 +89,6 @@ struct ClearFrostTests {
         }
     }
 
-    @Test("Text reaches 4.5 to 1 with its shade, on every part", arguments: FrostLevel.allCases)
-    func readable(level: FrostLevel) throws {
-        for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
-            let clear = try #require(FrostPlan(pixels: image(a, b), width: 64, level: level).clear)
-            for part in [a, b] {
-                let text: RGBColor = clear.whiteText ? .white : .black, shade: RGBColor = clear.whiteText ? .black : .white
-                let light = shade.over(.white.over(part, opacity: clear.lightTint), opacity: clear.lightShade)
-                #expect(text.over(light, opacity: ClearFrost.textOpacity).contrast(with: light) >= 4.45)
-                let dark = RGBColor.black.over(.black.over(part, opacity: clear.darkTint), opacity: clear.darkShade)
-                #expect(RGBColor.white.over(dark, opacity: ClearFrost.textOpacity).contrast(with: dark) >= 4.45)
-            }
-        }
-    }
-
     @Test("Text stays readable on the top bar, with the accent over it", arguments: FrostLevel.allCases)
     func topBar(level: FrostLevel) throws {
         for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {

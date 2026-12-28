@@ -259,7 +259,6 @@ private struct ExploreCard: View {
                         Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(3)
                         if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.onBackground).lineLimit(1) }
                     }
-                    .wallpaperShade()
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }

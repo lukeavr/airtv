@@ -14,8 +14,8 @@ extension View {
         frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).pageBackground()
     }
 
-    /// A half sheet that can be pulled up, or a form in the middle of an iPad.
-    func pickerSheet() -> some View { presentationDetents([.medium, .large]).presentationSizing(.form) }
+    /// Opens at full height on the iPhone and the iPad.
+    func pickerSheet() -> some View { presentationDetents([.large]).presentationSizing(.page) }
 }
 
 /// 1:02:03 or 2:03.

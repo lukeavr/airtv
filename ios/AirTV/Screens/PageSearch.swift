@@ -4,7 +4,23 @@ extension View {
     /// The first page of a place: its large title is on the same line as the buttons at the top right.
     /// Over the wallpaper the bar has a frosted background of its own.
     func placeTitle(_ title: String, depth: FrostDepth = .place) -> some View {
-        frostedTopBar(depth).navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+        frostedTopBar(depth)
+            .navigationTitle(title)
+            .toolbarTitleDisplayMode(.inline)
+            // Apple's large title shrinks to the middle when the page scrolls. This one stands among the buttons, so it stays as it is.
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(title)
+                        .font(.title.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .foregroundStyle(Color.primary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
     }
 
     /// Search at the top right: a button that opens a field on the iPhone, and the system search field on the iPad.
@@ -64,6 +80,7 @@ private struct PlaceSearch: ViewModifier {
                         Group {
                             if isExplore { ExploreResults(text: text) } else { LibraryResults(text: text) }
                         }
+                        .frostedTopBar(.page)
                         // Over the page, which would show through a clear background.
                         .background { if Appearance.shared.showsWallpaper { WallpaperPicture(depth: .page).ignoresSafeArea() } else { Color(.systemBackground) } }
                         .environment(\.frostDepth, .page)

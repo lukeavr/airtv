@@ -279,7 +279,7 @@ extension FrostLevel {
 /// The clear frosting behind the main places and how text stays readable on it.
 ///
 /// The image is hardly blurred, so its light and dark parts stay. The frosting isn't made stronger for the
-/// sake of the text. Instead the text is white or black, with a soft shade behind it, and the cards become
+/// sake of the text. Instead the text is white or black, whichever is easier to read, and the cards become
 /// a little more solid.
 struct ClearFrost: Sendable, Hashable, Codable {
     /// White over the image in Light mode, black in Dark mode.
@@ -288,9 +288,6 @@ struct ClearFrost: Sendable, Hashable, Codable {
     /// Whether text that sits on the wallpaper is white in Light mode too, as on the Home Screen. In Dark
     /// mode it always is.
     var whiteText: Bool
-    /// How strong the shade behind text has to be over the hardest part of the image.
-    var lightShade: Double
-    var darkShade: Double
     /// The opacity of the cards.
     var lightCardOpacity: Double
     var darkCardOpacity: Double
@@ -318,25 +315,9 @@ struct ClearFrost: Sendable, Hashable, Codable {
         while dim < plan.darkTint, RGBColor.white.contrast(with: RGBColor.black.over(usual, opacity: dim)) < FrostPlan.textContrast { dim += 0.01 }
         darkTint = min(dim, max(plan.darkTint, level.clearTint))
 
-        lightShade = Self.shade(behind: whiteText ? .white : .black, over: .white.over(whiteText ? lightest : darkest, opacity: lightTint))
-        darkShade = Self.shade(behind: .white, over: .black.over(lightest, opacity: darkTint))
-
         let hardLight = RGBColor.white.over(darkest, opacity: lightTint), hardDark = RGBColor.black.over(lightest, opacity: darkTint)
         lightCardOpacity = Self.opacity { RGBColor.white.over(hardLight, opacity: $0).luminance >= plan.lightCard.luminance }
         darkCardOpacity = Self.opacity { FrostPlan.darkCardColor.over(hardDark, opacity: $0).luminance <= plan.darkCard.luminance }
-    }
-
-    /// The opacity of a black shade behind white text, or of a white one behind black text, that makes the
-    /// text readable.
-    static func shade(behind text: RGBColor, over background: RGBColor) -> Double {
-        let shade: RGBColor = text == .white ? .black : .white
-        var opacity = 0.0
-        while opacity < 0.9 {
-            let under = shade.over(background, opacity: opacity)
-            if text.over(under, opacity: textOpacity).contrast(with: under) >= FrostPlan.textContrast { break }
-            opacity += 0.02
-        }
-        return opacity
     }
 
     private static func opacity(_ isEnough: (Double) -> Bool) -> Double {
@@ -364,7 +345,7 @@ struct FrostPlan: Sendable, Hashable, Codable {
     static let secondaryOpacity = 0.75
     /// The opacity of the cards laid over the frosted image.
     static let cardOpacity = 0.55
-    /// The opacity of the accent laid over the card of the top bar.
+    /// The opacity of the accent laid over the card of a filter.
     static let doneTint = 0.3
     /// The colour of a card in Dark mode before it is laid over the image.
     static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)

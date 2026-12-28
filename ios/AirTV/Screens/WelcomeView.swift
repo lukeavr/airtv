@@ -21,7 +21,7 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center)
-        .pageBackground()
+        .pageBackground(hasBar: false)
     }
 }
 

@@ -2,7 +2,7 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.1**
+**Version 13.2**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -183,7 +183,7 @@ AirTV uses Apple’s standard controls wherever possible, so it picks up the sys
 - **Glass is for controls only.** The bottom bar, search field, toolbars, player controls and TV picker use glass. File lists and video do not, which follows [Apple’s split between controls and content](https://liquidglassdesign.com/blog/ios-27-liquid-glass-changes).
 - **Lists and filters are frosted cards and capsules.** They sit on the background, so they are not glass.
 - **The background is plain or your wallpaper**, frosted a little behind the places, more behind Settings, and most behind opened pages and sheets. Over a dark wallpaper, text on the background is white. Cards are made just solid enough to read.
-- **The top bar has the system’s own title and buttons.** Over the wallpaper it gets one frosted background, with a little of the accent over it, as Habiti’s completed days have. There is no glow behind headings.
+- **The top bar has the system’s own buttons, with the title on the same line.** Over the wallpaper it gets one plain frosted background, on every page. The filters, and All, Movies and TV shows, have a little of the accent over theirs. A title keeps its size and place while the page scrolls. No text on the wallpaper has a glow.
 - **Custom glass in two places.** The player’s controls use clear glass, grouped so that they move and merge as one. The bottom bar has a sliding disc that follows a finger and grows a little under it. The choices of More open on glass above it.
 - **One accent everywhere.** It can match the wallpaper, or be amber, teal, blue, indigo, purple, pink, green or graphite. The app icon follows.
 - **A title brings its own background.** Its page is dark, and its picture fades into a frosted copy of itself. The remote uses the same picture. A setting turns this off.
@@ -387,6 +387,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 13.2 | 28 Dec 2026 | The top bar and the filters exchange their frosting, and every page has the new top bar. Titles stay put while scrolling. No glow behind text. The lists of files and streams open at full height. | Your notes on build 0.17 | None |
 | 13.1 | 28 Dec 2026 | The bottom bar has four items: Library, Explore, Watching and More, which opens Recently added, Folders and Settings. One drag reaches each of them. | You asked for it for both the iPad and the iPhone | None |
 | 13.0 | 28 Dec 2026 | The Liquid Glass design: wallpaper with three depths of frosting, an accent that can match it, an icon in each colour, Set AirTV Background in Shortcuts, titles over their own frosted picture, Settings in pages, and the same look on the TV. | You accepted the proposal, asked for the TV in the same update, and chose the top bar in Habiti | None |
 | 12.11 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.10 | None |

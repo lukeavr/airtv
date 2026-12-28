@@ -16,9 +16,42 @@ struct FilterBar: View {
             Button { filter.lacksDetails.toggle() } label: {
                 Label("Without details", systemImage: filter.lacksDetails ? "checkmark" : "questionmark.folder")
             }
-            .foregroundStyle(filter.lacksDetails ? Color.accentLine : .primary)
+            .buttonStyle(CapsuleButton(isOn: filter.lacksDetails))
+            .accessibilityAddTraits(filter.lacksDetails ? .isSelected : [])
             .accessibilityHint("Shows what was not found in The Movie Database")
         }
+    }
+}
+
+/// All, movies or TV shows, on the same frosting as the filters below it.
+struct KindPicker: View {
+    @Binding var kind: Guess.Kind?
+
+    private static let choices: [(name: String, kind: Guess.Kind?)] = [("All", nil), ("Movies", .movie), ("TV shows", .show)]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.choices, id: \.name) { choice in
+                let isChosen = choice.kind == kind
+                Button { withAnimation(.easeInOut(duration: 0.2)) { kind = choice.kind } } label: {
+                    Text(choice.name)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .foregroundStyle(isChosen ? Color.onAccent : .primary)
+                        .background { if isChosen { Capsule().fill(Color.accentFill) } }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .filterCard(.capsule)
+        .frame(maxWidth: 380)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Kind")
     }
 }
 
@@ -87,7 +120,7 @@ private struct FilterMenu<Value: Hashable>: View {
             } label: {
                 Label(chosen.map(name) ?? title, systemImage: symbol)
             }
-            .foregroundStyle(chosen == nil ? .primary : Color.accentLine)
+            .buttonStyle(CapsuleButton(isOn: chosen != nil))
             .accessibilityLabel(title)
             .accessibilityValue(chosen.map(name) ?? all)
         }

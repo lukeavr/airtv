@@ -196,6 +196,29 @@ struct WallpaperPicture: View {
     }
 }
 
+/// The same picture stretched over whatever room there is. It lies under the still wallpaper, so that a moment where the two sizes differ, as
+/// while a window or sheet changes size, never shows the white or black of the system.
+private struct StretchedWallpaper: View {
+    var depth: FrostDepth
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let image = Appearance.shared.wallpaper(depth, dark: scheme == .dark) { Image(uiImage: image).resizable() } else { Color.clear }
+    }
+}
+
+/// The size of the whole window, with the parts under the status bar and the Home indicator, so that every copy of the wallpaper lines up.
+struct WindowReader: View {
+    var body: some View {
+        GeometryReader { space in
+            let edges = space.safeAreaInsets
+            let size = CGSize(width: space.size.width + edges.leading + edges.trailing, height: space.size.height + edges.top + edges.bottom)
+            Color.clear.onChange(of: size, initial: true) { _, size in Appearance.shared.windowSize = size }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// Behind the pages of one place: the wallpaper with the frosting of what the place shows.
 struct PlaceBackground: View {
     var depth: FrostDepth
@@ -203,7 +226,12 @@ struct PlaceBackground: View {
 
     var body: some View {
         if Appearance.shared.showsWallpaper {
-            WallpaperPicture(depth: openPage.isOpen ? .page : depth).ignoresSafeArea().accessibilityHidden(true)
+            let shown = openPage.isOpen ? .page : depth
+            StretchedWallpaper(depth: shown)
+                .overlay { WallpaperPicture(depth: shown) }
+                .clipped()
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
         }
     }
 }
@@ -211,7 +239,7 @@ struct PlaceBackground: View {
 /// The wallpaper of a sheet. It stays still on the screen while the sheet moves.
 private struct SheetWallpaper: View {
     var body: some View {
-        Color.clear
+        StretchedWallpaper(depth: .page)
             .overlay(alignment: .topLeading) {
                 WallpaperPicture(depth: .page).visualEffect { content, space in
                     let start = space.frame(in: .global).origin
@@ -271,28 +299,17 @@ private struct OnCard: ViewModifier {
     func body(content: Content) -> some View { content.environment(\.colorScheme, cardScheme ?? scheme) }
 }
 
-/// The soft shade behind small text on the wallpaper.
-private struct WallpaperShade: ViewModifier {
-    @Environment(\.cardScheme) private var cardScheme
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let shade = (scheme == .dark ? Color.black : .white).opacity(Appearance.shared.textShade(cardScheme ?? scheme))
-        content.shadow(color: shade, radius: 1.5).shadow(color: shade, radius: 5)
-    }
-}
-
-/// The top bar of a place over the wallpaper: a card with a little of the accent over it, up to the top of the screen.
+/// The top bar of a page over the wallpaper: a card up to the top of the screen, behind the title and the buttons.
 private struct FrostedTopBar: ViewModifier {
     var depth: FrostDepth
+    var isShown = true
 
     func body(content: Content) -> some View {
         content.safeAreaBar(edge: .top, spacing: 0) {
             Color.clear.frame(height: 0).frame(maxWidth: .infinity)
                 .background {
-                    if Appearance.shared.showsWallpaper {
+                    if isShown, Appearance.shared.showsWallpaper {
                         Rectangle().fill(Appearance.shared.card(depth))
-                            .overlay { Rectangle().fill(Color.accentFill.opacity(FrostPlan.doneTint)) }
                             .ignoresSafeArea(edges: [.top, .horizontal])
                             .onCard()
                     }
@@ -305,11 +322,20 @@ private struct FrostedTopBar: ViewModifier {
 /// A card or capsule that lists and filters sit on. Glass is only for controls that float over content.
 private struct FrostedCard<S: Shape>: ViewModifier {
     var shape: S
+    /// Adds a little of the accent, for filters.
+    var isTinted = false
     @Environment(\.frostDepth) private var depth
 
     func body(content: Content) -> some View {
         content
-            .background { shape.fill(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth) : Color(.tertiarySystemFill)) }
+            .background {
+                if Appearance.shared.showsWallpaper {
+                    shape.fill(Appearance.shared.card(depth))
+                    if isTinted { shape.fill(Color.accentFill.opacity(FrostPlan.doneTint)) }
+                } else {
+                    shape.fill(Color(.tertiarySystemFill))
+                }
+            }
             .onCard()
     }
 }
@@ -324,12 +350,17 @@ private struct CardRows: ViewModifier {
 
 /// A button on a frosted capsule, such as a filter.
 struct CapsuleButton: ButtonStyle {
+    /// A filter that is on has the accent itself behind it.
+    var isOn = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .modifier(FrostedCard(shape: .capsule))
+            .foregroundStyle(isOn ? Color.onAccent : .primary)
+            .background { if isOn { Capsule().fill(Color.accentFill) } }
+            .filterCard(.capsule)
             .contentShape(.capsule)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -342,7 +373,10 @@ extension View {
     }
 
     /// The background of a page that opens from a place, or of a sheet.
-    func pageBackground(isGrouped: Bool = true) -> some View { modifier(PageBackground(depth: .page, isGrouped: isGrouped)) }
+    /// The bar with its title and buttons gets the same frosting as that of the places.
+    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true) -> some View {
+        modifier(FrostedTopBar(depth: .page, isShown: hasBar)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
+    }
 
     /// The background of the list of Settings.
     func listBackground() -> some View { modifier(PageBackground(depth: .list, isGrouped: true)) }
@@ -352,11 +386,12 @@ extension View {
     /// Back to the colours of light or dark mode, for a card inside `textOnWallpaper()`.
     func onCard() -> some View { modifier(OnCard()) }
 
-    func wallpaperShade() -> some View { modifier(WallpaperShade()) }
-
     func frostedTopBar(_ depth: FrostDepth) -> some View { modifier(FrostedTopBar(depth: depth)) }
 
     func frostedCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape)) }
+
+    /// The card of a filter: the same, with a little of the accent over it.
+    func filterCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape, isTinted: true)) }
 
     /// Rows of a list or form, as frosted cards over the wallpaper.
     func cardRows() -> some View { modifier(CardRows()) }

@@ -142,13 +142,7 @@ struct LibraryView: View {
 
     private var filters: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Kind", selection: $filter.kind) {
-                Text("All").tag(Guess.Kind?.none)
-                Text("Movies").tag(Guess.Kind?.some(.movie))
-                Text("TV shows").tag(Guess.Kind?.some(.show))
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 380)
+            KindPicker(kind: $filter.kind)
             FilterBar(filter: $filter, choices: .init(titles.catalogue.cards))
         }
     }
