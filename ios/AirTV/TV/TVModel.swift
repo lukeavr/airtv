@@ -103,6 +103,7 @@ final class TVModel: PlaybackSource {
             remember(choice: usedID)
             sendPositions()
             sendUpNext()
+            sendLocal()
         } else {
             // Also when it is the one in use: a new connection makes the TV send its own history.
             remember(choice: nil)
@@ -310,6 +311,7 @@ final class TVModel: PlaybackSource {
         }
         sendPositions()
         sendUpNext()
+        sendLocal()
         if !welcome.hasKey { sendKey() }
         // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
         if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
@@ -347,6 +349,17 @@ final class TVModel: PlaybackSource {
     func sendUpNext() {
         guard isRecognised, isMain, app.upNext.read > 0 else { return }
         connection.send("upnext", app.upNext)
+    }
+
+    /// Sends the whole local library. The TV takes what is new to it, and sends its own in the same way when this device connects.
+    private func sendLocal() { sendLocal(LocalStore.shared.library.all) }
+
+    /// Sends what was added to the local library or removed from it. It is shared with the main TV only.
+    func sendLocal(_ entries: [LocalEntry]) {
+        guard isRecognised, isMain else { return }
+        for start in stride(from: 0, to: entries.count, by: LocalLibrary.messageSize) {
+            connection.send("local", LocalLibrary.Message(entries: Array(entries[start..<min(start + LocalLibrary.messageSize, entries.count)])))
+        }
     }
 
     /// Sends the library when the TV has another one. The TV keeps it, and then works by itself.
@@ -1070,6 +1083,8 @@ final class TVModel: PlaybackSource {
         case "upnext":
             // From another iPad or iPhone, or a show removed from Continue Watching on the TV.
             if isMain, let list = TVConnection.body(UpNextList.self, data) { app.merge(list) }
+        case "local":
+            if isMain, let body = TVConnection.body(LocalLibrary.Message.self, data) { LocalStore.shared.merge(body.entries) }
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }

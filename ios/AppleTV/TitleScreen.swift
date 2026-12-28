@@ -79,7 +79,8 @@ struct TitleScreen: View {
             Text(card.name).font(.system(size: 78, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6)
             Text(facts(card).joined(separator: "  ·  ")).font(.system(size: 32)).foregroundStyle(Color(white: 0.88))
             if !card.isCollection { buttons(card).padding(.vertical, 14) }
-            if let overview = card.summary?.overview, !overview.isEmpty { Text(overview).font(.system(size: 32)).lineSpacing(4).lineLimit(3) }
+            // A title of the local library is saved without its description.
+            if let overview = [card.summary?.overview, details?.summary.overview].compactMap({ $0 }).first(where: { !$0.isEmpty }) { Text(overview).font(.system(size: 32)).lineSpacing(4).lineLimit(3) }
             if let cast = details?.cast, !cast.isEmpty {
                 Text("With \(cast.prefix(5).map(\.name).joined(separator: ", "))").font(.system(size: 28)).foregroundStyle(Color.quiet).lineLimit(1)
             }
@@ -122,6 +123,7 @@ struct TitleScreen: View {
                     }
                 }
                 .contextMenu {
+                    LibraryButton(card.summary)
                     FilesButton(card: card, place: card.menuPlace(app.positions))
                     AddonsButton(choice: .of(card, place: card.menuPlace(app.positions)))
                     Button("Play from the beginning", systemImage: "backward.end") { TVPlayback.shared.play(video, from: 0) }
@@ -140,6 +142,7 @@ struct TitleScreen: View {
                 Text("Not in TorBox").font(.system(size: 32)).foregroundStyle(Color.quiet).frame(minHeight: 84)
                 Button("Back") { _ = navigation.path.popLast() }
             }
+            LibraryButton(card.summary)
         }
         .buttonStyle(PillButton(height: 92))
     }

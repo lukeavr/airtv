@@ -267,6 +267,12 @@ test('the library arrives in parts, and playing a show starts where it was left'
   const send = (part, titles) => ipad.send('library', { version: 'one', part, parts: 2, movieKey: 'sample-movie-pass', titles });
   send(0, [show]);
   send(1, others);
+  // The local library is shown first. It is empty, and the tests of the TorBox library follow.
+  await until('the empty local library', async () => (await tv.text()).includes('Your local library is empty'));
+  assert.ok(!(await tv.text()).includes('View all 70'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="source"]').click());
+  await until('the choice', async () => (await tv.text()).includes('✓ Local library'));
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'TorBox library').click());
   await until('the library', async () => (await tv.text()).includes('View all 70'));
   const now = Date.now();
   ipad.send('positions', {
@@ -592,6 +598,91 @@ test('searching marks what is in TorBox, and shows the seasons of what is not', 
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
+test('the local library is shared between the TV and its devices', async () => {
+  const has = (id) => tv.page.evaluate((name) => !!document.querySelector(`[data-id="${name}"]`), id);
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const menu = async (id) => {
+    await tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).dispatchEvent(new Event('hold')), id);
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).map((node) => node.textContent));
+  };
+  const choose = (name) => tv.page.evaluate((text) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === text).click(), name);
+  const home = async () => { while (!(await has('source'))) await tv.key('Escape'); };
+  await home();
+  await tv.call('showLibrary', { source: 'local' });
+  await until('the empty library', async () => (await tv.text()).includes('Your local library is empty'));
+
+  // A title of Explore is added on the TV, and the iPad hears of it. Without addons, its menu has nothing else.
+  ipad.received.length = 0;
+  await press('explore');
+  await until('the lists', () => has('trending-movie:movie:100'));
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Add to Library']);
+  await choose('Add to Library');
+  const [added] = (await ipad.next('local')).entries;
+  assert.equal(added.id, 'movie:100');
+  assert.equal(added.name, 'Popular 100');
+  assert.deepEqual([added.genres, added.year, added.poster], [['Drama'], 1974, '/x100.jpg']);
+  assert.ok(Math.abs(added.changed - Date.now()) < 3000);
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Remove from Library']);
+  await tv.key('Escape');
+
+  // The iPad adds a show that is in TorBox too. It keeps its files, so that it plays.
+  await home();
+  await until('the movie', () => has('movie:movie:100'));
+  ipad.send('local', { entries: [
+    { id: 'show:7', changed: Date.now(), name: 'Sea Life', year: 2020, genres: ['Animation'], themes: ['ocean'] },
+    { id: 'folder:1', changed: Date.now(), name: 'Not a title' }, { id: 'movie:5', changed: 'x', name: 'No time' }, null,
+    { id: 'movie:603', changed: Date.now(), name: 'Sample Matrix', poster: '"><script>' },
+  ] });
+  await until('the show', () => has('show:show:7'));
+  assert.ok(await has('movie:movie:603'));
+  assert.ok(!(await tv.text()).includes('Not a title') && !(await tv.text()).includes('No time'));
+  const items = await menu('show:show:7');
+  assert.match(items[0], /^Play S\d E\d$/);
+  assert.deepEqual(items.slice(1, 3), ['Remove from Library', 'TorBox']);
+  await tv.key('Escape');
+
+  // Another device, whose clock is an hour slow, gets the whole list on its own clock.
+  const slow = Date.now() - 3600000;
+  await iphone.connect();
+  iphone.received.length = 0;
+  await iphone.hello({ time: slow });
+  const { entries } = await iphone.next('local');
+  assert.deepEqual(entries.map(({ id }) => id).sort(), ['movie:100', 'movie:603', 'show:7']);
+  assert.ok(entries.every(({ changed }) => Math.abs(changed - slow) < 60000));
+  assert.equal(entries.find(({ id }) => id === 'movie:603').poster, undefined);
+
+  // It removes the movie. The TV and the iPad follow, and an old copy of it does not bring it back.
+  ipad.received.length = 0;
+  iphone.send('local', { entries: [{ id: 'movie:603', changed: Date.now() - 3600000 + 50, removed: true }] });
+  const [removed] = (await ipad.next('local')).entries;
+  assert.deepEqual([removed.id, removed.removed], ['movie:603', true]);
+  assert.ok(Math.abs(removed.changed - Date.now()) < 60000);
+  await until('the movie to go', async () => !(await has('movie:movie:603')));
+  ipad.send('local', { entries: [{ id: 'movie:603', changed: removed.changed - 30000, name: 'Sample Matrix' }] });
+  await sleep(300);
+  assert.ok(!(await has('movie:movie:603')));
+  iphone.close();
+
+  // What it is about arrives later, and is not lost when the title comes again without it.
+  ipad.send('local', { entries: [{ ...added, themes: ['heist'], language: 'en' }] });
+  await until('the themes', async () => (await tv.call('local')).entries.find(({ id }) => id === 'movie:100').themes?.[0] === 'heist');
+
+  // The page of a title has the button too. A title that was removed there leaves the library.
+  await press('movie:movie:100');
+  await until('its page', async () => (await tv.text()).includes('Remove from Library'));
+  await press('keep');
+  await until('the other button', async () => (await tv.text()).includes('Add to Library'));
+  await home();
+  await until('the movie to go', async () => !(await has('movie:movie:100')));
+  assert.ok(await has('show:show:7'));
+
+  // The TorBox library is as it was, and has the same menus.
+  await tv.call('showLibrary', { source: 'torbox' });
+  await until('the TorBox library', async () => (await tv.text()).includes('View all 70'));
+  assert.equal((await menu('movie:movie:1'))[1], 'Add to Library');
+  await tv.key('Escape');
+});
+
 test('an intro can be skipped, and the credits lead to the next video', async () => {
   const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
   skips.reply = { intro: [{ start_ms: 90000, end_ms: 150000 }], credits: [{ start_ms: 240000, end_ms: 280000 }], recap: [{ start_ms: null, end_ms: null }], preview: 'odd' };
@@ -769,6 +860,8 @@ test('the service carries on when the app closes, and everything survives a rest
   assert.equal(body.hasKey, true);
   assert.equal(body.library, 'one');
   assert.equal(body.trakt, true);
+  const local = (await ipad.next('local')).entries;
+  assert.ok(local.some(({ id, removed }) => id === 'show:7' && !removed) && local.some(({ id, removed }) => id === 'movie:100' && removed));
   await until('the play that waited', () => trakt.plays.some(({ movie }) => movie?.ids.tmdb === 8), 15000);
   assert.equal(trakt.plays.length, 3);
   await until('the library', async () => (await tv.text()).includes('View all 70'));
@@ -1302,6 +1395,8 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
   await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
+  assert.deepEqual((await tv.call('local')).entries, [], 'the local library is cleared');
+  assert.equal((await tv.call('local')).source, 'local');
   await until('the addons to be cleared', () => !readFileSync(tv.database, 'utf8').includes(`localhost:${addon.port}`));
 });
 

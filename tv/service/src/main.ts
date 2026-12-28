@@ -8,6 +8,7 @@ import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
 import { Hub } from './hub';
 import { itemOf, Library } from './library';
+import { LocalLibrary, localId } from './local';
 import { errorName, log, recentEvents } from './log';
 import { chapters } from './mkv';
 import { MovieDatabase } from './moviedb';
@@ -42,6 +43,7 @@ interface Running {
   config: Config;
   positions: Positions;
   library: Library;
+  local: LocalLibrary;
   /** Saves the config after something outside the hub changed it. */
   saveConfig: () => void;
 }
@@ -68,12 +70,14 @@ async function start(): Promise<Running> {
   settings.stremio ??= [];
   const positions = new Positions(store, saved);
   const library = new Library(store, saved);
+  const local = new LocalLibrary(store, saved);
   let discovery: Discovery | undefined;
   const hub = new Hub(
     settings,
     positions,
     library,
     new UpNext(store, saved),
+    local,
     store.kind,
     version,
     () => void store.save('config', settings),
@@ -91,7 +95,7 @@ async function start(): Promise<Running> {
   discovery.start();
   // Without this, the TV stops the service soon after the app closes.
   service.activityManager.create('airtv', () => {});
-  return { hub, config: settings, positions, library, saveConfig: () => void store.save('config', settings) };
+  return { hub, config: settings, positions, library, local, saveConfig: () => void store.save('config', settings) };
 }
 
 /** Starts the service once. A failed start can be tried again. */
@@ -171,6 +175,23 @@ method('open', async ({ hub, config, positions }, { file, title, folder, positio
 
 /** The library, a few titles at a time, because it can be too large for one reply. */
 method('library', ({ library }, { from }) => library.page(Number(from) || 0));
+
+/** The titles added by hand, a few at a time, and which library this TV shows. */
+method('local', ({ local }, { from }) => local.page(Number(from) || 0));
+
+/** Adds a title to the local library, or removes it. Nothing changes in TorBox. */
+method('keep', async ({ hub, library }, { title, isIn }) => {
+  const id = localId(title?.id);
+  if (!id) return;
+  if (!isIn) return hub.keep({ ...title, id }, false);
+  // Trakt only gives the name of a show. Anything else has its picture, and does not have to wait.
+  const known = title.poster && title.genres ? title : { ...title, ...(await movies.title(id, library.movieKey)) };
+  hub.keep({ ...known, id }, true);
+  // A list in Explore does not say what a title is about, which is one of the filters.
+  if (!known.themes) void movies.title(id, library.movieKey).then((details) => details && hub.learn(id, details));
+});
+
+method('showLibrary', ({ hub }, { source }) => hub.showLibrary(source === 'torbox' ? 'torbox' : 'local'));
 
 /** Marks files as watched or not, in this order, so that the last one is the newest. */
 method('mark', ({ hub }, { files, watched }) => hub.mark(files, !!watched));

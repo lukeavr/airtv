@@ -19,7 +19,7 @@ struct LibraryView: View {
         // Not a group: the search field around it has to stay the same view when the results replace the page.
         ZStack {
             if isSearching {
-                LibraryResults(text: search)
+                LibraryResults(text: search, isTorBox: section == .folders)
             } else if section == .folders {
                 List {
                     Group { notices }.cardRows()
@@ -31,7 +31,11 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         // Only when there is one: an empty stack still gets the space below it.
                         if hasNotices { VStack(alignment: .leading, spacing: 12) { notices } }
-                        if titles.catalogue.cards.isEmpty { empty } else { cards }
+                        // Continue Watching belongs to both libraries.
+                        if section != .continueWatching, isLocal, titles.localCards.isEmpty {
+                            if section == .library { continueRow }
+                            emptyLocal
+                        } else if !isLocal, titles.catalogue.cards.isEmpty { empty } else { cards }
                     }
                     .padding(.horizontal, margin)
                     .padding(.top, Self.topSpace)
@@ -49,6 +53,7 @@ struct LibraryView: View {
         }
     }
 
+    private var isLocal: Bool { LocalStore.shared.source == .local }
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
     private var margin: Double { width == .regular ? 28 : 18 }
 
@@ -101,6 +106,17 @@ struct LibraryView: View {
         }
     }
 
+    private var emptyLocal: some View {
+        ContentUnavailableView {
+            Label("Your local library is empty", systemImage: "bookmark")
+        } description: {
+            Text("Touch and hold a movie or show, then choose Add to Library.").foregroundStyle(Color.onBackground)
+        } actions: {
+            if !titles.key.isEmpty { Button("Open Explore") { navigation.section = .explore } }
+            Button("Show the TorBox library") { LocalStore.shared.source = .torBox }
+        }
+    }
+
     // MARK: Cards
 
     @ViewBuilder
@@ -129,7 +145,7 @@ struct LibraryView: View {
                 }
             }
         case .recent:
-            CardGrid(cards: Array(titles.catalogue.cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
+            CardGrid(cards: Array(titles.shown.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
         case .folders, .explore, .youTube, .twitch, .settings:
             EmptyView()
         }
@@ -155,19 +171,21 @@ struct LibraryView: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 14) {
             KindPicker(kind: $filter.kind)
-            FilterBar(filter: $filter, choices: .init(titles.catalogue.cards))
+            FilterBar(filter: $filter, choices: .init(titles.shown))
         }
     }
 
     private var shown: [TitleCard] {
-        app.settings.sort.sorted(titles.catalogue.cards.filter { filter.shows($0, app.positions) })
+        app.settings.sort.sorted(titles.shown.filter { filter.shows($0, app.positions) })
     }
 }
 
-/// What a search of the whole library finds: titles first, then files and folders.
+/// What a search of the whole library finds: titles first, then files and folders. The local library has titles only.
 struct LibraryResults: View {
     @Environment(AppModel.self) private var app
     var text: String
+    /// Whether to search TorBox, whichever library is chosen.
+    var isTorBox = false
     /// Nil until the first search has finished.
     @State private var found: Found?
 
@@ -176,14 +194,14 @@ struct LibraryResults: View {
 
     var body: some View {
         List { results }
-            .task(id: Search(text: text, videos: app.library.videos.count)) {
+            .task(id: Search(text: text, videos: app.library.videos.count, titles: searched?.count)) {
                 // A new letter cancels this, so a search only starts when typing pauses for a moment.
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
-                let (wanted, catalogue) = (text, TitleStore.shared.catalogue)
+                let (wanted, local, catalogue) = (text, searched, TitleStore.shared.catalogue)
                 async let files = app.search(wanted)
-                let cards = await Task.detached { catalogue.search(wanted) }.value
-                let result = Found(cards: cards, files: await files)
+                let cards = await Task.detached { Catalogue.search(wanted, in: local ?? catalogue.cards) }.value
+                let result = Found(cards: cards, files: local == nil ? await files : [])
                 if !Task.isCancelled { found = result }
             }
     }
@@ -191,7 +209,11 @@ struct LibraryResults: View {
     private struct Search: Equatable {
         var text: String
         var videos: Int
+        var titles: Int?
     }
+
+    /// The titles of the local library, when that is the one to search.
+    private var searched: [TitleCard]? { !isTorBox && LocalStore.shared.source == .local ? TitleStore.shared.localCards : nil }
 
     private struct Found {
         var cards: [TitleCard]
@@ -371,9 +393,12 @@ private struct VideoMenu: ViewModifier {
                 let place = catalogue.entry(for: video.id).flatMap(\.place)
                 if continuing {
                     Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    LibraryButton(card?.summary)
                     if let card, card.kind == .show {
                         Button("Go to show", systemImage: "tv") { navigation.path.append(card.route) }
                     }
+                } else {
+                    LibraryButton(card?.summary)
                 }
                 TorBoxButton(card: card, place: place)
                 StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }

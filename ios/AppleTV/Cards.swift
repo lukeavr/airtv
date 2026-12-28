@@ -126,6 +126,7 @@ private struct ContinueCard: View {
         .buttonStyle(CardButton())
         .contextMenu {
             Button("Play from the beginning", systemImage: "backward.end") { TVPlayback.shared.play(video, from: 0) }
+            LibraryButton(card?.summary)
             if let card {
                 if card.kind == .show { Button("Go to show", systemImage: "tv") { navigation.open(.title(card.id)) } }
                 FilesButton(card: card, place: place)
@@ -169,6 +170,7 @@ private struct NextEpisodeCard: View {
         }
         .buttonStyle(CardButton())
         .contextMenu {
+            LibraryButton(id: next.title, card?.summary)
             Button("Go to show", systemImage: "tv") { open(card) }
             AddonsButton(choice: .init(title: next.title, name: name, season: next.season, episode: next.episode))
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
@@ -187,10 +189,10 @@ private struct NextEpisodeCard: View {
 // MARK: What holding the remote's middle button offers
 
 extension View {
-    /// The menu of a poster. A title that is not in TorBox offers only the addons.
+    /// The menu of a poster. A title that is not in TorBox offers only Add to Library and the addons.
     @ViewBuilder
     func cardMenu(_ card: TitleCard) -> some View {
-        if !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary != nil) { contextMenu { CardMenu(card: card) } } else { self }
+        if !card.entries.isEmpty || card.summary != nil { contextMenu { CardMenu(card: card) } } else { self }
     }
 }
 
@@ -206,6 +208,7 @@ private struct CardMenu: View {
                 navigation.play(card, season: place?.season, episode: place?.episode)
             }
         }
+        LibraryButton(card.summary)
         FilesButton(card: card, place: place)
         AddonsButton(choice: .of(card, place: place))
         if !card.entries.isEmpty { MarkButtons(card: card, range: .all) }

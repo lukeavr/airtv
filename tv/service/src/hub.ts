@@ -1,10 +1,11 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
-import type { AppEvent, AppReport, NextCard } from '../../../shared/internal';
-import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type Online, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
+import type { AppEvent, AppReport, LibrarySource, NextCard } from '../../../shared/internal';
+import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type Online, type PlaybackState, type PositionRecord, type Title, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { itemOf, type Library } from './library';
+import { type LocalLibrary, MESSAGE_SIZE } from './local';
 import { log } from './log';
 import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
@@ -68,6 +69,7 @@ export class Hub {
     private positions: Positions,
     private library: Library,
     private upNext: UpNext,
+    private local: LocalLibrary,
     private storage: string,
     private appVersion: string,
     private saveConfig: () => void,
@@ -183,6 +185,8 @@ export class Hub {
         if (!this.upNext.merge(body)) return;
         this.sendSnapshot();
         return this.broadcast('upnext', this.upNext.list, link);
+      case 'local':
+        return this.receiveLocal(link, body.entries);
       case 'positions':
         return this.receivePositions(link, body.records);
       case 'tv.rename':
@@ -219,6 +223,43 @@ export class Hub {
     );
     this.sendPositions(link, this.positions.receivedSince(Number(body.lastSync) || 0));
     if (this.upNext.list.read) this.send(link, 'upnext', this.upNext.list);
+    this.sendLocal(link, this.local.all);
+  }
+
+  // The local library
+
+  private sendLocal(link: Link, entries: LocalEntry[]): void {
+    const own = entries.map((entry) => ({ ...entry, changed: entry.changed - link.offset }));
+    for (let start = 0; start < own.length; start += MESSAGE_SIZE) this.send(link, 'local', { entries: own.slice(start, start + MESSAGE_SIZE) });
+  }
+
+  private receiveLocal(link: Link, entries: unknown): void {
+    if (!Array.isArray(entries)) return;
+    const shifted = entries.slice(0, MESSAGE_SIZE).map((entry) => ({ ...entry, changed: Math.min(entry?.changed + link.offset, Date.now()) }));
+    this.localChanged(this.local.merge(shifted), link);
+  }
+
+  /** Draws the library again, and tells every device what was new. */
+  private localChanged(entries: LocalEntry[], except?: Link): void {
+    if (!entries.length) return;
+    this.sendSnapshot();
+    for (const link of this.links) if (link.deviceId && link !== except) this.sendLocal(link, entries);
+  }
+
+  /** Adds a title to the local library on this TV, or removes it. */
+  keep(title: Title, isIn: boolean): void {
+    this.localChanged(this.local.set(title, isIn));
+  }
+
+  /** What the filters need, once it has been looked up. */
+  learn(id: string, details: Partial<Title>): void {
+    this.localChanged(this.local.learn(id, details));
+  }
+
+  /** Chooses the library that this TV shows. */
+  showLibrary(source: LibrarySource): void {
+    this.local.show(source);
+    this.sendSnapshot();
   }
 
   /** Takes the look of a device, unless another device's look was changed later. */
@@ -453,6 +494,7 @@ export class Hub {
       this.config.torboxKey = '';
       this.config.stremio = [];
       this.library.clear();
+      this.local.clear();
       this.upNext.clear();
       this.trakt?.signOut();
     }
@@ -548,6 +590,7 @@ export class Hub {
       cards: this.positions.continueWatching(!!upNext),
       hasKey: this.config.torboxKey !== '',
       library: this.library.version,
+      local: this.local.version,
       stremio: this.config.stremio ?? [],
       upNext,
       youTube: this.online?.youTube ?? false,

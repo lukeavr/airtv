@@ -242,6 +242,8 @@ final class TVModel {
         case "upnext":
             guard let list = Self.body(UpNextList.self, data), app.merge(list) else { return }
             broadcast("upnext", app.upNext, except: link)
+        case "local":
+            if let entries = Self.body(LocalLibrary.Message.self, data)?.entries { receiveLocal(link, entries) }
         case "positions":
             guard let records = Self.body(Message.Positions.self, data)?.records else { return }
             receivePositions(link, records)
@@ -301,6 +303,32 @@ final class TVModel {
         link.sent = 0
         sendPositions(to: link)
         if app.upNext.read > 0 { send(link, "upnext", app.upNext) }
+        send(LocalStore.shared.library.all, to: link)
+    }
+
+    // MARK: The local library
+
+    /// Sends every device what was added to the local library here, or removed from it.
+    func sendLocal(_ entries: [LocalEntry]) { for link in known { send(entries, to: link) } }
+
+    private func send(_ entries: [LocalEntry], to link: HubLink) {
+        let own = entries.map { entry in
+            var entry = entry
+            entry.changed -= link.offset
+            return entry
+        }
+        for start in stride(from: 0, to: own.count, by: LocalLibrary.messageSize) {
+            send(link, "local", LocalLibrary.Message(entries: Array(own[start..<min(start + LocalLibrary.messageSize, own.count)])))
+        }
+    }
+
+    private func receiveLocal(_ link: HubLink, _ entries: [LocalEntry]) {
+        let new = LocalStore.shared.merge(entries.prefix(LocalLibrary.messageSize).map { entry in
+            var entry = entry
+            entry.changed = min(entry.changed + link.offset, Self.now)
+            return entry
+        })
+        for other in known where other !== link { send(new, to: other) }
     }
 
     // MARK: Positions

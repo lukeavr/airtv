@@ -68,7 +68,7 @@ extension View {
     func stremioChoice(_ choice: Binding<StremioChoice?>) -> some View { modifier(StremioChoiceSheet(choice: choice)) }
 }
 
-/// The menu of a library card: Play first, then TorBox, Stremio Addons and the watched marks.
+/// The menu of a library card: Play first, then Add to Library, TorBox, Stremio Addons and the watched marks.
 /// Explore cards use the same list for the titles they have in TorBox, without Change this title.
 struct LibraryCardMenu: View {
     @Environment(AppModel.self) private var app
@@ -91,10 +91,12 @@ struct LibraryCardMenu: View {
                     }
                 }
             }
+            LibraryButton(card.summary)
             TorBoxButton(card: card, place: place)
             StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
             WatchedButtons(card: card, range: .all)
         } else {
+            LibraryButton(card.summary)
             StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
         }
     }
