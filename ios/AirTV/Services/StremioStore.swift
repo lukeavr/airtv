@@ -182,8 +182,8 @@ final class StremioStore {
         return (streams, Array(Set(problems)).sorted())
     }
 
-    /// The title's IMDb ID for addons that do not know The Movie Database's. Nil without a key or when it has none.
-    private func imdbID(_ id: TitleID) async -> String? {
+    /// The title's IMDb ID, for subtitles and for addons that do not know The Movie Database's. Nil without a key or when it has none.
+    func imdbID(_ id: TitleID) async -> String? {
         let key = TitleStore.shared.key
         guard !key.isEmpty else { return nil }
         return try? await MovieDatabase(key: key).imdbID(id)

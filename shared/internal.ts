@@ -1,4 +1,4 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Title } from './protocol';
+import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Subtitle, Title } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
@@ -44,6 +44,16 @@ export interface SkipPart {
   end: number;
   /** Nothing comes after it. */
   isLast: boolean;
+}
+
+/** An English subtitle found online that the TV can show. */
+export interface FoundSubtitle {
+  /** As in `Handoff.subtitle`. */
+  subtitle: Subtitle;
+  /** The release it was made for. */
+  release: string;
+  /** Lined up with the times of the video's own subtitles. */
+  isSynced: boolean;
 }
 
 /** A list of titles at The Movie Database. The iPad app has the same ones in Explore.swift. */

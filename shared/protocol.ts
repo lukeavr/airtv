@@ -19,7 +19,10 @@ export interface FileRef {
   title: string;
 }
 
-/** `off`, `text:<place among text tracks>` or `srt:<file ID>`. */
+/**
+ * `off`, `text:<place among text tracks>`, `srt:<file ID>`, or an English one found online: `web:auto` to find it,
+ * and `web:<file>:<shift in milliseconds>:<speed>` once it is found. See `subtitles.ts`.
+ */
 export type Subtitle = string;
 
 export interface Handoff {

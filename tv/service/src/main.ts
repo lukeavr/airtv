@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import Service, { type Message } from 'webos-service';
 import type { AppEvent } from '../../../shared/internal';
 import { type Handoff, NO_TRACKS, type StreamOffer, type StreamSource } from '../../../shared/protocol';
+import { readWebSubtitle } from '../../../shared/subtitles';
 import { version } from '../../app/static/appinfo.json';
 import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
@@ -12,6 +13,7 @@ import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
 import { Skips } from './skips';
 import { type Config, DatabaseStore } from './store';
+import { Subtitles } from './subtitles';
 import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
@@ -19,6 +21,7 @@ import { Trakt } from './trakt';
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
 const skips = new Skips(process.env.AIRTV_SKIPS);
+const subtitles = new Subtitles(process.env.AIRTV_SUBTITLES, process.env.AIRTV_SUBTITLES);
 const movies = new MovieDatabase(process.env.AIRTV_TMDB);
 
 const callDatabase = (method: string, params: object): Promise<any> =>
@@ -289,6 +292,19 @@ method('renew', async ({ config }, { file, link }) => {
   return { refused: true, link: await torbox.link(file, config.torboxKey) };
 });
 
-method('subtitles', async ({ config }, { file }) => ({ text: await torbox.subtitles(file, config.torboxKey) }));
+/** The text of a separate subtitle file, or of one found online. */
+method('subtitles', async ({ config }, { file }) => {
+  const web = readWebSubtitle(String(file));
+  return { text: web ? await subtitles.text(web.file) : await torbox.subtitles(file, config.torboxKey) };
+});
+
+/** English subtitles for the movie or episode in a video, best first. */
+method('findSubtitles', async ({ library, config }, { file, link, folder, duration }) => {
+  const id = String(file);
+  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  const imdb = item && (await movies.imdb(`${item.kind}:${item.number}`, library.movieKey));
+  const name = library.title(id)?.files.find((other) => other.file === id)?.name ?? String(folder ?? '');
+  return { found: await subtitles.find(item, imdb, { file: id, link: String(link ?? ''), name, duration: Number(duration) || 0 }) };
+});
 
 method('log', () => ({ events: recentEvents() }));

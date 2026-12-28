@@ -90,7 +90,10 @@ final class PlayerModel {
     func pause() { core.setPaused(true) }
     func seek(to position: Double) { core.seek(to: position) }
     func select(_ kind: PlayerTrack.Kind, number: Int?) { core.select(kind, number: number) }
-    func addSubtitle(_ link: String, title: String) { core.addSubtitle(link, title: title) }
+    func addSubtitle(_ link: String, title: String, shift: Double = 0, speed: Double = 1) {
+        core.addSubtitle(link, title: title, shift: shift, speed: speed)
+    }
+    func shiftSubtitles(to shift: Double) { core.shiftSubtitles(to: shift) }
 
     /// The video can be seen again, in the app or in the small window.
     func refresh() {

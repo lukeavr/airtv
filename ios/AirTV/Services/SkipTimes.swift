@@ -38,7 +38,7 @@ final class SkipTimes {
     }
 
     /// The movie or episode in a video: from the library, or from the addon it was added from when it is not in the library.
-    private func item(for video: Video) -> TraktItem? {
+    func item(for video: Video) -> TraktItem? {
         if let item = TraktMerge.item(for: video.id, in: TitleStore.shared.catalogue) { return item }
         // A show split over several years, or a movie, still has its number when the card itself belongs to another ID.
         let titles = TitleStore.shared
