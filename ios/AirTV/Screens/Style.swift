@@ -30,23 +30,28 @@ private struct Tick: Shape {
 }
 
 extension View {
-    /// Darkens a picture, with a tick in the accent colour with a white border in its corner.
+    /// Darkens a picture, with a tick in the accent colour in its corner. The tick's border is frosted like the top bar, light or dark with the
+    /// device. The picture isn't darkened under it, so that its colours come through.
     func watchedMark(_ isWatched: Bool) -> some View {
         overlay {
             if isWatched {
                 ZStack(alignment: .topTrailing) {
-                    Color.black.opacity(0.6)
-                    ZStack {
-                        Tick().stroke(.white, style: .init(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                        Tick().stroke(Color.accentFill, style: .init(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                    tick(.ultraThinMaterial, width: 9).onCard()
+                    ZStack(alignment: .topTrailing) {
+                        Color.black.opacity(0.6)
+                        tick(.black, width: 9).blendMode(.destinationOut)
                     }
-                    .frame(width: 24, height: 18)
-                    .padding(14)
+                    .compositingGroup()
+                    tick(Color.accentFill, width: 4.5)
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Watched")
             }
         }
+    }
+
+    private func tick(_ style: some ShapeStyle, width: CGFloat) -> some View {
+        Tick().stroke(style, style: .init(lineWidth: width, lineCap: .round, lineJoin: .round)).frame(width: 24, height: 18).padding(14)
     }
 }
 

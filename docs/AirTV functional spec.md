@@ -161,7 +161,7 @@ The title is made from the file name in this order:
 | --- | --- |
 | Saved | Every 5 seconds while playing, and on pause, skip, stop, close or handoff |
 | Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
-| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour with a white border on the iPad and iPhone, amber with a black border on the TV. A show’s poster gets this once every episode you have is watched. |
+| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour on the iPad, iPhone and Apple TV, with a frosted border through which the picture shows, amber with a black border on the LG TV. A show’s poster gets this once every episode you have is watched. |
 | Order | Most recently watched first, up to 20 videos |
 | Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
 
@@ -938,7 +938,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A94 | Scroll down in each place | The title keeps its size and place, level with the buttons |
 | A95 | Open TorBox and Stremio Addons from a poster and from a title’s page | Both open at full height |
 | A96 | On the iPhone, search on a place and on a folder: type a word, delete all of it and type again. Open the keyboard on the iPad too | The keyboard stays open throughout, and the wallpaper does not move |
-| A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a white border |
+| A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a frosted border, through which the picture shows |
 | A98 | In Explore, open Providers and choose each one in turn, on the iPad or iPhone and on the TV | Each list has titles that belong to that provider. Movies are offered for the eight that have them |
 | A99 | With a wallpaper on, open every place, a folder and a page of Settings on the iPhone and iPad | The frosting ends a little below each title. In the Library it ends half way between the title and Continue Watching |
 | A100 | Pair an Apple TV next to the LG TV, and send a video to each | Each video carries on from the same moment |
@@ -953,7 +953,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
-| 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A104 added. | Your notes on build 0.22 |
+| 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A frosted border around the watched tick on the iPad, iPhone and Apple TV. A104 added. | Your notes on build 0.22 |
 | 14.0 | 28 Dec 2026 | The Apple TV app 0.1 and iPad and iPhone app 0.22. Main TV and connected TV, history with the main TV only, `matches` and `choices` messages. The title frosting of 13.5 on the Apple TV too. A100 to A103 added. | You asked for the Apple TV app, for the main TV and its menu, and for the frosting on the Apple TV |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends 8 points lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. A99 added. | Your notes on build 0.21 |
 | 13.4 | 28 Dec 2026 | Providers in Explore, from build 0.21 and TV app 0.9.0. A98 added. | You asked for it |

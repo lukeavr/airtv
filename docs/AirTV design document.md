@@ -400,7 +400,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
-| 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. | Your notes on build 0.22 | None |
+| 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. The watched tick has a frosted border on the iPad, iPhone and Apple TV. | Your notes on build 0.22 | None |
 | 14.0 | 28 Dec 2026 | An app for Apple TV 4K. Several paired TVs with one main TV, a TV button to change the connected one, and watch history only with the main TV. | You asked for the Apple TV app, and for the main TV and its menu | None |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends a little lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. | Your notes on build 0.21 | None |
 | 13.4 | 28 Dec 2026 | Providers in Explore, on the iPad, iPhone and TV: the TV shows and movies of one streaming service or broadcaster. | You asked for it | None |

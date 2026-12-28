@@ -152,7 +152,8 @@ struct ShareLine: View {
     }
 }
 
-/// Darkens a picture, with a tick in the accent colour with a white border in its corner.
+/// Darkens a picture, with a tick in the accent colour in its corner. The tick's border is frosted, and the picture isn't darkened under it, so
+/// that its colours come through.
 private struct WatchedMark: View {
     private struct Tick: Shape {
         func path(in space: CGRect) -> Path {
@@ -166,16 +167,20 @@ private struct WatchedMark: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.6)
-            ZStack {
-                Tick().stroke(.white, style: .init(lineWidth: 15, lineCap: .round, lineJoin: .round))
-                Tick().stroke(Color.accentFill, style: .init(lineWidth: 7.5, lineCap: .round, lineJoin: .round))
+            tick(.ultraThinMaterial, width: 15)
+            ZStack(alignment: .topTrailing) {
+                Color.black.opacity(0.6)
+                tick(.black, width: 15).blendMode(.destinationOut)
             }
-            .frame(width: 38, height: 29)
-            .padding(24)
+            .compositingGroup()
+            tick(Color.accentFill, width: 7.5)
         }
         .accessibilityElement()
         .accessibilityLabel("Watched")
+    }
+
+    private func tick(_ style: some ShapeStyle, width: CGFloat) -> some View {
+        Tick().stroke(style, style: .init(lineWidth: width, lineCap: .round, lineJoin: .round)).frame(width: 38, height: 29).padding(24)
     }
 }
 

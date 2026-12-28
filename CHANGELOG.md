@@ -1,23 +1,25 @@
 # Changelog
 
-## Notes on 0.22 for the iPad (0.23)
+## Notes on 0.22 (0.23)
 
 ### What changed
 
 - On the iPad, the title of each of the six places starts in line with the content below it.
 - On the iPad, titles and the buttons at the top are 4 points lower, half way between the status bar and the end of the frosting. The frosting itself ends where it did.
 - Continue Watching in the Library moves up 4 points on the iPad, so that the frosting still ends half way between it and the title.
-- Only the iPad. The iPhone already had both, and the Apple TV and LG TV apps have no status bar and their own margins.
+- These three are only for the iPad. The iPhone already had the first two, and the Apple TV and LG TV apps have no status bar and their own margins.
+- On the iPhone, iPad and Apple TV, the tick on a watched title has a frosted border instead of a white one. The picture behind it shows through. The LG TV app keeps its black border, because the change was asked for on the other three.
 
 ### Files
 
-- `ios/AirTV/Screens/PageSearch.swift`, `Wallpaper.swift`, `RootView.swift`, `LibraryView.swift`, `SettingsView.swift`
+- `ios/AirTV/Screens/PageSearch.swift`, `Wallpaper.swift`, `RootView.swift`, `LibraryView.swift`, `SettingsView.swift`, `Style.swift`, `ios/AppleTV/Style.swift`
 
 ### Test steps
 
 1. On the iPad, open all six places in both orientations. The first letter of each title is in line with the left of the content below.
 2. Titles, search and sorting are half way between the status bar and the end of the frosting. Look at an opened page with a Back button too.
-3. On the iPhone, nothing has moved.
+3. On the iPhone, no title or button has moved.
+4. Look at watched titles with light and dark pictures, in light and dark mode, and on the Apple TV. The border of the tick is frosted, with the colours of the picture in it. Scroll through many of them.
 
 ### What has not run on a device
 
