@@ -1,10 +1,10 @@
 # Changelog
 
-## Freeze when typing on the iPad (0.26)
+## Freeze when a Settings page opens on the iPad (0.26)
 
 ### What changed
 
-- On the iPad, 0.25 froze when a channel name was tapped in Settings, Twitch test, and iOS closed AirTV. The report shows a layout that never finished. The suspected cause is the space of 4 points that 0.23 put around every page to lower the top bar, together with the keyboard. That space is gone, so the iPad's titles and top buttons are 4 points higher again. The cause is not proven.
+- On the iPad, 0.25 froze when a page of Settings opened, and iOS closed AirTV. The report shows a layout that never finished. The suspected cause is the space of 4 points that 0.23 put around every page to lower the top bar. That space is gone, so the iPad's titles and top buttons are 4 points higher again. The cause is not proven.
 - The iPad's title no longer measures its own place, which could also go on without end. It keeps a fixed place instead.
 - The Twitch test and YouTube test have a **Paste** button, which needs no keyboard.
 - Only the iPad and iPhone app changes. The Apple TV and LG TV apps have neither the space nor these pages.
@@ -15,8 +15,8 @@
 
 ### Test steps
 
-1. On the iPad, tap the channel name in Settings, Twitch test, and type. AirTV does not freeze.
-2. Do the same in Settings, YouTube test, and in Settings, Stremio.
+1. On the iPad, open every page of Settings and go back. AirTV does not freeze.
+2. Type in Settings, Twitch test, and in Settings, Stremio.
 3. Copy a channel's name and tap Paste.
 
 ### What has not run on a device
