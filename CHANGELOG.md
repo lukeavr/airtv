@@ -1,6 +1,6 @@
 # Changelog
 
-## Providers in Explore
+## Providers in Explore (0.21, TV 0.9.0)
 
 ### What changed
 

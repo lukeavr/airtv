@@ -2,7 +2,7 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.3**
+**Version 13.4**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -90,6 +90,7 @@ The first release covers browsing, playback, handoff and remote control.
 
 Explore is built and not yet tested on a device. Nothing else here is built yet.
 
+- **Providers in Explore** was added in version 13.4. TV shows go by who first showed them. Movies go by where they stream in South Africa, or by the provider’s own film company, because The Movie Database keeps no network for movies.
 - **Explore** was added in version 4.0, for the iPad, iPhone and TV. You can browse The Movie Database by what people are watching, titles like the ones you watched last, what is in cinemas, new to watch at home or coming soon, new episodes, the highest rated, hidden gems, genre, decade, theme, rating and language, and search it by name. Titles in your TorBox library are marked and play from their page. For any other title, AirTV shows the details only, and from version 12.0 plays it through your Stremio add-ons when any are added (D18). The exact behaviour is in the functional spec.
 - **Family videos** are your relative’s own videos. There are thousands of torrents, so they have to arrive without adding each one by hand. The two options are below.
 
@@ -387,6 +388,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 13.4 | 28 Dec 2026 | Providers in Explore, on the iPad, iPhone and TV: the TV shows and movies of one streaming service or broadcaster. | You asked for it | None |
 | 13.3 | 28 Dec 2026 | A clearer top bar, larger titles that are never cut off, and a white border around the watched tick on the iPad and iPhone. | Your notes on build 0.19 | None |
 | 13.2 | 28 Dec 2026 | The top bar and the filters exchange their frosting, and every page has the new top bar. Titles stay put while scrolling. No glow behind text. The lists of files and streams open at full height. | Your notes on builds 0.17 and 0.18 | None |
 | 13.1 | 28 Dec 2026 | The bottom bar has four items: Library, Explore, Watching and More, which opens Recently added, Folders and Settings. One drag reaches each of them. | You asked for it for both the iPad and the iPhone | None |

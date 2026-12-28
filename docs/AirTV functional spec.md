@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.3 (1.0 approved)**
+**Version 13.4 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.3 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -269,6 +269,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 - **A title you have** opens its usual page, where it plays.
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
 - **Lists arrive 20 titles at a time** as you scroll. If The Movie Database does not answer, the list says so and offers **Try again**.
+- **Providers** is a button beside Movies and TV shows on the iPad, iPhone and TV. It lists Netflix, Prime Video, Apple TV, Disney+, BBC, Showmax, M-Net, HBO, Channel 4, ITV, Paramount+, Hulu, Peacock and Crunchyroll, and opens a page for one of them, where the provider can be changed. TV shows are those the provider showed first. Movies are those that stream there in South Africa (Netflix, Prime Video, Apple TV, Disney+ and Crunchyroll), or those made by its film company (BBC, HBO and Channel 4); the other providers have only TV shows. A line on the page says which, and names JustWatch where its data is used. The other filters work on top, and Clear keeps the provider.
 - **On the TV,** Explore, Search and Refresh are buttons at the top of the library and of Explore. The TV asks The Movie Database itself. Search opens the TV’s keyboard; OK moves to the results. The TV has no trailers. Explore and Search are hidden until the key arrives with the library. Explore has a Library button beside Search, which returns to the library.
 - **Lists are fetched again** each time you open Explore on the iPad and iPhone, after 3 hours on the TV, and when **Refresh** is pressed on the TV’s Explore page. Refresh clears the lists the TV fetched and asks for them again.
 
@@ -919,6 +920,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A95 | Open TorBox and Stremio Addons from a poster and from a title’s page | Both open at full height |
 | A96 | On the iPhone, search on a place and on a folder: type a word, delete all of it and type again. Open the keyboard on the iPad too | The keyboard stays open throughout, and the wallpaper does not move |
 | A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a white border |
+| A98 | In Explore, open Providers and choose each one in turn, on the iPad or iPhone and on the TV | Each list has titles that belong to that provider. Movies are offered for the eight that have them |
 
 ## Version history
 
@@ -926,6 +928,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 13.4 | 28 Dec 2026 | Providers in Explore, from build 0.21 and TV app 0.9.0. A98 added. | You asked for it |
 | 13.3 | 28 Dec 2026 | Large titles of 30 points in full, a top bar at 70% of a card, a white border around the tick on the iPad and iPhone. A97 added. | Your notes on build 0.19 |
 | 13.2 | 28 Dec 2026 | Top bar and filters exchange their frosting. Titles stay put. No shade behind text. Files and streams at full height. The wallpaper fills the whole window. A93 to A96 added. | Your notes on builds 0.17 and 0.18 |
 | 13.1 | 28 Dec 2026 | Four items in the bottom bar, with Recently added, Folders and Settings under More. A91 and A92 added. | You asked for it for both the iPad and the iPhone |
