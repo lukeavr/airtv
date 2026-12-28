@@ -7,27 +7,22 @@ struct FilesScreen: View {
     var place: TitleCard.Place?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                if let card = TitleStore.shared.catalogue.card(id) {
-                    PageTitle(text: card.name + (place.map { " S\($0.season) E\($0.episode)" } ?? "")).padding(.bottom, 20)
-                    if let place {
-                        lines(card, card.versions(season: place.season, episode: place.episode))
-                    } else if card.seasons.isEmpty {
-                        lines(card, sorted(card.entries))
-                    } else {
-                        ForEach(card.seasons, id: \.self) { season in
-                            Text(season == 0 ? "Specials" : "Season \(season)").font(.system(size: 39, weight: .semibold)).padding(.top, 20)
-                            lines(card, sorted(card.entries.filter { $0.season == season }))
-                        }
-                    }
+        let card = TitleStore.shared.catalogue.card(id)
+        TitledPage(title: card.map { $0.name + (place.map { " S\($0.season) E\($0.episode)" } ?? "") } ?? "This title is no longer in TorBox.", spacing: 20, isLazy: true) {
+            if let card {
+                if let place {
+                    lines(card, card.versions(season: place.season, episode: place.episode))
+                } else if card.seasons.isEmpty {
+                    lines(card, sorted(card.entries))
                 } else {
-                    PageTitle(text: "This title is no longer in TorBox.")
+                    ForEach(card.seasons, id: \.self) { season in
+                        Text(season == 0 ? "Specials" : "Season \(season)").font(.system(size: 39, weight: .semibold))
+                            .padding(.top, season == card.seasons.first ? 0 : 20)
+                        lines(card, sorted(card.entries.filter { $0.season == season }))
+                    }
                 }
             }
-            .padding(.bottom, Measure.rowRoom)
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 
@@ -82,26 +77,21 @@ struct StreamsScreen: View {
     }
 
     private var list: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                PageTitle(text: choice.name + (place.map { " S\($0.season) E\($0.episode)" } ?? "")).padding(.bottom, 20)
-                if isLooking {
-                    HStack(spacing: 20) {
-                        ProgressView()
-                        Text("Looking for streams…").font(.system(size: 32))
-                    }
-                    // Gives the remote's Back button something to work with.
-                    .focusable()
-                } else if streams.isEmpty {
-                    Text(problems.isEmpty ? "The addons have nothing for this title." : problems.joined(separator: "\n")).font(.system(size: 32)).focusable()
-                } else {
-                    ForEach(problems, id: \.self) { Text($0).font(.system(size: 26)).foregroundStyle(Color.quiet) }
-                    ForEach(streams) { stream in Button { choose(stream) } label: { line(stream) }.buttonStyle(LineButton()) }
+        TitledPage(title: choice.name + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), spacing: 20, isLazy: true) {
+            if isLooking {
+                HStack(spacing: 20) {
+                    ProgressView()
+                    Text("Looking for streams…").font(.system(size: 32))
                 }
+                // Gives the remote's Back button something to work with.
+                .focusable()
+            } else if streams.isEmpty {
+                Text(problems.isEmpty ? "The addons have nothing for this title." : problems.joined(separator: "\n")).font(.system(size: 32)).focusable()
+            } else {
+                ForEach(problems, id: \.self) { Text($0).font(.system(size: 26)).foregroundStyle(Color.quiet) }
+                ForEach(streams) { stream in Button { choose(stream) } label: { line(stream) }.buttonStyle(LineButton()) }
             }
-            .padding(.bottom, Measure.rowRoom)
         }
-        .scrollIndicators(.hidden)
     }
 
     private func line(_ stream: StremioStream) -> some View {

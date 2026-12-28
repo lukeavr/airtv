@@ -22,6 +22,11 @@ enum Measure {
     static let gap = 25.0
     /// Room for the ring and the larger size of what has the focus.
     static let rowRoom = 20.0
+    /// How far the frosting goes on below the title and the buttons beside it.
+    static let barExtra = 16.0
+    /// From the end of the frosting to the first heading. The frosting then ends half way between the letters of the title and those of the
+    /// heading: the title's letters end 16 points above the end of its line, and a heading's letters start 10 points below the start of its own.
+    static let topSpace = 22.0
 }
 
 /// The wallpaper of the paired iPad or iPhone, already frosted and darkened there.
@@ -192,9 +197,59 @@ struct CardRow<Content: View>: View {
     }
 }
 
-struct PageTitle: View {
-    var text: String
-    var body: some View { Text(text).font(.system(size: 60, weight: .bold)).lineLimit(2) }
+/// A page with its title at the top, among the buttons that belong to it, on a clearer strip of frosting up to the edges of the screen, as on the
+/// iPad and iPhone. On a television the title moves away with the page, so that the buttons never stand in the way of the focus.
+struct TitledPage<Buttons: View, Content: View>: View {
+    var title: String
+    var detail = ""
+    /// Between the parts of the page.
+    var spacing = 42.0
+    var isLazy = false
+    @ViewBuilder var buttons: Buttons
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                bar
+                Group {
+                    if isLazy {
+                        LazyVStack(alignment: .leading, spacing: spacing) { content }
+                    } else {
+                        // Not a lazy stack around rows that are lazy themselves: SwiftUI can get stuck there.
+                        VStack(alignment: .leading, spacing: spacing) { content }
+                    }
+                }
+                .padding(.top, Measure.topSpace)
+            }
+            .padding(.bottom, Measure.rowRoom)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private var bar: some View {
+        HStack(spacing: 40) {
+            Text(title).font(.system(size: 56, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 21) { buttons }.buttonStyle(PillButton(height: 72)).fixedSize()
+            Spacer(minLength: 0)
+            if !detail.isEmpty { Text(detail).font(.system(size: 30)).foregroundStyle(Color.quiet).lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .focusSection()
+        .padding(.bottom, Measure.barExtra)
+        .background {
+            if Appearance.shared.picture != nil {
+                Rectangle().fill(.white.opacity(0.11 * FrostPlan.barShare)).padding(.top, -1200).padding(.horizontal, -400).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension TitledPage where Buttons == EmptyView {
+    init(title: String, detail: String = "", spacing: Double = 42, isLazy: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(title: title, detail: detail, spacing: spacing, isLazy: isLazy, buttons: { EmptyView() }, content: content)
+    }
 }
 
 /// AirTV's symbol, while something is on its way.

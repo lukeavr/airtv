@@ -8,21 +8,14 @@ struct ExploreScreen: View {
     @State private var lists: [ExploreList] = []
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 42) {
-                PageTitle(text: "Explore")
-                HStack(spacing: 21) {
-                    Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
-                    Button("Browse movies", systemImage: "film") { navigation.open(.list(.browse(.init(kind: .movie)))) }
-                    Button("Browse TV shows", systemImage: "tv") { navigation.open(.list(.browse(.init(kind: .show)))) }
-                    Button("Providers", systemImage: "play.rectangle.on.rectangle") { navigation.open(.providers) }
-                }
-                .buttonStyle(PillButton())
-                .focusSection()
-                ForEach(lists, id: \.self) { ExploreRow(list: $0) }
-            }
+        TitledPage(title: "Explore") {
+            Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
+            Button("Browse movies", systemImage: "film") { navigation.open(.list(.browse(.init(kind: .movie)))) }
+            Button("Browse TV shows", systemImage: "tv") { navigation.open(.list(.browse(.init(kind: .show)))) }
+            Button("Providers", systemImage: "play.rectangle.on.rectangle") { navigation.open(.providers) }
+        } content: {
+            ForEach(lists, id: \.self) { ExploreRow(list: $0) }
         }
-        .scrollIndicators(.hidden)
         .pageLook()
         .onAppear {
             if lists.isEmpty { lists = ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)) }
@@ -101,18 +94,14 @@ struct ExploreListScreen: View {
     @State var list: ExploreList
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                PageTitle(text: list.title)
-                if case .browse(let filter) = list {
-                    let binding = Binding(get: { filter }, set: { list = .browse($0) })
-                    if let provider = filter.provider.flatMap(Provider.named) { providerBar(provider, binding) }
-                    filters(binding)
-                }
-                ExploreGrid(list: list)
+        TitledPage(title: list.title, spacing: 24) {
+            if case .browse(let filter) = list {
+                let binding = Binding(get: { filter }, set: { list = .browse($0) })
+                if let provider = filter.provider.flatMap(Provider.named) { providerBar(provider, binding) }
+                filters(binding)
             }
+            ExploreGrid(list: list)
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 
@@ -156,21 +145,17 @@ struct ProvidersScreen: View {
     @Environment(TVNavigation.self) private var navigation
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 36) {
-                PageTitle(text: "Providers")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 30), count: 4), spacing: 30) {
-                    ForEach(Provider.all) { provider in
-                        Button { navigation.open(.list(.browse(.init(kind: .show, provider: provider.id)))) } label: {
-                            Text(provider.name).font(.system(size: 38, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 130)
-                        }
-                        .buttonStyle(LineButton())
+        TitledPage(title: "Providers", spacing: 36) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 30), count: 4), spacing: 30) {
+                ForEach(Provider.all) { provider in
+                    Button { navigation.open(.list(.browse(.init(kind: .show, provider: provider.id)))) } label: {
+                        Text(provider.name).font(.system(size: 38, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 130)
                     }
+                    .buttonStyle(LineButton())
                 }
-                .padding(.vertical, Measure.rowRoom)
             }
+            .padding(.bottom, Measure.rowRoom)
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 }

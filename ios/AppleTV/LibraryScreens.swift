@@ -13,38 +13,26 @@ struct HomeScreen: View {
         let cards = titles.catalogue.cards
         let newest = cards.sorted { $0.added > $1.added }
         let shelf = app.continueWatching
-        ScrollView {
-            // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
-            VStack(alignment: .leading, spacing: 42) {
-                HStack {
-                    Text("AirTV").font(.system(size: 42, weight: .bold))
-                    Spacer()
-                    Text(hub.name).font(.system(size: 32)).foregroundStyle(Color.quiet)
-                }
-                HStack(spacing: 21) {
-                    Button { refresh() } label: {
-                        if app.isRefreshing { HStack(spacing: 14) { ProgressView(); Text("Refreshing") } } else { Label("Refresh", systemImage: "arrow.clockwise") }
-                    }
-                    if !titles.key.isEmpty {
-                        Button("Explore", systemImage: "safari") { navigation.open(.explore) }
-                        Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
-                    }
-                    Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
-                    Button("Stremio addons (\(StremioStore.shared.addons.count))", systemImage: "sparkles") { navigation.open(.addons) }
-                }
-                .buttonStyle(PillButton())
-                .focusSection()
-                if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
-                row("Recently added", newest, .all(nil))
-                row("TV shows", newest.filter { $0.kind == .show && !$0.isCollection }, .all(.show))
-                row("Movies", newest.filter { $0.kind == .movie && !$0.isCollection }, .all(.movie))
-                row("Other videos", newest.filter(\.isCollection), .others)
-                if cards.isEmpty {
-                    Text(titles.isReady ? "There are no videos in TorBox." : "Loading").font(.system(size: 38)).foregroundStyle(Color.quiet)
-                }
+        TitledPage(title: "AirTV", detail: hub.name) {
+            Button { refresh() } label: {
+                if app.isRefreshing { HStack(spacing: 14) { ProgressView(); Text("Refreshing") } } else { Label("Refresh", systemImage: "arrow.clockwise") }
+            }
+            if !titles.key.isEmpty {
+                Button("Explore", systemImage: "safari") { navigation.open(.explore) }
+                Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
+            }
+            Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
+            Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
+        } content: {
+            if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
+            row("Recently added", newest, .all(nil))
+            row("TV shows", newest.filter { $0.kind == .show && !$0.isCollection }, .all(.show))
+            row("Movies", newest.filter { $0.kind == .movie && !$0.isCollection }, .all(.movie))
+            row("Other videos", newest.filter(\.isCollection), .others)
+            if cards.isEmpty {
+                Text(titles.isReady ? "There are no videos in TorBox." : "Loading").font(.system(size: 38)).foregroundStyle(Color.quiet)
             }
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 
@@ -96,21 +84,17 @@ struct AllScreen: View {
     var body: some View {
         let all = TitleStore.shared.catalogue.cards.filter { !othersOnly || $0.isCollection }.sorted { $0.added > $1.added }
         let shown = all.filter { filter.shows($0, app.positions) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                HStack(alignment: .firstTextBaseline, spacing: 30) {
-                    PageTitle(text: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles")
-                    Text(shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)").font(.system(size: 32)).foregroundStyle(Color.quiet)
-                }
-                if !othersOnly { filters(TitleFilter.Choices(all)) }
-                if shown.isEmpty {
-                    Text("Nothing matches these filters.").font(.system(size: 38)).foregroundStyle(Color.quiet).padding(.top, 60)
-                } else {
-                    CardGrid { ForEach(shown) { PosterCard(card: $0) } }
-                }
+        TitledPage(
+            title: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles",
+            detail: shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)", spacing: 10
+        ) {
+            if !othersOnly { filters(TitleFilter.Choices(all)) }
+            if shown.isEmpty {
+                Text("Nothing matches these filters.").font(.system(size: 38)).foregroundStyle(Color.quiet).padding(.top, 60)
+            } else {
+                CardGrid { ForEach(shown) { PosterCard(card: $0) } }
             }
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 
@@ -205,39 +189,35 @@ struct AddonsScreen: View {
     private let stremio = StremioStore.shared
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                PageTitle(text: "Stremio addons")
-                Text(stremio.isReady ? "Addons are read-only. Only the names of titles are sent to them."
-                    : "No addons added yet. Add one here or in AirTV on your iPad or iPhone.")
-                    .font(.system(size: 32)).foregroundStyle(Color.quiet)
+        TitledPage(title: "Stremio addons", spacing: 30) {
+            Text(stremio.isReady ? "Addons are read-only. Only the names of titles are sent to them."
+                : "No addons added yet. Add one here or in AirTV on your iPad or iPhone.")
+                .font(.system(size: 32)).foregroundStyle(Color.quiet)
+            HStack(spacing: 21) {
+                TextField("Addon address", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).onSubmit { add() }
+                    .frame(maxWidth: 1200)
+                Button(isAdding ? "Checking the addon…" : "Add addon") { add() }.buttonStyle(PillButton())
+                    .disabled(isAdding || address.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .focusSection()
+            ForEach(stremio.addons, id: \.self) { addon in
+                let name = stremio.names[addon] ?? "Stremio addon"
                 HStack(spacing: 21) {
-                    TextField("Addon address", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).onSubmit { add() }
-                        .frame(maxWidth: 1200)
-                    Button(isAdding ? "Checking the addon…" : "Add addon") { add() }.buttonStyle(PillButton())
-                        .disabled(isAdding || address.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                .focusSection()
-                ForEach(stremio.addons, id: \.self) { addon in
-                    let name = stremio.names[addon] ?? "Stremio addon"
-                    HStack(spacing: 21) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(name).font(.system(size: 38, weight: .semibold))
-                            // The rest of the address can hold a key.
-                            Text(stremio.problems[addon] ?? URL(string: addon)?.host() ?? "").font(.system(size: 28)).foregroundStyle(Color.quiet)
-                        }
-                        Spacer()
-                        Button(stremio.checking.contains(addon) ? "Checking" : "Test") { test(addon, name) }
-                        Button("Remove") { stremio.remove(addon) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(name).font(.system(size: 38, weight: .semibold))
+                        // The rest of the address can hold a key.
+                        Text(stremio.problems[addon] ?? URL(string: addon)?.host() ?? "").font(.system(size: 28)).foregroundStyle(Color.quiet)
                     }
-                    .buttonStyle(PillButton())
-                    .padding(30)
-                    .background(Color.card, in: .rect(cornerRadius: 36))
-                    .focusSection()
+                    Spacer()
+                    Button(stremio.checking.contains(addon) ? "Checking" : "Test") { test(addon, name) }
+                    Button("Remove") { stremio.remove(addon) }
                 }
+                .buttonStyle(PillButton())
+                .padding(30)
+                .background(Color.card, in: .rect(cornerRadius: 36))
+                .focusSection()
             }
         }
-        .scrollIndicators(.hidden)
         .pageLook()
     }
 

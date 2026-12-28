@@ -28,11 +28,12 @@ All of it. The connection between the two apps was tested on a Mac, and the remo
 
 - The frosting behind the title goes 8 points further down, on every page and sheet of the iPad and iPhone.
 - In the Library, Continue Watching is closer to the title, and the frosting ends half way between the two. Continue Watching and Recently added start at the same height as the Library, as before.
-- Only the iPad and iPhone app. The Apple TV and LG TV apps stay as they are, because you asked for this on iOS and iPadOS only.
+- The Apple TV app has the same, at the size of a television: a clearer strip of frosting behind the title and its buttons, which ends half way between the title and Continue Watching. There the title moves away when the page is scrolled.
+- The LG TV app has not changed.
 
 ### Files
 
-- `ios/AirTV/Screens/Wallpaper.swift`, `LibraryView.swift`
+- `ios/AirTV/Screens/Wallpaper.swift`, `LibraryView.swift`, `ios/AppleTV/Style.swift` (`TitledPage`)
 
 ### Test steps
 

@@ -13,6 +13,7 @@ Code in those folders that needs something only one of them has goes in `#if os(
 | Subject | iPad and iPhone | Apple TV | LG TV |
 | --- | --- | --- | --- |
 | Colours, wallpaper, cards, buttons | `Screens/Style.swift`, `Screens/Wallpaper.swift` | `AppleTV/Style.swift`, `Cards.swift`, `StandIns.swift` | `tv/app/src/look.ts`, `ui.ts` |
+| Title, its frosting and the first heading | `FrostedTopBar` in `Screens/Wallpaper.swift`, `topSpace` in `LibraryView.swift` | `TitledPage` and `Measure` in `AppleTV/Style.swift` | `tv/app/src/ui.ts` |
 | Library, Continue Watching, filters | `Screens/LibraryView.swift`, `Filters.swift` | `AppleTV/LibraryScreens.swift` | `tv/app/src/library.ts`, `filters.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
