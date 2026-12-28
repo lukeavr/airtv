@@ -4,8 +4,8 @@ import SwiftUI
 struct PlayOnMenu: View {
     /// Hands what plays here to the TV in use.
     var play: () -> Void
-    /// Hands what plays here to another iPhone or iPad.
-    var playOn: (OtherDevice) -> Void
+    /// Hands what plays here to another iPhone or iPad. Nil for YouTube, which can only go to a TV.
+    var playOn: ((OtherDevice) -> Void)?
     /// Nil where a TV cannot be added.
     var addTV: (() -> Void)?
     var done: () -> Void
@@ -29,12 +29,14 @@ struct PlayOnMenu: View {
                     }
                 }
             }
-            ForEach(OtherDevices.shared.connected, id: \.sourceID) { device in
-                row(device.name, device.symbol, device.isPlaying ? "Playing \(device.playingName ?? "a video")" : device.isReady ? "Ready" : "Open AirTV there first", chosen: false) {
-                    playOn(device)
-                    done()
+            if let playOn {
+                ForEach(OtherDevices.shared.connected, id: \.sourceID) { device in
+                    row(device.name, device.symbol, device.isPlaying ? "Playing \(device.playingName ?? "a video")" : device.isReady ? "Ready" : "Open AirTV there first", chosen: false) {
+                        playOn(device)
+                        done()
+                    }
+                    .disabled(!device.isReady)
                 }
-                .disabled(!device.isReady)
             }
             if let addTV {
                 row(tv.paired == nil ? "Add a TV" : "Add another TV", "plus", nil, chosen: false) {
