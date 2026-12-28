@@ -339,6 +339,12 @@ final class TitleStore {
         return episodes[Self.name(id, season)] ?? []
     }
 
+    /// The name of an episode, when its season has been loaded. This only reads what is already on this device.
+    func episodeName(_ id: TitleID, _ place: TitleCard.Place) -> String? {
+        guard let name = episodes[Self.name(id, place.season)]?.first(where: { $0.number == place.episode })?.name, !name.isEmpty else { return nil }
+        return name
+    }
+
     /// The card in the library, or one without files for a title that was found in Explore.
     func card(_ id: String) -> TitleCard? {
         catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] }.map { title in
@@ -376,6 +382,22 @@ final class TitleStore {
             return saved
         }
         guard !key.isEmpty, let new = try? await MovieDatabase(key: key).episodes(id, season: season) else { return saved ?? [] }
+        episodes[name] = new
+        file.save(new)
+        return new
+    }
+
+    /// The episodes of one season, or nil when The Movie Database could not be read and none are saved on this device.
+    func episodeList(_ id: TitleID, season: Int) async -> [EpisodeDetails]? {
+        let name = Self.name(id, season)
+        let file: SavedFile<[EpisodeDetails]> = Self.file(name)
+        let saved = episodes[name] ?? file.load()
+        if let saved, file.isNewer(than: Self.detailLife) || key.isEmpty {
+            if episodes[name] == nil { episodes[name] = saved }
+            return saved
+        }
+        guard !key.isEmpty else { return saved }
+        guard let new = try? await MovieDatabase(key: key).episodes(id, season: season) else { return saved }
         episodes[name] = new
         file.save(new)
         return new

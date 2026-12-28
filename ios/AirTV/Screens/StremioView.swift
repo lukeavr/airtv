@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// What a title's addon Play button opens: the streams the addons offer, and the wait while a chosen one is added to TorBox.
 struct StremioView: View {
@@ -8,8 +7,20 @@ struct StremioView: View {
     var name: String
     var season: Int?
     var episode: Int?
+    /// The addon the current video came from, if any. When it offers a stream, that stream is added at once
+    /// instead of showing the list, so that the next episode can come from the same addon.
+    var preferProvider: String? = nil
     /// Plays the video once it has been added to TorBox.
     var play: (Video) -> Void
+
+    init(id: TitleID, name: String, season: Int?, episode: Int?, preferProvider: String? = nil, play: @escaping (Video) -> Void) {
+        self.id = id
+        self.name = name
+        self.season = season
+        self.episode = episode
+        self.preferProvider = preferProvider
+        self.play = play
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var streams: [StremioStream] = []
@@ -42,10 +53,17 @@ struct StremioView: View {
                     list
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(.white)
+            .background(Color.black)
             .navigationTitle(askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        // The stream list is always dark, with white text, even when the rest of the app is in light mode.
+        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
+        .tint(.amber)
         .task {
             // A show needs an episode. Without one, its first season and episode are used.
             var wanted = (season: season, episode: episode)
@@ -62,15 +80,25 @@ struct StremioView: View {
             let found = await stremio.streams(of: id, season: wanted.season, episode: wanted.episode)
             guard !Task.isCancelled else { return }
             // The highest quality first, then the most seeders, then the largest.
-            streams = found.streams.sorted { first, second in
-                if (first.quality.isEmpty ? 0 : 1) != (second.quality.isEmpty ? 0 : 1) { return !first.quality.isEmpty }
-                if (first.seeders ?? -1) != (second.seeders ?? -1) { return (first.seeders ?? -1) > (second.seeders ?? -1) }
-                return (first.size ?? 0) > (second.size ?? 0)
-            }
+            let sorted = Self.sorted(found.streams)
+            streams = sorted
             problems = found.problems
             isLooking = false
+            // A next episode prefers the addon the current one came from, when it has a stream for it.
+            if let preferProvider, let match = sorted.first(where: { $0.addon == preferProvider }) {
+                choose(match)
+            }
         }
         .onDisappear { work?.cancel() }
+    }
+
+    /// The highest quality first, then the most seeders, then the largest.
+    private static func sorted(_ found: [StremioStream]) -> [StremioStream] {
+        found.sorted { first, second in
+            if (first.quality.isEmpty ? 0 : 1) != (second.quality.isEmpty ? 0 : 1) { return !first.quality.isEmpty }
+            if (first.seeders ?? -1) != (second.seeders ?? -1) { return (first.seeders ?? -1) > (second.seeders ?? -1) }
+            return (first.size ?? 0) > (second.size ?? 0)
+        }
     }
 
     private var list: some View {
@@ -84,11 +112,15 @@ struct StremioView: View {
                 ForEach(streams) { stream in
                     Button { choose(stream) } label: { row(stream) }
                         .buttonStyle(.plain)
+                        .foregroundStyle(.white)
                 }
             } header: {
                 Text(streams.count == 1 ? "1 stream" : "\(streams.count) streams")
             }
         }
+        .foregroundStyle(.white)
+        .scrollContentBackground(.hidden)
+        .background(Color.black)
     }
 
     private func row(_ stream: StremioStream) -> some View {
@@ -136,10 +168,10 @@ struct StremioView: View {
                     Button("Close") { self.adding = nil }
                 }
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(.white)
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground))
+            .background(Color.black)
         } else {
             VStack(spacing: 20) {
                 ProgressView().controlSize(.large)
@@ -150,10 +182,10 @@ struct StremioView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(.white)
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground))
+            .background(Color.black)
         }
     }
 
@@ -163,7 +195,7 @@ struct StremioView: View {
         failure = nil
         work = Task {
             do {
-                let video = try await stremio.addPlayable(stream, titleName: name)
+                let video = try await stremio.addPlayable(stream, titleName: name, id: id, season: askedSeason, episode: askedEpisode)
                 guard !Task.isCancelled else { return }
                 // The presenter closes this sheet and plays the video once it has closed.
                 play(video)
@@ -188,6 +220,7 @@ private struct StremioSheet: ViewModifier {
     var name: String
     var season: Int?
     var episode: Int?
+    var preferProvider: String?
     var play: (Video) -> Void
     @State private var pending: Video?
 
@@ -199,41 +232,25 @@ private struct StremioSheet: ViewModifier {
             }
         }) {
             if let id {
-                StremioView(id: id, name: name, season: season, episode: episode) { video in
+                StremioView(id: id, name: name, season: season, episode: episode, preferProvider: preferProvider) { video in
                     pending = video
                     isPresented = false
                 }
-                .stremioAppearance()
             }
         }
     }
 }
 
-private extension View {
-    /// The stream sheet follows the device's light or dark mode, not the dark mode a title page sets for its artwork.
-    func stremioAppearance() -> some View {
-        modifier(StremioAppearance())
-    }
-}
-
-private struct StremioAppearance: ViewModifier {
-    func body(content: Content) -> some View {
-        content.environment(\.colorScheme, deviceScheme)
-    }
-
-    /// The device's own mode, read from the window, because the environment can be fixed to dark by the presenter.
-    private var deviceScheme: ColorScheme {
-        let style = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first?.traitCollection.userInterfaceStyle
-        return style == .dark ? .dark : .light
-    }
-}
-
 extension View {
     /// The title's addon streams, presented as a sheet. `play` runs after the sheet has closed.
-    func stremioSheet(isPresented: Binding<Bool>, id: TitleID?, name: String, season: Int?, episode: Int?, play: @escaping (Video) -> Void) -> some View {
-        modifier(StremioSheet(isPresented: isPresented, id: id, name: name, season: season, episode: episode, play: play))
+    /// With `preferProvider`, a stream from that addon is added at once instead of listing the streams, when it has one.
+    func stremioSheet(
+        isPresented: Binding<Bool>, id: TitleID?, name: String, season: Int?, episode: Int?,
+        preferProvider: String? = nil, play: @escaping (Video) -> Void
+    ) -> some View {
+        modifier(StremioSheet(
+            isPresented: isPresented, id: id, name: name, season: season, episode: episode, preferProvider: preferProvider, play: play
+        ))
     }
 }
 

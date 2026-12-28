@@ -156,21 +156,55 @@ final class TraktStore {
 
     private func start() {
         guard syncing == nil else { return wantsMore = true }
-        syncing = Task {
-            // Closing a video is often followed by leaving the app.
-            let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.syncing?.cancel() }
-            isSyncing = true
-            await run()
-            isSyncing = false
-            syncing = nil
-            UIApplication.shared.endBackgroundTask(background)
-            if wantsMore {
-                wantsMore = false
-                sync(after: 1)
-            } else if waits {
-                waits = false
-                sync(after: TraktMerge.othersFirst / 1000)
-            }
+        syncing = Task { await finishSync() }
+    }
+
+    /// Brings AirTV's watch positions and Trakt's history in step now, and waits until that exchange has finished.
+    /// Pulling to refresh uses this, so that Continue Watching shows what was watched elsewhere as soon as the pull
+    /// returns. A sync that is already running is waited for first, then a fresh one runs, because the running one
+    /// may have read the positions before the change that prompted this pull.
+    ///
+    /// Returns at once while signed out. It also returns without syncing while the titles are still being looked up
+    /// (see `run`): no records can be matched before that, and the title lookup starts a sync by itself once it is
+    /// done (`TitleStore.arrange`). A short check is scheduled so that a pull is not lost if the lookup stops.
+    func syncNow() async {
+        guard isSignedIn else { return }
+        planned?.task.cancel()
+        planned = nil
+        // Another sync can be started while this one waits for its turn, so wait for every one that runs.
+        while let running = syncing {
+            _ = await running.value
+        }
+        // A run above may have planned a follow-up, and callers during the wait may have queued another one: the fresh
+        // exchange below replaces them.
+        planned?.task.cancel()
+        planned = nil
+        wantsMore = false
+        guard isSignedIn else { return }
+        guard TitleStore.shared.isReady, TitleStore.shared.waiting == 0 else {
+            sync(after: 5)
+            return
+        }
+        let task = Task { await finishSync() }
+        syncing = task
+        await task.value
+    }
+
+    /// One full exchange, with the app kept alive while it runs, then whatever the run asked for.
+    private func finishSync() async {
+        // Closing a video is often followed by leaving the app.
+        let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.syncing?.cancel() }
+        isSyncing = true
+        await run()
+        isSyncing = false
+        syncing = nil
+        UIApplication.shared.endBackgroundTask(background)
+        if wantsMore {
+            wantsMore = false
+            sync(after: 1)
+        } else if waits {
+            waits = false
+            sync(after: TraktMerge.othersFirst / 1000)
         }
     }
 
@@ -223,6 +257,9 @@ final class TraktStore {
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
         let (own, tv) = (UIDevice.current.name, TVModel.shared.paired)
+        // This device never waits for itself. The TV tells Trakt itself when it is signed in, and another device is
+        // left ten minutes; when this device does not know the TV or the other device, it cannot know they will tell
+        // Trakt, so it waits too (the TV's own play from about the same time is seen and not added twice).
         let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
             device != own && (device != tv?.name || tv?.trakt == true)
         }

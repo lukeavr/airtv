@@ -27,6 +27,8 @@ struct TitleView: View {
     @State private var episodes: [Int: [EpisodeDetails]] = [:]
     @State private var showsAll = false
     @State private var fixes = false
+    @State private var choice: StremioChoice?
+    @State private var fileName: String?
     @State private var specialLength = SpecialLength.any
     private let titles = TitleStore.shared
 
@@ -51,7 +53,7 @@ struct TitleView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !card.entries.isEmpty { menu(card) }
+                if !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil) { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -59,6 +61,12 @@ struct TitleView: View {
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
                     if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
+            }
+            .stremioChoice($choice)
+            .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(fileName ?? "")
             }
             .task(id: id) {
                 season = season ?? card.current(app.positions)?.season ?? card.seasons.first
@@ -169,6 +177,7 @@ struct TitleView: View {
 
     private func buttons(_ card: TitleCard) -> some View {
         let place = card.current(app.positions)
+        let menuPlace = card.menuPlace(app.positions)
         let record = card.record(season: place?.season, episode: place?.episode, app.positions)
         let hasStarted = record.map { !$0.watched && $0.position >= 1 } ?? false
         let video = card.version(season: place?.season, episode: place?.episode, app.positions)
@@ -187,11 +196,23 @@ struct TitleView: View {
                 .buttonStyle(.glassProminent)
                 .foregroundStyle(Color.onAmber)
                 .tint(.amber)
-                .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
-                .accessibilityHint("Touch and hold to choose a file")
+                .contextMenu {
+                    TorBoxButton(card: card, place: menuPlace)
+                    StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
+                    Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
+                    if app.continueWatching.contains(video) {
+                        Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
+                    }
+                    Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
+                }
+                .accessibilityHint("Touch and hold to choose where to play")
             } else if let id = card.summary?.id, StremioStore.shared.isReady {
                 StremioPlayButton(id: id, name: card.name, season: addonSeason, episode: addonEpisode) { video in
                     navigation.play(video)
+                }
+                .contextMenu {
+                    StremioAddonsButton(choice: StremioChoice(title: id, name: card.name, season: addonSeason, episode: addonEpisode)) { choice = $0 }
                 }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
@@ -201,7 +222,13 @@ struct TitleView: View {
                     .labelStyle(.iconOnly).buttonStyle(.glass)
             }
             if let trailer = details?.trailer, let link = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
-                Link(destination: link) { Label("Trailer", systemImage: "movieclapper").frame(minHeight: 36) }.buttonStyle(.glass)
+                Link(destination: link) {
+                    Label("Trailer", systemImage: "movieclapper")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 36, minHeight: 36)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Trailer")
             }
         }
         .controlSize(.large)
@@ -209,9 +236,10 @@ struct TitleView: View {
 
     private func menu(_ card: TitleCard) -> some View {
         Menu("More", systemImage: "ellipsis") {
-            FilesButton(card: card)
-            WatchedButtons(card: card, range: .all)
-            if !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
+            TorBoxButton(card: card, place: card.menuPlace(app.positions))
+            StremioAddonsButton(choice: StremioChoice.of(card, place: card.menuPlace(app.positions))) { choice = $0 }
+            if !card.entries.isEmpty { WatchedButtons(card: card, range: .all) }
+            if !card.entries.isEmpty, !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
         }
     }
 
@@ -392,7 +420,8 @@ private struct EpisodeCard: View {
     var season: Int
     var number: Int
     var details: EpisodeDetails?
-    @State private var showsAddons = false
+    @State private var choice: StremioChoice?
+    @State private var fileName: String?
     private let titles = TitleStore.shared
     private let stremio = StremioStore.shared
 
@@ -401,9 +430,10 @@ private struct EpisodeCard: View {
         let record = card.record(season: season, episode: number, app.positions)
         let video = card.version(season: season, episode: number, app.positions)
         let canAddon = video == nil && stremio.isReady && card.summary?.id != nil
+        let place = TitleCard.Place(season: season, episode: number)
         Button {
             if let video { navigation.play(card, video, season: season, episode: number) }
-            else if canAddon { showsAddons = true }
+            else if canAddon, let id = card.summary?.id { choice = StremioChoice(title: id, name: card.name, season: season, episode: number) }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
@@ -436,15 +466,22 @@ private struct EpisodeCard: View {
         .allowsHitTesting(video != nil || canAddon)
         .accessibilityRemoveTraits(video == nil && !canAddon ? .isButton : [])
         .foregroundStyle(.white)
-        .stremioSheet(isPresented: $showsAddons, id: card.summary?.id, name: card.name, season: season, episode: number) { added in
-            navigation.play(added)
+        .stremioChoice($choice)
+        .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(fileName ?? "")
         }
         .contextMenu {
+            if video != nil { TorBoxButton(card: card, place: place) }
+            StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
-                FilesButton(card: card, place: .init(season: season, episode: number))
-                WatchedButtons(card: card, range: .place(.init(season: season, episode: number)))
-                if card.versions(season: season, episode: number).count > 1 { VersionButtons(card: card, season: season, episode: number) }
+                WatchedButtons(card: card, range: .place(place))
+                if app.continueWatching.contains(video) {
+                    Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
+                }
+                Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
             }
         }
         .accessibilityElement(children: .combine)

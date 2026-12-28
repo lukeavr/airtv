@@ -8,6 +8,8 @@ struct RemoteView: View {
     /// How far the screen has been pulled down.
     @State private var pull = 0.0
     @State private var skipParts: [SkipPart] = []
+    /// What The Movie Database says about the next episode, when the TV plays an episode.
+    @State private var nextEpisode = SkipPart.NextEpisode.unknown
     private let tv = TVModel.shared
 
     var body: some View {
@@ -42,20 +44,7 @@ struct RemoteView: View {
                 }
                 .foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
-                tracks
-                Button("Stop", systemImage: "stop.fill") {
-                    tv.stop()
-                    dismiss()
-                }
-                if let video = tv.video {
-                    Button("Play here", systemImage: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone") {
-                        playHere(video, tv.livePosition)
-                    }
-                }
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
+            bottomRow
             Spacer(minLength: 0)
         }
         .padding(24)
@@ -74,9 +63,17 @@ struct RemoteView: View {
         .task { await tv.loadVolume() }
         .task(id: skipKey) {
             skipParts = []
+            nextEpisode = .unknown
             guard let video = tv.video, let duration = tv.state?.duration else { return }
             let parts = await SkipTimes.shared.parts(of: video, duration: duration)
             if !Task.isCancelled { skipParts = parts }
+            guard let episode = episodePlace(of: video) else { return }
+            let result = await EpisodeLookup.nextResult(episode.show, episode.place, using: TitleStore.shared)
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .known(let place): nextEpisode = place == nil ? .no : .yes
+            case .unknown: nextEpisode = .unknown
+            }
         }
     }
 
@@ -97,19 +94,50 @@ struct RemoteView: View {
             }
     }
 
-    /// Changes with the video, and when its length becomes known.
-    private var skipKey: String { "\(tv.state?.file ?? "") \(Int(tv.state?.duration ?? 0))" }
+    /// Changes with the video, when its length becomes known, and when this device learns which video it is.
+    private var skipKey: String { "\(tv.state?.file ?? "") \(Int(tv.state?.duration ?? 0)) \(tv.video?.id.description ?? "")" }
 
     @ViewBuilder
     private var skipButton: some View {
         let next = tv.video.map { TitleStore.shared.next(after: $0) } ?? .nothing
-        if let part = SkipPart.current(skipParts, at: tv.livePosition), let label = part.label(before: next) {
+        let episode = tv.video.map { isEpisode(of: $0) } ?? false
+        if let part = SkipPart.current(skipParts, at: tv.livePosition),
+           let label = part.label(before: next, isEpisode: episode, nextEpisode: nextEpisode) {
             Button(label, systemImage: "forward.end.fill") {
-                if part.leads(to: next) { tv.control("next") } else { tv.seek(to: part.end) }
+                if part.leads(to: next, isEpisode: episode, nextEpisode: nextEpisode) { tv.control("next") } else { tv.seek(to: part.end) }
             }
             .buttonStyle(.glass)
             .controlSize(.large)
         }
+    }
+
+    /// The show and episode the TV's video is, when it is a single episode of a title this device knows.
+    private func episodePlace(of video: Video) -> (show: TitleID, place: TitleCard.Place)? {
+        let titles = TitleStore.shared
+        if let card = titles.catalogue.card(for: video.id), !card.isCollection, let id = card.summary?.id, id.kind == .show,
+           let entry = titles.catalogue.entry(for: video.id), let season = entry.season, entry.episodes.count == 1,
+           let episode = entry.episodes.first {
+            return (id, TitleCard.Place(season: season, episode: episode))
+        }
+        if let source = StremioStore.shared.source(of: video.id), let id = TitleID(source.id), id.kind == .show, source.kind == .show,
+           let season = source.season, let episode = source.episode {
+            return (id, TitleCard.Place(season: season, episode: episode))
+        }
+        return nil
+    }
+
+    /// Whether the TV's video is an episode, even when its show or episode cannot be named. Its credits always keep their
+    /// button, so the button can say Skip credits.
+    private func isEpisode(of video: Video) -> Bool {
+        if episodePlace(of: video) != nil { return true }
+        let titles = TitleStore.shared
+        if let card = titles.catalogue.card(for: video.id) {
+            return card.kind == .show && !card.isCollection && titles.catalogue.entry(for: video.id)?.season != nil
+        }
+        if let source = StremioStore.shared.source(of: video.id) {
+            return source.kind == .show && source.season != nil && source.episode != nil
+        }
+        return false
     }
 
     private var progress: some View {
@@ -149,27 +177,67 @@ struct RemoteView: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    @ViewBuilder
-    private var tracks: some View {
+    /// The four controls along the bottom, always all four. Icon only, with the names kept for VoiceOver and the tests.
+    private var bottomRow: some View {
+        HStack(spacing: 12) {
+            audioMenu
+            subtitlesMenu
+            Button("Stop", systemImage: "stop.fill") {
+                tv.stop()
+                dismiss()
+            }
+            .accessibilityLabel("Stop")
+            .frame(width: 48, height: 48)
+            .contentShape(.rect)
+            Button("Play here", systemImage: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone") {
+                if let video = tv.video { playHere(video, tv.livePosition) }
+            }
+            .disabled(tv.video == nil)
+            .accessibilityLabel("Play here")
+            .frame(width: 48, height: 48)
+            .contentShape(.rect)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .frame(minHeight: 44)
+    }
+
+    /// The tracks the TV has, or one Track 1 when it has told none yet. Always opens while the remote is up.
+    private var audioMenu: some View {
         let audio = tv.state?.tracks.audio ?? []
-        let text = tv.state?.tracks.text ?? []
-        let files = tv.video.map { AppModel.shared.library.subtitles(for: $0) } ?? []
-        if audio.count > 1 {
-            Menu("Audio", systemImage: "waveform") {
-                Picker("Audio", selection: Binding(get: { tv.state?.audio ?? 0 }, set: { tv.control("audio", .number(Double($0))) })) {
+        return Menu {
+            Picker("Audio", selection: Binding(get: { tv.state?.audio ?? 0 }, set: { tv.control("audio", .number(Double($0))) })) {
+                if audio.isEmpty {
+                    Text("Track 1").tag(0)
+                } else {
                     ForEach(audio.indices, id: \.self) { Text(name(audio[$0], $0)).tag($0) }
                 }
             }
+        } label: {
+            Label("Audio", systemImage: "waveform")
         }
-        if !text.isEmpty || !files.isEmpty {
-            Menu("Subtitles", systemImage: "captions.bubble") {
-                Picker("Subtitles", selection: Binding(get: { tv.state?.subtitle ?? "off" }, set: { tv.control("subtitle", .text($0)) })) {
-                    Text("Off").tag("off")
-                    ForEach(text.indices, id: \.self) { Text(name(text[$0], $0)).tag("text:\($0)") }
-                    ForEach(files, id: \.id) { Text($0.name).tag("srt:\($0.id)") }
-                }
+        .accessibilityLabel("Audio")
+        .frame(width: 48, height: 48)
+        .contentShape(.rect)
+    }
+
+    /// Off and any subtitle the TV has or the file carries. Always opens while the remote is up.
+    private var subtitlesMenu: some View {
+        let text = tv.state?.tracks.text ?? []
+        let files = tv.video.map { AppModel.shared.library.subtitles(for: $0) } ?? []
+        return Menu {
+            Picker("Subtitles", selection: Binding(get: { tv.state?.subtitle ?? "off" }, set: { tv.control("subtitle", .text($0)) })) {
+                Text("Off").tag("off")
+                ForEach(text.indices, id: \.self) { Text(name(text[$0], $0)).tag("text:\($0)") }
+                ForEach(files, id: \.id) { Text($0.name).tag("srt:\($0.id)") }
             }
+        } label: {
+            Label("Subtitles", systemImage: "captions.bubble")
         }
+        .accessibilityLabel("Subtitles")
+        .frame(width: 48, height: 48)
+        .contentShape(.rect)
     }
 
     private func name(_ track: Message.Track, _ place: Int) -> String {

@@ -39,6 +39,20 @@ export interface Handoff {
   deviceName: string;
   /** When the iPad reaches `position`, on the TV's clock. Left out when the iPad is paused. */
   playAt?: number;
+  /** Where the video came from, when its title is not in the library on the TV. */
+  source?: StreamSource;
+}
+
+/** A title or episode that a video belongs to, with the addon it was chosen from when it came from Stremio. */
+export interface StreamSource {
+  /** Such as `show:7` or `movie:5`. */
+  id: string;
+  name: string;
+  kind: 'movie' | 'show';
+  season?: number;
+  episode?: number;
+  /** The addon's own name, when the stream came from an addon. */
+  provider?: string;
 }
 
 export type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
@@ -67,6 +81,8 @@ export interface PositionRecord {
   position: number;
   duration: number;
   watched: boolean;
+  /** Marked as watched by hand, so Trakt gets a play at `changed` even if it has an older one. */
+  marked?: boolean;
   /** Milliseconds since 1970, on the clock of whoever sends it. */
   changed: number;
   device: string;

@@ -106,12 +106,17 @@ final class AppModel {
 
     func refreshIfOld() async { await refresh(ifOlderThan: Self.refreshAfter) }
 
-    /// Pulling down asks TorBox for a fresh copy, at most once every 30 seconds.
+    /// Pulling down asks TorBox for a fresh copy, at most once every 30 seconds, and brings Trakt in step too.
+    /// Trakt's exchange runs alongside the TorBox refresh, so the TorBox lists are refreshed even while Trakt is
+    /// signed out, busy or slow. Both are awaited before this returns, and the paired TV is checked last so that
+    /// the TV bar shows if it is playing. `TraktStore.syncNow` waits for a running sync and then runs a fresh one.
     func pullToRefresh() async {
         let fresh = refreshedFresh.map { Date.now.timeIntervalSince($0) > Self.freshAfter } ?? true
         if fresh { refreshedFresh = .now }
-        TraktStore.shared.sync(after: 0)
+        let trakt = Task { await TraktStore.shared.syncNow() }
         await refresh(ifOlderThan: 0, fresh: fresh)
+        await trakt.value
+        await TVModel.shared.check()
     }
 
     private func refresh(ifOlderThan age: TimeInterval, fresh: Bool = false) async {
@@ -235,7 +240,7 @@ final class AppModel {
             let old = positions[video.id]
             positions.put(PositionRecord(
                 file: video.id.description, title: TitleStore.shared.name(of: video), folder: video.folderName, position: 0, duration: old?.duration ?? 0,
-                watched: watched, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: UIDevice.current.name
+                watched: watched, marked: watched ? true : nil, changed: max(start + Double(index + 1), (old?.changed ?? 0) + 1), device: UIDevice.current.name
             ))
         }
         SavedFile<Positions>("positions").save(positions)

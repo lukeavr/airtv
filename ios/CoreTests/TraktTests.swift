@@ -110,8 +110,13 @@ private struct Device {
         merge = TraktMerge(catalogue)
     }
 
-    mutating func put(_ file: String, _ position: Double, _ watched: Bool, _ time: Double, duration: Double = 6000) {
-        positions.put(.init(file: file, title: "", folder: "", position: position, duration: duration, watched: watched, changed: time, device: ""))
+    mutating func put(
+        _ file: String, _ position: Double, _ watched: Bool, _ time: Double, duration: Double = 6000, marked: Bool = false, device: String = ""
+    ) {
+        positions.put(.init(
+            file: file, title: "", folder: "", position: position, duration: duration, watched: watched,
+            marked: marked ? true : nil, changed: time, device: device
+        ))
     }
 
     mutating func sync(everything: Bool = false) async throws {
@@ -238,20 +243,41 @@ private struct Device {
     @Test func marks() async throws {
         await trakt.add("show:7/1/1", Self.at(1))
         var ipad = device()
-        // A mark on something that Trakt already has adds nothing.
-        ipad.put("torrent:1:1", 0, true, Self.at(5), duration: 0)
-        ipad.put("torrent:1:2", 0, true, Self.at(5), duration: 0)
+        // A mark by hand adds a play at the time it was marked, even when Trakt already has an older play.
+        ipad.put("torrent:1:1", 0, true, Self.at(5), duration: 0, marked: true)
+        ipad.put("torrent:1:2", 0, true, Self.at(5), duration: 0, marked: true)
         try await ipad.sync()
-        #expect(await plays() == ["show:7/1/1", "show:7/1/2"])
-        // Not watched is only known here. Trakt keeps its history.
+        #expect(await plays() == ["show:7/1/1", "show:7/1/1", "show:7/1/2"])
+        #expect(await trakt.plays.last?.time == Self.at(5))
+        // Telling Trakt again does not add the same play twice.
+        try await ipad.sync()
+        #expect(await plays() == ["show:7/1/1", "show:7/1/1", "show:7/1/2"])
+        // Not watched is only known here. Trakt keeps its history, and no play is added.
         ipad.put("torrent:1:1", 0, false, Self.at(6), duration: 0)
         try await ipad.sync(everything: true)
         #expect(ipad.watched("torrent:1:1") == false)
-        #expect(await plays().count == 2)
+        #expect(await plays().count == 3)
         // What is removed on Trakt's site is not added again.
         await trakt.removePlays()
         try await ipad.sync(everything: true)
         #expect(await plays().isEmpty && ipad.watched("torrent:1:2") == true)
+    }
+
+    @Test func marksFromTheTVAndHere() {
+        var ipad = device()
+        // A mark made on the TV waits while the TV tells Trakt itself. A mark made on this device is sent at once.
+        ipad.put("torrent:1:1", 0, true, Self.at(1), duration: 0, marked: true, device: "Living room TV")
+        ipad.put("torrent:1:2", 0, true, Self.at(1), duration: 0, marked: true, device: "iPad")
+        func news(_ minutes: Double, tvSignedIn: Bool = true) -> TraktNews {
+            ipad.merge.toTrakt(ipad.state, ipad.positions, now: Self.at(1 + minutes / 60)) { device in
+                device != "iPad" && (device != "Living room TV" || tvSignedIn)
+            }
+        }
+        #expect(news(1).plays.map(\.item.key) == ["show:7/1/2"] && news(1).isWaiting && news(1).told["show:7/1/1"] == nil)
+        // Without the TV's own sign-in, this device tells Trakt about the mark too.
+        #expect(news(1, tvSignedIn: false).plays.map(\.item.key) == ["show:7/1/1", "show:7/1/2"])
+        // After the TV has had its time, this device goes ahead.
+        #expect(news(11).plays.map(\.item.key) == ["show:7/1/1", "show:7/1/2"])
     }
 
     @Test func placesFromElsewhere() async throws {
@@ -375,14 +401,14 @@ private struct Device {
     @Test func theTVComesFirst() {
         var ipad = device()
         ipad.put("torrent:2:1", 6000, true, Self.at(1))
-        ipad.put("torrent:1:1", 0, true, Self.at(1))
+        ipad.put("torrent:1:1", 0, true, Self.at(1), duration: 0, marked: true)
         func news(_ minutes: Double, _ tvIsSignedIn: Bool = true) -> TraktNews {
             ipad.merge.toTrakt(ipad.state, ipad.positions, now: Self.at(1 + minutes / 60)) { _ in tvIsSignedIn }
         }
-        // A play waits for the TV to tell it. A mark does not.
-        #expect(news(1).plays.map(\.item.key) == ["show:7/1/1"] && news(1).isWaiting && news(1).told["movie:5"] == nil)
+        // A play and a mark made on the TV both wait for the TV to tell Trakt. A mark made on this device does not.
+        #expect(news(1).plays.isEmpty && news(1).isWaiting && news(1).told["movie:5"] == nil && news(1).told["show:7/1/1"] == nil)
+        #expect(!news(1, false).isWaiting && news(1, false).plays.count == 2)
         #expect(news(11).plays.count == 2 && !news(11).isWaiting)
-        #expect(news(1, false).plays.count == 2)
         // Once the TV has told it, nothing is left.
         ipad.state.plays["movie:5"] = Self.at(1) + 900
         #expect(news(11).plays.map(\.item.key) == ["show:7/1/1"])

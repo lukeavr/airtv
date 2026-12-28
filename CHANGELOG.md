@@ -1,5 +1,56 @@
 # Changelog
 
+## Stremio testing round 2 (version 12.3)
+
+The changes you asked for after testing the Stremio build on the iPad, iPhone and TV.
+
+### What changed
+
+- **Bottom navigation.** A Liquid Glass bar along the bottom on both the iPad and the iPhone, with all six places: Library, Explore, Continue Watching, Recently added, Folders and Settings. The sidebar and the Settings sheet are gone. Settings opens as a place, each place keeps its own stack of pages, choosing a place clears that stack, and tapping the place already on screen returns to its first page. The TV bar stays above the bottom bar while the paired TV plays.
+- **iPhone search.** On the iPhone the search field sits in a glass capsule just above the bottom bar, with a little padding, so it does not cover too much of the screen. The iPad keeps the system search field.
+- **Pull to refresh.** Pulling down in the iPad or iPhone library now refreshes TorBox and Trakt before the pull finishes, so Continue Watching updates, and then checks the paired TV so the TV bar appears if it is playing.
+- **Remote buttons.** The bottom row of the remote screen is always four icon-only glass buttons with spoken labels: Audio, Subtitles, Stop and Play here. The menus open even with no tracks; audio shows Track 1. A skip button on the remote follows the new next-episode rules.
+- **Trailer.** The Trailer button is an icon only, with a spoken label, on both the iPhone and the iPad, so it is never clipped.
+- **Long-press menus.** The menus of title cards, Explore cards, play buttons, episode cards and Continue Watching were rebuilt around **TorBox** and **Stremio Addons**, and “Browse TorBox files” and the file-version list were removed from them:
+  - Library card: Play at the top, then TorBox, Stremio Addons (when add-ons are added), the watched marks, and **Change this title** only here and on the title page.
+  - Explore card: the same list when the title is in TorBox, without Change this title; a title not in the library shows only Stremio Addons.
+  - Play buttons (title page, episode cards, video rows, Continue Watching): TorBox first, then Stremio Addons, Play from the beginning, watched marks, Remove from Continue Watching when it is there, and Show original file name.
+  - Continue Watching episode: Play from the beginning, Go to show, TorBox, Stremio Addons, marks, Remove from Continue Watching, Show original file name.
+  - TorBox opens the file list at the show’s last-watched episode, or the next one when the last was marked watched. Stremio Addons opens the stream list for the same episode. The TV uses the same menus and defaults.
+- **Add-on wait screen always dark.** The stream list and the “Adding to Torbox, please wait.” screen are white on black in light mode too, as they were in dark mode. This replaces the 12.2 rule that followed the device’s light or dark mode.
+- **Explore cards.** Title cards take up to three lines without reserved blank lines, the details (year, seasons when known, “In TorBox” when present) sit directly below the last line, and cards can differ in height. No extra requests to The Movie Database are made for cards.
+- **Manual marks and Trakt.** A mark as watched made by hand on the iPad, iPhone or TV adds a Trakt play at the current date and time, and the other device waits so the play is not added twice. Marking unwatched adds no play. The TV tells Trakt itself for marks on it, also for a video that came from an add-on; on the iPad, “Sync now” in Trakt settings now runs a fresh sync.
+- **TV Refresh.** A Refresh button on the TV Library (home) and Explore pages. It asks the paired iPad or iPhone to refresh its library and Trakt history, clears the fetched Explore lists so they are fetched again, and sends a fresh snapshot so the TV redraws. With no connected device it still refreshes Explore and says “Connect your iPad or iPhone to refresh the library.”
+- **Skip times.** Both players have a skip-times option in the player menu listing the parts found for the current video with their times (for example “Intro 1:30–2:30”), or “No skip times found.”; it is read-only. Skip times are looked up for every video, whether it came from the Library, Explore or an add-on.
+- **Skip button with the UI hidden.** A found skip part shows its button for the whole part. With the player controls hidden, only that skip or Next episode button remains; Back puts it away.
+- **Next episode or Skip credits.** During an episode’s credits the button says **Next episode** only when The Movie Database lists a later episode, otherwise **Skip credits**, even on the last episode; an episode’s credits are never hidden. Next episode comes from the TorBox library first, then from the add-ons: the best stream of the add-on that is playing now is chosen at once when it has one, otherwise the stream list opens. The chosen audio track and subtitle option carry on to the next episode. The remote’s Next episode uses the same rules.
+- **TV service.** New `/next` (the next episode by The Movie Database), `/refresh` and `/skips`/`/open`/`/playStream` carry the add-on source and the chosen audio and subtitle. Stored sources let skip times and the next episode be found for videos that are not in the library.
+
+### Files
+
+- New: `ios/AirTV/Services/EpisodeLookup.swift`.
+- Changed: `shared/protocol.ts`, `ios/AirTV/Core/Positions.swift`, `ios/AirTV/Core/SkipPart.swift`, `ios/AirTV/Core/Trakt.swift`, `ios/AirTV/Player/PlayerSession.swift`, `ios/AirTV/Screens/Cards.swift`, `ios/AirTV/Screens/ExploreView.swift`, `ios/AirTV/Screens/LibraryView.swift`, `ios/AirTV/Screens/PlayerView.swift`, `ios/AirTV/Screens/RemoteView.swift`, `ios/AirTV/Screens/RootView.swift`, `ios/AirTV/Screens/SettingsView.swift`, `ios/AirTV/Screens/StremioView.swift`, `ios/AirTV/Screens/TitleView.swift`, `ios/AirTV/Screens/TraktSettings.swift`, `ios/AirTV/Screens/WatchedMenu.swift`, `ios/AirTV/Services/AppModel.swift`, `ios/AirTV/Services/SkipTimes.swift`, `ios/AirTV/Services/StremioStore.swift`, `ios/AirTV/Services/TitleStore.swift`, `ios/AirTV/Services/TraktStore.swift`, `ios/AirTV/TV/Messages.swift`, `ios/AirTV/TV/TVModel.swift`, `ios/CoreTests/SkipTests.swift`, `ios/CoreTests/TraktTests.swift`, `tv/app/src/explore.ts`, `tv/app/src/library.ts`, `tv/app/src/main.ts`, `tv/app/src/ui.ts`, `tv/app/static/style.css`, `tv/service/src/hub.ts`, `tv/service/src/library.ts`, `tv/service/src/main.ts`, `tv/service/src/moviedb.ts`, `tv/service/src/store.ts`, `tv/service/src/trakt.ts`, `tv/test/tv.test.mjs`, `tv/test/helpers/tv.mjs`, `docs/AirTV functional spec.md`, `docs/AirTV design document.md`.
+
+### Test steps
+
+1. **Bottom bar.** Open the app on the iPad and iPhone: all six places are in a glass bar at the bottom. Settings opens as a place. Each place keeps its own pages; choosing a place goes back to its first page. On the iPhone, search sits just above the bar. With the paired TV playing, its bar sits above the places bar.
+2. **Pull to refresh.** Pull down in the library while the TV plays another video: Continue Watching updates after Trakt answers, and the TV bar appears.
+3. **Remote and Trailer.** Open the remote screen: four icon-only buttons with spoken labels. Open a title page: Trailer is an icon only, with a spoken label, and is not clipped on the iPhone.
+4. **Menus.** Touch and hold a Library card, an Explore card, a play button, an episode and a Continue Watching episode. Check the order: Play first on cards; TorBox then Stremio Addons on play buttons; Go to show after Play from the beginning in Continue Watching; Change this title only on Library cards and the title page. An Explore card not in TorBox shows only Stremio Addons. On the TV hold OK for the same menus. “Browse TorBox files” and the version list are gone.
+5. **Wait screen in light mode.** In light mode, open a title with an add-on and choose a stream: the stream list and “Adding to Torbox, please wait.” are white on black.
+6. **Explore.** Cards take up to three lines, details sit right under the last line, no blank lines are reserved, and no extra The Movie Database requests are made.
+7. **Manual Trakt marks.** Mark a movie or episode as watched by hand on the iPad and then on the TV, with Trakt signed in: Trakt gets one play at the current time. Marking unwatched adds none. “Sync now” in Trakt settings runs a fresh sync.
+8. **TV Refresh.** Press Refresh on the TV Library and Explore pages: the paired device is asked to refresh, Explore lists are fetched again, and with no device the TV says to connect one.
+9. **Skip times.** Open the skip-times option in both players: the found parts are listed with their times, or “No skip times found.”; the video keeps playing. A video from Explore or an add-on shows its skip times too.
+10. **Skip with the UI hidden.** Reach a skip part with the controls hidden: only the skip or Next episode button remains, for the whole part. Back puts it away; OK on the TV presses it.
+11. **Credits and the next episode.** On an episode whose next episode The Movie Database lists, the credits button says Next episode; on the last episode it says Skip credits. Next episode plays from the TorBox library first, else from the add-on that is playing now or the stream list, with the chosen audio and subtitles carried on. The remote’s Next episode does the same.
+
+### What has not run on a device
+
+- **iOS:** no Swift compiler or Xcode is available here, so the iPad/iPhone app and its Core tests (`swift test`) have **not been compiled or run**; the Swift changes, including the new Core tests, were reviewed by hand only.
+- **TV app UI:** `node --test test/tv.test.mjs test/stremio.test.mjs` passes locally against the simulated TV in Chrome: 35 of 35, including new tests for Refresh, Explore refetching and the no-device message, the skip-times menu, only the skip button with the panel hidden, Skip credits on the last episode, Next episode from an add-on with the audio and subtitles carried on, and a TV mark by hand adding a Trakt play. `tsc` and the build pass. The real TV has **not** run.
+- **Real services and devices:** nothing has run on an iPad, iPhone or LG TV; the stand-ins model TorBox, The Movie Database, Trakt, TheIntroDB and Stremio add-ons.
+
 ## Stremio testing round (version 12.2)
 
 The ten changes you asked for after testing the Stremio build on the iPad and TV.

@@ -1,4 +1,4 @@
-import type { LibraryPart, Title } from '../../../shared/protocol';
+import type { LibraryPart, StreamSource, Title } from '../../../shared/protocol';
 import type { Store } from './store';
 import type { Item } from './trakt';
 
@@ -11,6 +11,16 @@ interface Saved {
   version: string;
   movieKey: string;
   groups: number;
+}
+
+/** The movie or episode that a Stremio source names, when it has The Movie Database's ID. */
+export function itemOf(source: StreamSource | undefined): Item | undefined {
+  if (!source) return undefined;
+  const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(source.id ?? '')) ?? [];
+  if (!number) return undefined;
+  if (kind === 'movie') return { kind: 'movie', number: Number(number), episodes: [] };
+  if (!Number.isInteger(source.season) || !Number.isInteger(source.episode)) return undefined;
+  return { kind: 'show', number: Number(number), season: source.season, episodes: [source.episode!] };
 }
 
 /** The movies and shows, as the iPad or iPhone sent them. They stay on the TV, so that it works by itself. */
@@ -59,12 +69,17 @@ export class Library {
       const found = files.find((other) => other.file === file);
       if (!found) continue;
       // A year after the number means a card that is not quite the title that was found.
-      const number = Number(/^(?:movie|show):(\d+)$/.exec(id)?.[1]);
+      const number = Number(/^(?:movie|show):(\d+)(?:@\d+)?$/.exec(id)?.[1]);
       if (!number || kind === 'folder') return undefined;
       if (kind === 'movie') return { kind, number, episodes: [] };
       return found.season === undefined || !found.episodes?.length ? undefined : { kind, number, season: found.season, episodes: found.episodes };
     }
     return undefined;
+  }
+
+  /** The title that a file belongs to, when it is in the library. */
+  title(file: string): Title | undefined {
+    return this.titles.find((title) => title.files.some((other) => other.file === file));
   }
 
   clear(): void {

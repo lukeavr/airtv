@@ -1,4 +1,4 @@
-import type { PositionRecord, Tracks, FileRef } from '../../../shared/protocol';
+import type { PositionRecord, StreamSource, Tracks, FileRef } from '../../../shared/protocol';
 import { errorName, log } from './log';
 
 export interface Device {
@@ -17,6 +17,8 @@ export interface Config {
   torboxKey: string;
   /** The Stremio addons the iPad or iPhone added. Kept here so that the TV works without it. */
   stremio: { address: string; name: string }[];
+  /** Where videos that were added from Stremio came from, by their file ID. */
+  sources?: Record<string, StreamSource>;
 }
 
 /** What the TV needs to start a recent video without the iPad. */

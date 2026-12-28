@@ -3,7 +3,7 @@ import Translation
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    @Environment(Navigation.self) private var navigation
     @State private var changesKey = false
     @State private var addsMovieKey = false
     @State private var signsIn = false
@@ -23,8 +23,7 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        NavigationStack {
-            Form {
+        Form {
                 Section("TorBox") {
                     LabeledContent("Key", value: "Ends in \(app.key.suffix(4))")
                     Button("Change") { changesKey = true }
@@ -100,7 +99,6 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
             .navigationDestination(isPresented: $changesKey) {
                 ScrollView { KeyForm(.torbox, button: "Save") { changesKey = false }.padding(24) }
                     .navigationTitle("TorBox key")
@@ -127,7 +125,7 @@ struct SettingsView: View {
             }
             .confirmationDialog("Remove the TorBox key?", isPresented: $asksRemove, titleVisibility: .visible) {
                 Button("Remove key", role: .destructive) {
-                    dismiss()
+                    goBack()
                     app.removeKey()
                 }
             } message: {
@@ -135,13 +133,18 @@ struct SettingsView: View {
             }
             .confirmationDialog("Clear all saved data?", isPresented: $asksClear, titleVisibility: .visible) {
                 Button("Clear saved data", role: .destructive) {
-                    dismiss()
+                    goBack()
                     app.clearSavedData()
                 }
             } message: {
                 Text("This removes your keys, your Trakt sign-in, the paired TV, watch positions and settings from this device. Files in TorBox are not changed.")
             }
-        }
+    }
+
+    /// Settings is a place of its own. Removing the key or clearing the data leaves it for the Library.
+    private func goBack() {
+        navigation.section = .library
+        navigation.path = []
     }
 
     private var languages: some View {

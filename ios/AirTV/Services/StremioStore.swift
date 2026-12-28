@@ -15,6 +15,9 @@ final class StremioStore {
     private(set) var problems: [String: String] = [:]
     /// Addons whose manifest is being fetched.
     private(set) var checking = Set<String>()
+    /// Where a video that was added from an addon came from, by its file ID. Only its title number, season, episode and the
+    /// addon's name are kept, so that skip times and the next episode can be found without the library knowing the addon.
+    private(set) var sources: [String: Source] = [:]
 
     /// True when at least one addon is configured.
     var isReady: Bool { !addons.isEmpty }
@@ -23,6 +26,7 @@ final class StremioStore {
         let saved = Self.load()
         addons = saved.addons
         names = saved.names
+        sources = saved.sources ?? [:]
     }
 
     private static let key = "stremio"
@@ -31,13 +35,14 @@ final class StremioStore {
     private struct Saved: Codable {
         var addons: [String]
         var names: [String: String] = [:]
+        var sources: [String: Source]? = nil
     }
 
     private static func load() -> Saved {
         guard let text = Keychain.text(key), let data = text.data(using: .utf8) else { return Saved(addons: []) }
         if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             let addons = saved.addons.compactMap { StremioRule.normalize($0) }.filter { !$0.isEmpty }
-            return Saved(addons: addons, names: saved.names.filter { addons.contains($0.key) })
+            return Saved(addons: addons, names: saved.names.filter { addons.contains($0.key) }, sources: saved.sources)
         }
         // A list of addresses on its own, from before names were kept.
         let list = (try? JSONDecoder().decode([String].self, from: data)) ?? []
@@ -45,8 +50,33 @@ final class StremioStore {
     }
 
     private func save() {
-        let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names))).flatMap { String(data: $0, encoding: .utf8) }
+        let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names, sources: sources))).flatMap { String(data: $0, encoding: .utf8) }
         Keychain.set(text, for: Self.key)
+    }
+
+    /// One video that was added from an addon: the title it belongs to and, for a show, its episode.
+    struct Source: Codable, Equatable, Sendable {
+        var id: String
+        var name: String
+        var kind: Guess.Kind
+        var season: Int?
+        var episode: Int?
+        /// The addon's own name, as it was when the stream was chosen.
+        var provider: String
+    }
+
+    func source(of file: FileID) -> Source? { sources[file.description] }
+
+    /// Remembers where a video came from, once it is in the library.
+    private func remember(_ source: Source?, for file: FileID) {
+        guard let source else { return }
+        sources[file.description] = source
+        // Keep the list short. Old entries are only needed while their video is in the library.
+        if sources.count > 300 {
+            let videos = Set(AppModel.shared.library.videos.keys.map(\.description))
+            sources = sources.filter { videos.contains($0.key) || $0.key == file.description }
+        }
+        save()
     }
 
     /// Checks the address with the addon, then keeps it. Returns the addon's name.
@@ -94,6 +124,7 @@ final class StremioStore {
         names = [:]
         problems = [:]
         checking = []
+        sources = [:]
         Keychain.set(nil as String?, for: Self.key)
         sync()
     }
@@ -163,7 +194,10 @@ final class StremioStore {
     /// Adds the stream to TorBox and makes it playable. Returns the video to play.
     /// A cached torrent is added only if cached and is ready at once. One that is not cached is queued,
     /// asked to start, and waited for while TorBox downloads it. `progress` is told what to say while waiting.
-    func addPlayable(_ stream: StremioStream, titleName: String, progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> Video {
+    func addPlayable(
+        _ stream: StremioStream, titleName: String, id: TitleID? = nil, season: Int? = nil, episode: Int? = nil,
+        progress: @escaping @MainActor (String) -> Void = { _ in }
+    ) async throws -> Video {
         let app = AppModel.shared
         guard !app.key.isEmpty else { throw TorBoxError.key }
         let torbox = TorBox(key: app.key)
@@ -187,10 +221,13 @@ final class StremioStore {
             // It was added before, maybe by another app. Find it by its hash and use that.
             item = nil
         }
-        return try await playable(item, stream: stream, titleName: titleName, torbox: torbox, app: app, progress: progress)
+        return try await playable(item, stream: stream, titleName: titleName, id: id, season: season, episode: episode, torbox: torbox, app: app, progress: progress)
     }
 
-    private func playable(_ first: TorBoxReply.Created?, stream: StremioStream, titleName: String, torbox: TorBox, app: AppModel, progress: @escaping @MainActor (String) -> Void) async throws -> Video {
+    private func playable(
+        _ first: TorBoxReply.Created?, stream: StremioStream, titleName: String, id: TitleID?, season: Int?, episode: Int?,
+        torbox: TorBox, app: AppModel, progress: @escaping @MainActor (String) -> Void
+    ) async throws -> Video {
         var item = first
         var file: TorBoxReply.RawFile?
         // A cached torrent is ready at once. One that had to be downloaded is waited for, a few seconds at a time.
@@ -225,6 +262,9 @@ final class StremioStore {
         await app.addTorrent(download)
         let fileId = FileID(kind: kind, download: id, file: chosen.id)
         guard let video = app.library.videos[fileId] else { throw TorBoxError.notResponding }
+        if let id {
+            remember(Source(id: id.description, name: titleName, kind: id.kind, season: season, episode: episode, provider: stream.addon), for: fileId)
+        }
         return video
     }
 }

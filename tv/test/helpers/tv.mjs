@@ -206,7 +206,11 @@ export function startMovieDatabase() {
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
         '/3/search/multi': { page: 1, total_pages: 1, results: searched },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },
-        '/3/tv/9/season/1': { episodes: [{ episode_number: 1, name: 'Low tide', runtime: 30, air_date: '1978-01-01' }] },
+        '/3/tv/9/external_ids': { imdb_id: 'tt0000009' },
+        '/3/tv/9/season/1': { episodes: [
+          { episode_number: 1, name: 'Low tide', runtime: 30, air_date: '1978-01-01' },
+          { episode_number: 2, name: 'High shore', runtime: 30, air_date: '1978-01-08' },
+        ] },
         '/3/tv/9/season/0': { episodes: [{ episode_number: 1, name: 'Shore special', runtime: 15, air_date: '1978-02-01' }] },
         '/3/tv/7': {
           episode_run_time: [42],

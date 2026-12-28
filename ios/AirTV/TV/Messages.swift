@@ -71,6 +71,16 @@ enum Message {
     struct Tracks: Codable, Equatable { var audio: [Track] = []; var text: [Track] = [] }
     struct FileRef: Codable, Equatable { var file: String; var title: String }
 
+    /// Where a video that came from an addon came from. The TV uses it for skip times and the next episode.
+    struct StreamSource: Codable, Equatable {
+        var id: String
+        var name: String
+        var kind: Guess.Kind
+        var season: Int?
+        var episode: Int?
+        var provider: String?
+    }
+
     struct Handoff: Codable {
         var file: String
         var link: String
@@ -86,6 +96,8 @@ enum Message {
         var deviceName: String
         /// When this device reaches `position`, on the TV's clock.
         var playAt: Double?
+        /// Where the video came from, when its title is not in the library on the TV.
+        var source: StreamSource? = nil
     }
 
     struct State: Codable, Equatable {

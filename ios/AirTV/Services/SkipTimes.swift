@@ -17,7 +17,7 @@ final class SkipTimes {
 
     /// Empty when nobody has added times yet. A video plays just as well without them.
     func parts(of video: Video, duration: Double) async -> [SkipPart] {
-        guard duration > 0, let item = TraktMerge.item(for: video.id, in: TitleStore.shared.catalogue) else { return [] }
+        guard duration > 0, let item = item(for: video) else { return [] }
         let key = "\(item.key) \(Int(duration))"
         if let parts = known[key] { return parts }
         let (path, items) = SkipPart.path(for: item, duration: duration)
@@ -35,5 +35,26 @@ final class SkipTimes {
         known[key] = parts
         EventLog.shared.add("Skip times: \(parts.isEmpty ? "none" : parts.map(\.kind.rawValue).joined(separator: ", "))")
         return parts
+    }
+
+    /// The movie or episode in a video: from the library, or from the addon it was added from when it is not in the library.
+    private func item(for video: Video) -> TraktItem? {
+        if let item = TraktMerge.item(for: video.id, in: TitleStore.shared.catalogue) { return item }
+        // A show split over several years, or a movie, still has its number when the card itself belongs to another ID.
+        let titles = TitleStore.shared
+        if let card = titles.catalogue.card(for: video.id), !card.isCollection, let id = card.summary?.id,
+           let entry = titles.catalogue.entry(for: video.id) {
+            if card.kind == .show {
+                if let season = entry.season, entry.episodes.count == 1, let episode = entry.episodes.first {
+                    return TraktItem(title: id, place: TitleCard.Place(season: season, episode: episode))
+                }
+            } else if card.kind == .movie {
+                return TraktItem(title: id)
+            }
+        }
+        guard let source = StremioStore.shared.source(of: video.id), let title = TitleID(source.id), title.kind == source.kind else { return nil }
+        guard source.kind == .show else { return TraktItem(title: title) }
+        guard let season = source.season, let episode = source.episode else { return nil }
+        return TraktItem(title: title, place: TitleCard.Place(season: season, episode: episode))
     }
 }

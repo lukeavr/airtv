@@ -74,6 +74,7 @@ header { display: flex; justify-content: space-between; align-items: center; }
 .item + .item { margin-top: 8px; }
 .item.chosen::before { content: "✓"; display: inline-block; width: 48px; }
 .item:not(.chosen) { padding-left: 84px; }
+.item.read:not(.chosen) { padding-left: 36px; }
 
 main.library { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow-y: auto; padding: 60px 0 96px; }
 .library::-webkit-scrollbar, .line::-webkit-scrollbar, .files::-webkit-scrollbar { display: none; }

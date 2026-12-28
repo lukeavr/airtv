@@ -1,12 +1,12 @@
 import { randomBytes } from 'crypto';
 import Service, { type Message } from 'webos-service';
 import type { AppEvent } from '../../../shared/internal';
-import { type Handoff, NO_TRACKS, type StreamOffer } from '../../../shared/protocol';
+import { type Handoff, NO_TRACKS, type StreamOffer, type StreamSource } from '../../../shared/protocol';
 import { version } from '../../app/static/appinfo.json';
 import { createCertificate } from './certificate';
 import { Discovery } from './discovery';
 import { Hub } from './hub';
-import { Library } from './library';
+import { itemOf, Library } from './library';
 import { errorName, log, recentEvents } from './log';
 import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
@@ -132,7 +132,7 @@ method('report', ({ hub }, payload) => hub.report(payload.report));
 method('cancelPairing', ({ hub }) => hub.cancelPairing());
 
 /** Starts a video that the TV already knows, with a link it asks for itself. */
-method('open', async ({ hub, config, positions }, { file, title, folder, position, srt, next }) => {
+method('open', async ({ hub, config, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
   const link = await torbox.link(file, config.torboxKey);
   const known = positions.get(file);
   const handoff: Handoff = {
@@ -142,12 +142,13 @@ method('open', async ({ hub, config, positions }, { file, title, folder, positio
     folder: known?.folder ?? folder ?? '',
     position: position ?? (known && !known.watched ? known.position : 0),
     duration: known?.duration ?? 0,
-    audio: known?.extras?.audio ?? 0,
-    subtitle: known?.extras?.subtitle ?? 'off',
+    audio: Number.isInteger(audio) ? Number(audio) : known?.extras?.audio ?? 0,
+    subtitle: typeof subtitle === 'string' ? subtitle : known?.extras?.subtitle ?? 'off',
     srt: known?.extras?.srt ?? srt ?? [],
     next: next ?? known?.extras?.next ?? [],
     tracks: known?.extras?.tracks ?? NO_TRACKS,
     deviceName: known?.device ?? '',
+    source: source ?? config.sources?.[file],
   };
   hub.playing(handoff);
   return { handoff };
@@ -164,8 +165,24 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 /** What The Movie Database knows about a title, and about one of its seasons. */
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 
-/** The parts of a video that can be skipped. */
-method('skips', async ({ library }, { file, duration }) => ({ parts: await skips.parts(library.item(String(file)), Number(duration)) }));
+/** The parts of a video that can be skipped. A video that came from an addon has its title in the saved sources. */
+method('skips', async ({ library, config }, { file, duration }) => {
+  const item = library.item(String(file)) ?? itemOf(config.sources?.[String(file)]);
+  return { parts: await skips.parts(item, Number(duration)) };
+});
+
+/** The episode after the one playing, when The Movie Database knows it. */
+method('next', async ({ library, config }, { file }) => {
+  const item = library.item(String(file)) ?? itemOf(config.sources?.[String(file)]);
+  return await movies.next(item, library.movieKey);
+});
+
+/** Asks the paired iPad or iPhone to refresh, forgets the Explore lists so they are fetched again, and sends a fresh snapshot. */
+method('refresh', ({ hub }) => {
+  // The lists change every day, and a refresh asks The Movie Database again. Title details are kept.
+  movies.clearLists();
+  return { devices: hub.askRefresh() };
+});
 
 // Stremio addons
 
@@ -221,7 +238,16 @@ method('streams', async ({ config, library }, { id, season, episode }) => {
 });
 
 /** Adds a chosen stream to TorBox, waits for its video, and starts it with a link the TV asks for. */
-method('playStream', async ({ config, hub, positions }, { stream, title }: { stream: StreamOffer; id?: string; title?: string }) => {
+method('playStream', async ({ config, hub, positions }, { stream, title, id, name, season, episode, audio, subtitle }: {
+  stream: StreamOffer;
+  id?: string;
+  title?: string;
+  name?: string;
+  season?: number;
+  episode?: number;
+  audio?: number;
+  subtitle?: string;
+}) => {
   if (!stream || typeof stream.magnet !== 'string' || typeof stream.hash !== 'string' || !/^[a-f0-9]{40}$/i.test(stream.hash)) {
     throw Object.assign(new Error('bad stream'), { code: 'BAD_STREAM' });
   }
@@ -231,6 +257,10 @@ method('playStream', async ({ config, hub, positions }, { stream, title }: { str
   const link = await torbox.link(file, config.torboxKey);
   // A video that was played before carries on from where it was left.
   const known = positions.get(file);
+  const source: StreamSource | undefined = /^(movie|show):\d+(?:@\d+)?$/.test(String(id ?? ''))
+    ? { id: String(id), name: name || title || playable.torrent.name, kind: String(id).startsWith('show:') ? 'show' : 'movie',
+      season: Number.isInteger(season) ? Number(season) : undefined, episode: Number.isInteger(episode) ? Number(episode) : undefined, provider: stream.addon || undefined }
+    : undefined;
   const handoff: Handoff = {
     file,
     link,
@@ -238,12 +268,13 @@ method('playStream', async ({ config, hub, positions }, { stream, title }: { str
     folder: playable.torrent.name,
     position: known && !known.watched ? known.position : 0,
     duration: known?.duration ?? 0,
-    audio: known?.extras?.audio ?? 0,
-    subtitle: known?.extras?.subtitle ?? 'off',
+    audio: Number.isInteger(audio) ? Number(audio) : known?.extras?.audio ?? 0,
+    subtitle: typeof subtitle === 'string' ? subtitle : known?.extras?.subtitle ?? 'off',
     srt: known?.extras?.srt ?? [],
     next: [],
     tracks: known?.extras?.tracks ?? NO_TRACKS,
     deviceName: known?.device ?? '',
+    source,
   };
   hub.playing(handoff);
   return { handoff };

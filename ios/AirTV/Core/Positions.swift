@@ -9,6 +9,8 @@ struct PositionRecord: Codable, Equatable, Sendable {
     var position: Double
     var duration: Double
     var watched: Bool
+    /// Marked as watched by hand, so Trakt gets a play at `changed` even if it has an older one.
+    var marked: Bool?
     /// Milliseconds since 1970.
     var changed: Double
     var device: String

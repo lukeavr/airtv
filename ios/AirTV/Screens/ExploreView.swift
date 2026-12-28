@@ -28,7 +28,7 @@ struct ExploreView: View {
                         ExploreGrid(list: .search(wanted)).padding(.horizontal, margin).padding(.vertical, 12)
                     }
                 }
-                .searchable(text: $search, prompt: "Search movies and TV shows")
+                .bottomSearch($search, prompt: "Search movies and TV shows")
                 .autocorrectionDisabled()
                 .task(id: search) {
                     let text = search.trimmingCharacters(in: .whitespaces)
@@ -202,8 +202,17 @@ private struct ExploreCard: View {
 
     var body: some View {
         let catalogue = TitleStore.shared.catalogue
-        let isInTorBox = catalogue.known.contains(title.id)
-        let isWatched = isInTorBox && catalogue.card(title.id.description)?.isDone(app.positions) == true
+        // A title in the library has files, seasons and marks; one that is not has only what Explore found.
+        let card = catalogue.card(title.id.description)
+            ?? catalogue.cards.first { $0.summary?.id == title.id }
+            ?? TitleStore.shared.card(title.id.description)
+            ?? TitleCard(id: title.id.description, kind: title.id.kind, name: title.name, year: title.year, summary: title)
+        let isInTorBox = !card.entries.isEmpty || catalogue.known.contains(title.id)
+        let isWatched = isInTorBox && card.isDone(app.positions)
+        // The library card's season count, as on a library poster. Nothing is asked of The Movie Database for Explore.
+        let seasons = title.id.kind == .show ? card.seasons.count : 0
+        let detail = [title.year.map(String.init), seasons > 0 ? (seasons == 1 ? "1 season" : "\(seasons) seasons") : nil, isInTorBox ? "In TorBox" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
         NavigationLink(value: Route.title(title.id.description)) {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: title.poster.flatMap { MovieDatabase.picture($0, .poster) }) {
@@ -224,14 +233,15 @@ private struct ExploreCard: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2, reservesSpace: true)
-                    Text([title.year.map(String.init), isInTorBox ? "In TorBox" : nil].compactMap { $0 }.joined(separator: ", "))
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1, reservesSpace: true)
+                    Text(title.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(3)
+                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // Explore cards have no Change this title. A title that is not in TorBox offers only the addons.
+        .modifier(CardMenu(card: card, showsMatch: false))
         .accessibilityElement(children: .combine)
     }
 }

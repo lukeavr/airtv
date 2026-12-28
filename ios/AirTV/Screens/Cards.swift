@@ -64,27 +64,27 @@ private struct NameTile: View {
     }
 }
 
-/// Touch and hold on a poster.
-private struct CardMenu: ViewModifier {
-    @Environment(AppModel.self) private var app
-    @Environment(Navigation.self) private var navigation
+/// Touch and hold on a poster. Search results and library cards offer Change this title; Explore cards do not.
+struct CardMenu: ViewModifier {
     var card: TitleCard
+    var showsMatch = true
+    @State private var choice: StremioChoice?
+
+    /// Explore cards of titles that are not in TorBox, with no addons added, have nothing to offer.
+    private var hasSomething: Bool {
+        showsMatch || !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil)
+    }
 
     func body(content: Content) -> some View {
-        content.contextMenu {
-            if !card.entries.isEmpty {
-                if !card.isCollection {
-                    let place = card.current(app.positions)
-                    if let video = card.version(season: place?.season, episode: place?.episode, app.positions) {
-                        Button("Play" + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), systemImage: "play") {
-                            navigation.play(card, video, season: place?.season, episode: place?.episode)
-                        }
-                    }
-                    FilesButton(card: card)
+        if hasSomething {
+            content
+                .contextMenu {
+                    LibraryCardMenu(card: card, choice: $choice)
+                    if showsMatch { MatchButton(card: card) }
                 }
-                WatchedButtons(card: card, range: .all)
-            }
-            MatchButton(card: card)
+                .stremioChoice($choice)
+        } else {
+            content
         }
     }
 }
@@ -194,7 +194,7 @@ struct ContinueCard: View {
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .videoMenu(video, showsShow: card?.kind == .show)
+        .videoMenu(video, continuing: true)
         .accessibilityElement(children: .combine)
     }
 }
