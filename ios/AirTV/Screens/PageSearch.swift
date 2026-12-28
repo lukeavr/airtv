@@ -45,8 +45,8 @@ private struct PlaceTitle: ViewModifier {
 private struct TitleText: View {
     var title: String
     var contentEdge: CGFloat?
-    /// Where the bar puts the title by itself. This is the usual margin of a wide iPad until it has been measured.
-    @State private var barEdge: CGFloat = 20
+    /// Where the bar puts the title by itself on a wide iPad. It is not measured, because a title that moves by what it measures can go on forever.
+    private static let barEdge: CGFloat = 20
 
     /// The empty space that the font has in front of the first letter.
     private static let bearing: CGFloat = 2
@@ -61,11 +61,7 @@ private struct TitleText: View {
             .accessibilityShowsLargeContentViewer()
             .foregroundStyle(Color.primary)
             .accessibilityAddTraits(.isHeader)
-            .padding(.leading, contentEdge.map { max(0, $0 - Self.bearing - barEdge) } ?? 0)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { edge in
-                // Before the bar is laid out, and behind the buttons of a window or a Back button, this is not the bar's margin.
-                if (8...28).contains(edge) { barEdge = edge }
-            }
+            .padding(.leading, contentEdge.map { max(0, $0 - Self.bearing - Self.barEdge) } ?? 0)
     }
 }
 
