@@ -1,11 +1,17 @@
+import CryptoKit
 import Foundation
 import Security
 
-/// The certificate that this Apple TV shows to paired devices. It is made once and kept in the Keychain, because they know the Apple TV by it.
+/// The certificate that this device shows to the ones that connect to it. It is made once and kept in the Keychain, because paired devices know an Apple TV by it.
 enum HubIdentity {
     private static let label = "AirTV hub"
     private static let tag = Data("app.airtv.hub".utf8)
     private static let saved = "hub-certificate"
+
+    /// SHA-256 of the certificate, as a connected device sees it.
+    static var fingerprint: String? {
+        Keychain.data(saved).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+    }
 
     enum Failure: Error { case key, certificate, notFound }
 

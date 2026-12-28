@@ -9,6 +9,7 @@ struct AirTVApp: App {
         // The player starts with the app, so that the first video opens sooner.
         _ = PlayerModel.shared
         ScreenLock.watch()
+        SharedPlayer.shared.start()
         #if DEBUG
         // The notice about a new icon would cover the screens that the tests look at.
         if ProcessInfo.processInfo.environment["AIRTV_TORBOX"] != nil { Appearance.shared.changesIcon = false }

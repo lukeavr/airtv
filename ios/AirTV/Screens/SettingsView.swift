@@ -4,7 +4,7 @@ import Translation
 /// The pages of Settings.
 enum SettingsPage: Hashable {
     case torBox, torBoxKey, details, detailsKey, trakt, traktSignIn, traktTVSignIn, stremio
-    case appearance, background, dailyWallpaper, playing, tv, library
+    case appearance, background, dailyWallpaper, playing, tv, devices, library
     case about
 
     var title: String {
@@ -21,6 +21,7 @@ enum SettingsPage: Hashable {
         case .dailyWallpaper: "Daily wallpaper"
         case .playing: "Playing"
         case .tv: "TV"
+        case .devices: "iPhone and iPad test"
         case .library: "Library"
         case .about: "About"
         }
@@ -50,6 +51,7 @@ struct SettingsView: View {
                     row(.appearance, "paintpalette", Appearance.shared.matchesBackground ? "Match background" : Appearance.shared.preset.title)
                     row(.playing, "play.rectangle")
                     row(.tv, "tv", tv.main?.name ?? "None")
+                    row(.devices, "ipad.and.iphone")
                     row(.library, "square.stack")
                 }
                 Section {
@@ -110,6 +112,7 @@ struct SettingsPageView: View {
             case .dailyWallpaper: DailyWallpaperPage()
             case .playing: PlayingPage()
             case .tv: TVSettings()
+            case .devices: DeviceTestPage()
             case .library: LibraryPage()
             case .about: AboutPage()
             }

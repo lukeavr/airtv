@@ -14,13 +14,17 @@ targets:
     platform: iOS
     sources:
       - AirTV
+      # The other end of a connection, for the test in which an iPad and an iPhone control each other.
+      - AppleTV/HubIdentity.swift
+      - AppleTV/HubLink.swift
+      - AppleTV/HubListener.swift
     dependencies:
       - package: VideoEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.23"
+        MARKETING_VERSION: "0.24"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]
@@ -47,8 +51,8 @@ targets:
         # Sound carries on during picture in picture, and while AirTV itself opens Shortcuts to wake the TV.
         UIBackgroundModes: [audio]
         LSApplicationQueriesSchemes: [shortcuts]
-        NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.
-        NSBonjourServices: [_airtv._tcp, _companion-link._tcp]
+        NSLocalNetworkUsageDescription: AirTV connects to your TV and your other devices on your home network.
+        NSBonjourServices: [_airtv._tcp, _airtv-device._tcp, _companion-link._tcp]
         # Lets the tests use a stand-in for TorBox on the same Mac.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

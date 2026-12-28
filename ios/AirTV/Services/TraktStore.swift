@@ -16,7 +16,7 @@ final class TraktStore {
     private var tokens = Keychain.data("trakt").flatMap { try? JSONDecoder().decode(TraktTokens.self, from: $0) }
 
     /// The video open on this device. Its place is sent when it is closed.
-    @ObservationIgnored private weak var session: PlayerSession?
+    @ObservationIgnored private(set) weak var session: PlayerSession?
     @ObservationIgnored private var live = TraktLive()
     @ObservationIgnored private var couldShow = true
     @ObservationIgnored private var waits = false

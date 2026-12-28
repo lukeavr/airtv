@@ -1,5 +1,30 @@
 # Changelog
 
+## Test: control between iPhone and iPad (0.24)
+
+### What changed
+
+- Settings has a page **iPhone and iPad test**. It finds the video that is open in AirTV on your other iPhone or iPad, and can play, pause, skip, move along the video and set the volume there. The lock screen controls work too.
+- It also shows the test results: how long connecting took, how long the connection has lasted, and how often it ended.
+- The devices recognise each other by the TorBox key. The key itself is not sent.
+- This is a test page, not the final remote. The Apple TV and LG TV apps are left out, because an iPhone and an iPad can already both control a TV that they are paired with.
+
+### Files
+
+- New: `ios/AirTV/Devices`
+- `ios/AppleTV/HubIdentity.swift`, `HubListener.swift`, which the iPad and iPhone app now uses too, `ios/project.yml`, `ios/AirTV/AirTVApp.swift`, `Screens/SettingsView.swift`, `Services/TraktStore.swift`, `TV/TVControls.swift`
+
+### Test steps
+
+1. Open a video on the iPad, and this page on the iPhone. The video appears within about 2 seconds.
+2. Press play and pause, skip, and set the volume.
+3. Put the video in the small window on the iPad and lock the iPhone for 30 minutes. The connection has not ended.
+4. Do the same the other way round.
+
+### What has not run on a device
+
+All of it.
+
 ## Notes on 0.22 (0.23)
 
 ### What changed

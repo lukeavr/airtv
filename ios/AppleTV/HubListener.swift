@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Waits for iPads and iPhones on the home network, and tells them that this Apple TV is there.
+/// Waits for iPads and iPhones on the home network, and tells them that this device is there. An iPad or iPhone that plays a video uses it too.
 @MainActor
 final class HubListener {
     var onReady: (Int) -> Void = { _ in }
@@ -9,14 +9,18 @@ final class HubListener {
     var onConnection: (NWConnection) -> Void = { _ in }
 
     private var name: String
-    private let kind: String
+    /// What this device says about itself.
+    private let details: [String: String]
+    private let service: String
     private var listener: NWListener?
     private var isStopped = false
 
-    private static let service = "_airtv._tcp"
     private static let ports: [NWEndpoint.Port] = [8766, 8767, 8768, 8769, 8770]
 
-    init(name: String, kind: String) { (self.name, self.kind) = (name, kind) }
+    init(name: String, kind: String) { (self.name, details, service) = (name, ["kind": kind], "_airtv._tcp") }
+
+    /// For a device that must not be taken for a TV.
+    init(name: String, details: [String: String], service: String) { (self.name, self.details, self.service) = (name, details, service) }
 
     func start() {
         do { try listen(on: 0, HubIdentity.load()) } catch { fail(error) }
@@ -33,7 +37,7 @@ final class HubListener {
         listener?.service = advert
     }
 
-    private var advert: NWListener.Service { .init(name: name, type: Self.service, txtRecord: NWTXTRecord(["kind": kind])) }
+    private var advert: NWListener.Service { .init(name: name, type: service, txtRecord: NWTXTRecord(details)) }
 
     private func listen(on index: Int, _ identity: sec_identity_t) throws {
         let tls = NWProtocolTLS.Options()

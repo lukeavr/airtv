@@ -170,7 +170,7 @@ final class TVControls {
     // MARK: Silence
 
     /// One second of silence as a WAV file: mono, 16 bits, 8000 samples a second.
-    private static let silentSound: Data = {
+    static let silentSound: Data = {
         let length: UInt32 = 16000
         var data = Data()
         func add(_ text: String) { data.append(contentsOf: text.utf8) }
