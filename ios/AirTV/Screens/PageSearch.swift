@@ -24,6 +24,7 @@ private struct PlaceTitle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frostedTopBar(depth)
+            .background { if UIDevice.current.userInterfaceIdiom == .pad { LowerBarContent().accessibilityHidden(true) } }
             .navigationTitle(title)
             .toolbarTitleDisplayMode(.inline)
             // Apple's large title shrinks to the middle when the page scrolls. This one stands among the buttons, so it stays as it is.
@@ -38,6 +39,40 @@ private struct PlaceTitle: ViewModifier {
     private var contentEdge: CGFloat? {
         guard UIDevice.current.userInterfaceIdiom == .pad, width == .regular else { return nil }
         return isList ? 20 : 28
+    }
+}
+
+/// Draws the title and the buttons of the iPad's top bar a little lower, half way between the status bar and the end of the frosting. The
+/// iPhone's status bar is taller, which already puts them there. Pages opened from a place share its bar.
+///
+/// Only the drawing moves, and touches with it. The bar keeps its place and size, so nothing is laid out again. Moving the bar itself, with space
+/// above it, is suspected of having frozen the app when the keyboard opened.
+private struct LowerBarContent: UIViewControllerRepresentable {
+    static let distance: CGFloat = 4
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            lower()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            lower()
+        }
+
+        private func lower() {
+            navigationController?.navigationBar.layer.sublayerTransform = CATransform3DMakeTranslation(0, LowerBarContent.distance, 0)
+        }
     }
 }
 

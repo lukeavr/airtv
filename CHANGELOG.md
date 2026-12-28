@@ -1,5 +1,27 @@
 # Changelog
 
+## The iPad's titles and buttons lower again (0.30)
+
+### What changed
+
+- **iPad:** titles and the buttons at the top are drawn 4 points lower, half way between the status bar and the end of the frosting, as in 0.25. This time only the drawing moves. The bar keeps its place and size, so the screen is not laid out again.
+- **iPad:** Continue Watching in the Library is 4 points higher, so that the frosting still ends half way between it and the title.
+- The iPhone, Apple TV and LG TV apps do not change.
+
+### Files
+
+- `ios/AirTV/Screens/PageSearch.swift` (`LowerBarContent`), `LibraryView.swift`
+
+### Test steps
+
+1. On the iPad, open several pages of Settings, and tap a text field on one, such as Addon address under Stremio. The keyboard opens and nothing freezes.
+2. Open every place, in both orientations. Titles, search and sorting are half way between the status bar and the end of the frosting.
+3. Tap search, sorting and a Back button near their upper and lower edges. They all respond.
+
+### What has not run on a device
+
+All of it.
+
 ## YouTube on the TV (0.29, Apple TV 0.4, LG TV 0.11.0)
 
 ### What changed
