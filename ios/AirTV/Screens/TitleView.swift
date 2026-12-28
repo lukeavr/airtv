@@ -1,21 +1,5 @@
 import SwiftUI
 
-/// How long a show's Specials have to be. A Special with no length counts as any length.
-private enum SpecialLength: String, CaseIterable, Identifiable {
-    case any, short, medium, long
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .any: "Any length"
-        case .short: "Under 30 min"
-        case .medium: "30 to 60 min"
-        case .long: "Over 60 min"
-        }
-    }
-}
-
 /// A movie or show: a large picture, what it is about, its episodes and the people in it.
 struct TitleView: View {
     @Environment(AppModel.self) private var app
@@ -116,17 +100,7 @@ struct TitleView: View {
 
     /// The Specials whose length matches the chosen filter. Those with no known length are always shown.
     private func specials(_ card: TitleCard) -> [Int] {
-        let all = episodeNumbers(card, 0)
-        guard specialLength != .any else { return all }
-        return all.filter { number in
-            guard let minutes = episodes[0]?.first(where: { $0.number == number })?.minutes else { return true }
-            switch specialLength {
-            case .any: return true
-            case .short: return minutes < 30
-            case .medium: return minutes >= 30 && minutes <= 60
-            case .long: return minutes > 60
-            }
-        }
+        episodeNumbers(card, 0).filter { number in specialLength.fits(episodes[0]?.first { $0.number == number }?.minutes) }
     }
 
     // MARK: The top

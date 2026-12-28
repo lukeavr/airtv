@@ -68,6 +68,15 @@ enum StremioRule {
     private static let videoTypes: Set<String> = ["mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv"]
     private static let sampleSize: Int64 = 300_000_000
 
+    /// The highest quality first, then the most seeders, then the largest.
+    static func sorted(_ found: [StremioStream]) -> [StremioStream] {
+        found.sorted { first, second in
+            if first.quality.isEmpty != second.quality.isEmpty { return !first.quality.isEmpty }
+            if (first.seeders ?? -1) != (second.seeders ?? -1) { return (first.seeders ?? -1) > (second.seeders ?? -1) }
+            return (first.size ?? 0) > (second.size ?? 0)
+        }
+    }
+
     // MARK: The addon's address
 
     /// The addon's address without `manifest.json` or a trailing slash. Nil when it is not an http(s) address.

@@ -1,0 +1,265 @@
+import SwiftUI
+
+/// The first page: what to continue with, and the library.
+struct HomeScreen: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TVNavigation.self) private var navigation
+    private let titles = TitleStore.shared
+    private let hub = TVModel.shared
+
+    private static let most = 24
+
+    var body: some View {
+        let cards = titles.catalogue.cards
+        let newest = cards.sorted { $0.added > $1.added }
+        let shelf = app.continueWatching
+        ScrollView {
+            // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
+            VStack(alignment: .leading, spacing: 42) {
+                HStack {
+                    Text("AirTV").font(.system(size: 42, weight: .bold))
+                    Spacer()
+                    Text(hub.name).font(.system(size: 32)).foregroundStyle(Color.quiet)
+                }
+                HStack(spacing: 21) {
+                    Button { refresh() } label: {
+                        if app.isRefreshing { HStack(spacing: 14) { ProgressView(); Text("Refreshing") } } else { Label("Refresh", systemImage: "arrow.clockwise") }
+                    }
+                    if !titles.key.isEmpty {
+                        Button("Explore", systemImage: "safari") { navigation.open(.explore) }
+                        Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
+                    }
+                    Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
+                    Button("Stremio addons (\(StremioStore.shared.addons.count))", systemImage: "sparkles") { navigation.open(.addons) }
+                }
+                .buttonStyle(PillButton())
+                .focusSection()
+                if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
+                row("Recently added", newest, .all(nil))
+                row("TV shows", newest.filter { $0.kind == .show && !$0.isCollection }, .all(.show))
+                row("Movies", newest.filter { $0.kind == .movie && !$0.isCollection }, .all(.movie))
+                row("Other videos", newest.filter(\.isCollection), .others)
+                if cards.isEmpty {
+                    Text(titles.isReady ? "There are no videos in TorBox." : "Loading").font(.system(size: 38)).foregroundStyle(Color.quiet)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .pageLook()
+    }
+
+    @ViewBuilder
+    private func row(_ title: String, _ cards: [TitleCard], _ page: Page) -> some View {
+        if !cards.isEmpty {
+            CardRow(title: title) {
+                ForEach(cards.prefix(Self.most)) { PosterCard(card: $0) }
+                if cards.count > Self.most {
+                    Button { navigation.open(page) } label: {
+                        CardPicture(url: nil, size: Measure.poster) { NameTile(name: "View all \(cards.count)") }
+                    }
+                    .buttonStyle(CardButton())
+                }
+            }
+        }
+    }
+
+    private func refresh() {
+        guard !app.isRefreshing else { return }
+        Task {
+            await app.pullToRefresh()
+            if app.needsNewKey {
+                navigation.say("TorBox refused the key. Connect your iPad or iPhone once more.")
+            } else if app.isOffline {
+                navigation.say("This Apple TV is offline.")
+            } else if let problem = app.problems.first {
+                navigation.say(problem)
+            } else if hub.connected == 0 {
+                navigation.say("The library is up to date. Open AirTV on your iPad or iPhone to bring new names and choices over too.")
+            } else {
+                navigation.say("The library is up to date.")
+            }
+        }
+    }
+}
+
+/// Every title, narrowed down with filters.
+struct AllScreen: View {
+    @Environment(AppModel.self) private var app
+    @State private var filter: TitleFilter
+    private let othersOnly: Bool
+
+    init(kind: Guess.Kind?, othersOnly: Bool = false) {
+        _filter = State(initialValue: TitleFilter(kind: kind))
+        self.othersOnly = othersOnly
+    }
+
+    var body: some View {
+        let all = TitleStore.shared.catalogue.cards.filter { !othersOnly || $0.isCollection }.sorted { $0.added > $1.added }
+        let shown = all.filter { filter.shows($0, app.positions) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                HStack(alignment: .firstTextBaseline, spacing: 30) {
+                    PageTitle(text: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles")
+                    Text(shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)").font(.system(size: 32)).foregroundStyle(Color.quiet)
+                }
+                if !othersOnly { filters(TitleFilter.Choices(all)) }
+                if shown.isEmpty {
+                    Text("Nothing matches these filters.").font(.system(size: 38)).foregroundStyle(Color.quiet).padding(.top, 60)
+                } else {
+                    CardGrid { ForEach(shown) { PosterCard(card: $0) } }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .pageLook()
+    }
+
+    private func filters(_ choices: TitleFilter.Choices) -> some View {
+        FilterRow(count: filter.count) { filter = TitleFilter(kind: filter.kind) } content: {
+            FilterMenu("Kind", all: "Movies and TV shows", $filter.kind, [.movie, .show]) { $0 == .movie ? "Movies" : "TV shows" }
+            FilterMenu("Genre", all: "All genres", $filter.genre, choices.genres) { $0 }
+            FilterMenu("Year", all: "Any year", $filter.decade, choices.decades) { "\(String($0))s" }
+            FilterMenu("Theme", all: "All themes", $filter.theme, choices.themes, name: themeName)
+            FilterMenu("Rating", all: "Any rating", $filter.rating, ExploreList.ratings) { "\($0) or higher" }
+            FilterMenu("Language", all: "All languages", $filter.language, choices.languages, name: languageName)
+            FilterMenu("Watched", all: "Watched or not", $filter.state, TitleFilter.State.allCases) { $0.name }
+            Button("Without details", systemImage: filter.lacksDetails ? "checkmark" : "questionmark.folder") { filter.lacksDetails.toggle() }
+                .buttonStyle(PillButton(isOn: filter.lacksDetails, height: 72))
+        }
+    }
+}
+
+/// Seven posters beside each other, with more rows as they are reached.
+struct CardGrid<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Measure.poster.width), spacing: Measure.gap, alignment: .top), count: 7), alignment: .leading, spacing: 36) {
+            content
+        }
+        .padding(.vertical, Measure.rowRoom)
+        .focusSection()
+    }
+}
+
+// MARK: Filters
+
+func themeName(_ theme: String) -> String { theme.prefix(1).uppercased() + theme.dropFirst() }
+func languageName(_ code: String) -> String { Locale.current.localizedString(forLanguageCode: code) ?? code }
+
+struct FilterRow<Content: View>: View {
+    var count: Int
+    var clear: () -> Void
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 21) {
+                if count > 0 { Button("Clear", systemImage: "xmark", action: clear) }
+                content
+            }
+            .buttonStyle(PillButton(height: 72))
+            .padding(.vertical, Measure.rowRoom)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .focusSection()
+    }
+}
+
+struct FilterMenu<Value: Hashable>: View {
+    var title: String
+    var all: String
+    @Binding var chosen: Value?
+    var values: [Value]
+    var name: (Value) -> String
+
+    init(_ title: String, all: String, _ chosen: Binding<Value?>, _ values: [Value], name: @escaping (Value) -> String) {
+        (self.title, self.all, _chosen, self.values, self.name) = (title, all, chosen, values, name)
+    }
+
+    var body: some View {
+        if !values.isEmpty || chosen != nil {
+            Menu {
+                Picker(title, selection: $chosen) {
+                    Text(all).tag(Value?.none)
+                    ForEach(values, id: \.self) { Text(name($0)).tag(Value?.some($0)) }
+                }
+            } label: {
+                Text(chosen.map(name) ?? title)
+            }
+            .menuStyle(.button)
+            .buttonStyle(PillButton(isOn: chosen != nil, height: 72))
+            .accessibilityLabel(title)
+            .accessibilityValue(chosen.map(name) ?? all)
+        }
+    }
+}
+
+// MARK: Addons
+
+struct AddonsScreen: View {
+    @Environment(TVNavigation.self) private var navigation
+    @State private var address = ""
+    @State private var isAdding = false
+    private let stremio = StremioStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                PageTitle(text: "Stremio addons")
+                Text(stremio.isReady ? "Addons are read-only. Only the names of titles are sent to them."
+                    : "No addons added yet. Add one here or in AirTV on your iPad or iPhone.")
+                    .font(.system(size: 32)).foregroundStyle(Color.quiet)
+                HStack(spacing: 21) {
+                    TextField("Addon address", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).onSubmit { add() }
+                        .frame(maxWidth: 1200)
+                    Button(isAdding ? "Checking the addon…" : "Add addon") { add() }.buttonStyle(PillButton())
+                        .disabled(isAdding || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .focusSection()
+                ForEach(stremio.addons, id: \.self) { addon in
+                    let name = stremio.names[addon] ?? "Stremio addon"
+                    HStack(spacing: 21) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(name).font(.system(size: 38, weight: .semibold))
+                            // The rest of the address can hold a key.
+                            Text(stremio.problems[addon] ?? URL(string: addon)?.host() ?? "").font(.system(size: 28)).foregroundStyle(Color.quiet)
+                        }
+                        Spacer()
+                        Button(stremio.checking.contains(addon) ? "Checking" : "Test") { test(addon, name) }
+                        Button("Remove") { stremio.remove(addon) }
+                    }
+                    .buttonStyle(PillButton())
+                    .padding(30)
+                    .background(Color.card, in: .rect(cornerRadius: 36))
+                    .focusSection()
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .pageLook()
+    }
+
+    private func add() {
+        guard !isAdding, !address.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        isAdding = true
+        Task {
+            defer { isAdding = false }
+            do {
+                let name = try await stremio.add(address)
+                address = ""
+                navigation.say("\(name) was added.")
+            } catch {
+                navigation.say(error.localizedDescription)
+            }
+        }
+    }
+
+    private func test(_ addon: String, _ name: String) {
+        Task {
+            await stremio.test(addon)
+            navigation.say(stremio.problems[addon] ?? "\(stremio.names[addon] ?? name) is answering.")
+        }
+    }
+}

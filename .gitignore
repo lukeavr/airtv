@@ -3,6 +3,7 @@ build/
 dist/
 *.xcodeproj/
 ios/AirTV/Info.plist
+ios/AppleTV/Info.plist
 node_modules/
 *.ipa
 *.ipk

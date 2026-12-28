@@ -9,37 +9,17 @@ struct WatchedButtons: View {
     var body: some View {
         let isWatched = card.isWatched(range, app.positions)
         if !isWatched {
-            Button(name("watched"), systemImage: "checkmark.circle") { mark(range, true) }
+            Button(card.markName(range, "watched"), systemImage: "checkmark.circle") { mark(range, true) }
         }
         if isWatched || card.hasStarted(range, app.positions) {
-            Button(name("unwatched"), systemImage: "circle") { mark(range, false) }
+            Button(card.markName(range, "unwatched"), systemImage: "circle") { mark(range, false) }
         }
         if let end = card.end(of: range), !card.isWatched(.upTo(end), app.positions) {
             Button("Mark all up to here as watched", systemImage: "checkmark.circle.badge.plus") { mark(.upTo(end), true) }
         }
     }
 
-    private func name(_ state: String) -> String {
-        switch range {
-        case .season(let season): "Mark \(season == 0 ? "specials" : "season \(season)") as \(state)"
-        case .all: card.isCollection ? "Mark all as \(state)" : card.kind == .show ? "Mark show as \(state)" : "Mark as \(state)"
-        case .place, .upTo: "Mark as \(state)"
-        }
-    }
-
     private func mark(_ range: TitleCard.Range, _ watched: Bool) { app.mark(card.files(toMark: range, watched: watched, app.positions), watched: watched) }
-}
-
-/// Where the TorBox file list and the addon streams start for a card: a show's current or next episode, or nothing for a movie or a folder.
-extension TitleCard {
-    func menuPlace(_ positions: Positions) -> Place? {
-        kind == .show && !isCollection ? current(positions) : nil
-    }
-
-    /// Where a movie or an episode carries on, whichever of its files was used before.
-    func start(season: Int?, episode: Int?, _ positions: Positions) -> Double {
-        record(season: season, episode: episode, positions).map { $0.watched ? 0 : $0.position } ?? 0
-    }
 }
 
 /// Opens the list of a title's files. For a show, the files start at the episode that was watched last or comes next.
@@ -52,22 +32,6 @@ struct TorBoxButton: View {
         if let card, !card.entries.isEmpty {
             Button("TorBox", systemImage: "shippingbox") { navigation.files = FilesChoice(card: card.id, place: place) }
         }
-    }
-}
-
-/// What the Stremio Addons option opens: the addons' streams for a title or one of its episodes.
-struct StremioChoice: Equatable {
-    var title: TitleID
-    var name: String
-    var season: Int?
-    var episode: Int?
-    /// The addon whose stream is taken at once, when it has one.
-    var provider: String? = nil
-
-    /// The current episode of a show in the library. Without one, the addons pick the show's first episode.
-    static func of(_ card: TitleCard?, place: TitleCard.Place?) -> StremioChoice? {
-        guard let card, let id = card.summary?.id else { return nil }
-        return StremioChoice(title: id, name: card.name, season: place?.season, episode: place?.episode)
     }
 }
 

@@ -75,8 +75,7 @@ struct StremioView: View {
             askedEpisode = wanted.episode
             let found = await stremio.streams(of: id, season: wanted.season, episode: wanted.episode)
             guard !Task.isCancelled else { return }
-            // The highest quality first, then the most seeders, then the largest.
-            let sorted = Self.sorted(found.streams)
+            let sorted = StremioRule.sorted(found.streams)
             streams = sorted
             problems = found.problems
             isLooking = false
@@ -86,15 +85,6 @@ struct StremioView: View {
             }
         }
         .onDisappear { work?.cancel() }
-    }
-
-    /// The highest quality first, then the most seeders, then the largest.
-    private static func sorted(_ found: [StremioStream]) -> [StremioStream] {
-        found.sorted { first, second in
-            if (first.quality.isEmpty ? 0 : 1) != (second.quality.isEmpty ? 0 : 1) { return !first.quality.isEmpty }
-            if (first.seeders ?? -1) != (second.seeders ?? -1) { return (first.seeders ?? -1) > (second.seeders ?? -1) }
-            return (first.size ?? 0) > (second.size ?? 0)
-        }
     }
 
     private var list: some View {

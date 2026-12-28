@@ -43,6 +43,8 @@ final class PlayerSession: Identifiable {
     private(set) var phase = Phase.opening
     /// Waiting for more of the video for longer than half a second.
     private(set) var isWaiting = false
+    /// Why the video failed, in one word for a paired device and for the report.
+    @ObservationIgnored private(set) var failureCode = ""
     private(set) var isSlow = false
     /// A separate SRT file that has been switched on.
     private(set) var subtitleFile: Library.Subtitle?
@@ -83,6 +85,9 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private let app = AppModel.shared
     @ObservationIgnored private let player = PlayerModel.shared
     @ObservationIgnored private var openedAt = Date.now
+    #if os(tvOS)
+    @ObservationIgnored private var toggledAt = Date.distantPast
+    #endif
     @ObservationIgnored private var linkTime = 0.0
     @ObservationIgnored private var resumeAt = 0.0
     @ObservationIgnored private var savedAt = Date.now
@@ -445,6 +450,11 @@ final class PlayerSession: Identifiable {
     // MARK: Controls
 
     func togglePause() {
+        #if os(tvOS)
+        // One press on the remote can arrive twice: from the screen, and from the system.
+        guard Date.now.timeIntervalSince(toggledAt) > 0.3 else { return }
+        toggledAt = .now
+        #endif
         if player.state.paused {
             player.play()
         } else {
@@ -869,6 +879,7 @@ final class PlayerSession: Identifiable {
     private func fail(_ text: String, code: String) {
         player.stop()
         isRecovering = false
+        failureCode = code
         phase = .failed(text)
         log("Playing failed: \(code)")
     }
