@@ -877,7 +877,7 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A81 | Mark an early episode as watched, of a show that Up Next has further on, on the iPad, the TV and Trakt’s site in turn | After a sync, Continue Watching shows the episode after it on every device. Settings, Trakt, Up Next also says which episode Trakt has |
 | A82 | For a show that Up Next lacks, watch an earlier episode on Trakt: once with a later episode left partway in AirTV, once with a show you have finished | After a sync, Continue Watching shows the episode after it on every device. The one left partway still resumes from its place. Settings, Trakt, Up Next says **added by AirTV** |
 | A83 | Mark the latest episode of a running show as watched | After a sync, its next episode is in Continue Watching on the iPad, iPhone and TV, with its release date and time. Choosing it opens the show |
-| A84 | Open every place and a folder, a show, a list in Explore and a file list, on the iPhone and iPad | Each title is on the same line as the buttons at the top right. On the iPhone, search is there on every page except Settings, and searches the library, or The Movie Database in Explore |
+| A84 | Open every place and a folder, a show and a list in Explore, on the iPhone and iPad | Each title is on the same line as the buttons at the top right. On the iPhone, search is there on every page except Settings, and searches the library, or The Movie Database in Explore |
 
 ## Version history
 
