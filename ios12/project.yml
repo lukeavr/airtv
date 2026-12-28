@@ -9,7 +9,7 @@ targets:
   AirTVTest:
     type: application
     platform: iOS
-    sources: [App, Link]
+    sources: [App, Link, Video]
     dependencies:
       - framework: Vendor/MobileVLCKit.framework
         embed: true
@@ -17,7 +17,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.test12
         PRODUCT_NAME: AirTVTest
-        MARKETING_VERSION: "0.1"
+        MARKETING_VERSION: "0.2"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         ARCHS: arm64

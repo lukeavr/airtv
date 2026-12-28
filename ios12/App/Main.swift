@@ -43,7 +43,7 @@ final class MainScreen: UITableViewController {
             ],
             [
                 ("TorBox key", Store.secret("torbox") == nil ? "Not set" : "Saved on this iPad", { [unowned self] _ in self.askKey() }),
-                ("Choose a video", "Play it here, as TorBox's stream, or on the TV", { [unowned self] _ in self.chooseVideo() }),
+                ("Choose a video", "Play it here or on the TV, or test Apple's decoder", { [unowned self] _ in self.chooseVideo() }),
             ],
             [
                 ("Connect to the TV", "Open AirTV on the TV first", { [unowned self] _ in self.tv.find() }),
@@ -177,17 +177,10 @@ final class VideoList: UITableViewController, UISearchResultsUpdating {
         func add(_ title: String, _ action: @escaping () -> Void) { sheet.addAction(UIAlertAction(title: title, style: .default) { _ in action() }) }
         add("Play here") { self.play(video, isFast: false) }
         add("Play here, faster decoding") { self.play(video, isFast: true) }
-        add("TorBox's stream, original size") { self.stream(video, height: nil) }
-        add("TorBox's stream, 1080p") { self.stream(video, height: 1080) }
-        add("TorBox's stream, 720p") { self.stream(video, height: 720) }
-        if tv.isConnected {
-            add("Play on the TV") {
-                self.link(video) {
-                    self.navigationController?.popViewController(animated: true)
-                    self.tv.play($0)
-                }
-            }
+        add("Test Apple's decoder") {
+            self.link(video) { self.top.present(AppleDecoder(link: $0, size: video.size, hint: video.hint), animated: true) }
         }
+        if tv.isConnected { add("Play on the TV") { self.playOnTV(video) } }
         let cell = tableView.cellForRow(at: indexPath) ?? tableView
         sheet.popoverPresentationController?.sourceView = cell
         sheet.popoverPresentationController?.sourceRect = cell.bounds
@@ -209,20 +202,34 @@ final class VideoList: UITableViewController, UISearchResultsUpdating {
     }
 
     private func play(_ video: Video, isFast: Bool) {
-        link(video) { self.top.present(EnginePlayer(link: $0, hint: video.hint, isFast: isFast), animated: true) }
+        link(video) { link in
+            let start = { self.top.present(EnginePlayer(link: link, hint: video.hint, isFast: isFast), animated: true) }
+            if let reason = video.problem { return self.warn(video, reason, from: "name", tryAnyway: start) }
+            guard !video.isH264 else { return start() }
+            // The name may leave it out, but the file itself knows.
+            self.navigationItem.prompt = "Checking the video"
+            Fetch.part(of: link, from: 0, count: 1_000_000) { result in
+                self.navigationItem.prompt = nil
+                guard case .success(let head) = result, let track = Matroska.track(in: head), let reason = track.problem else { return start() }
+                self.warn(video, reason, from: "file", tryAnyway: start)
+            }
+        }
     }
 
-    private func stream(_ video: Video, height: Int?) {
-        navigationItem.prompt = "Asking TorBox for its stream"
-        let name = "TorBox's stream, \(height.map { "\($0)p" } ?? "original size")"
-        torBox.stream(video, height: height) { result in
-            self.navigationItem.prompt = nil
-            switch result {
-            case .success(let found):
-                Report.add("\(name): \(found.about)")
-                StreamPlayer.play(found.link, name: name, over: self.top)
-            case .failure(let error): self.fail(error)
-            }
+    private func warn(_ video: Video, _ reason: String, from source: String, tryAnyway: @escaping () -> Void) {
+        Report.add("Warning shown: \(reason), known from the \(source)")
+        let words = "It is \(reason), which this iPad can't play well." + (tv.isConnected ? "" : " Connect to the TV to play it there.")
+        let alert = UIAlertController(title: "This video probably won't show here", message: words, preferredStyle: .alert)
+        if tv.isConnected { alert.addAction(UIAlertAction(title: "Play on the TV", style: .default) { _ in self.playOnTV(video) }) }
+        alert.addAction(UIAlertAction(title: "Try it here", style: .default) { _ in tryAnyway() })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        top.present(alert, animated: true)
+    }
+
+    private func playOnTV(_ video: Video) {
+        link(video) {
+            self.navigationController?.popViewController(animated: true)
+            self.tv.play($0)
         }
     }
 

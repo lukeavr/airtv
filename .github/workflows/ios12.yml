@@ -27,6 +27,16 @@ jobs:
         run: |
           swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/codec" ios12/Link/WebSocketCodec.swift ios12/Checks/codec.swift
           node ios12/Checks/codec.mjs "$RUNNER_TEMP/codec"
+      - name: Test the MKV code against ffprobe
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/matroska" ios12/Video/Matroska.swift ios12/Checks/matroska.swift
+          ios12/Checks/matroska.sh "$RUNNER_TEMP/matroska" "$RUNNER_TEMP/samples"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samples
+          path: ${{ runner.temp }}/samples
+          retention-days: 1
 
   build:
     needs: check
@@ -39,8 +49,9 @@ jobs:
     timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-      VLC: https://github.com/tylerjonesio/vlckit-spm/releases/download/3.6.0/VLCKit-all.xcframework.zip
-      VLC_SHA256: 5da4747e001900bbb4153f58db2be4695096c9c2350aea00376ad67b39c053f6
+      # The link and checksum are the ones in VideoLAN's own MobileVLCKit.podspec, at its tag 3.7.5.
+      VLC: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.0-20260922-1512.tar.xz
+      VLC_SHA256: c649c4c47bd065b3a5511746361b5a9066a34033f2df9cbc9454409c0f363b52
     steps:
       - uses: actions/checkout@v4
 
@@ -48,18 +59,19 @@ jobs:
         id: engine
         with:
           path: ios12/Vendor
-          key: vlckit-3.6.0-arm64
+          key: vlckit-3.7.4-arm64
 
       - name: Get the video engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vlc.zip" "$VLC"
-          echo "$VLC_SHA256  $RUNNER_TEMP/vlc.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/vlc.zip" 'VLCKit-all.xcframework/ios-arm64_armv7_armv7s/MobileVLCKit.framework/*' -d "$RUNNER_TEMP/vlc"
-          mkdir -p ios12/Vendor
-          mv "$RUNNER_TEMP/vlc/VLCKit-all.xcframework/ios-arm64_armv7_armv7s/MobileVLCKit.framework" ios12/Vendor/
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vlc.tar.xz" "$VLC"
+          echo "$VLC_SHA256  $RUNNER_TEMP/vlc.tar.xz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/vlc" ios12/Vendor
+          tar -xf "$RUNNER_TEMP/vlc.tar.xz" -C "$RUNNER_TEMP/vlc"
+          mv "$(find "$RUNNER_TEMP/vlc" -path '*/ios-arm64_armv7_armv7s/MobileVLCKit.framework' -type d)" ios12/Vendor/
           lipo ios12/Vendor/MobileVLCKit.framework/MobileVLCKit -thin arm64 -output "$RUNNER_TEMP/thin"
           mv "$RUNNER_TEMP/thin" ios12/Vendor/MobileVLCKit.framework/MobileVLCKit
+          strings -a ios12/Vendor/MobileVLCKit.framework/MobileVLCKit | grep -E '^Lavc[0-9]' | sort -u
 
       - name: Build
         working-directory: ios12
@@ -119,3 +131,15 @@ jobs:
           swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/check" ios12/Link/*.swift ios12/Checks/link.swift
           (cd tv && npm ci && npm run build)
           node tv/test/connection.mjs "$RUNNER_TEMP/check"
+
+      # The same decoding code as in the app, on this Mac.
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: samples
+          path: samples
+      - name: Check the test of Apple's decoder
+        if: always()
+        run: |
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/speed" ios12/Video/*.swift ios12/Checks/speed.swift
+          for name in 8 10 h264; do "$RUNNER_TEMP/speed" "samples/$name.mkv"; done

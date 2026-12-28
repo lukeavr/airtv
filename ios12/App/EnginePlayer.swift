@@ -2,7 +2,7 @@ import AVFoundation
 import MobileVLCKit
 import UIKit
 
-/// Plays a video on this iPad with VLC's engine, and counts how many of its pictures were shown in a minute.
+/// Plays a video on this iPad with VLC's engine, and counts how many of its pictures were shown, a minute at a time.
 final class EnginePlayer: UIViewController {
     private struct Sample {
         var wall: Double
@@ -13,6 +13,8 @@ final class EnginePlayer: UIViewController {
     }
 
     private static let length = 60.0
+    /// HEVC seemed to get better after a while in test app 0.1, so one minute is not enough.
+    private static let minutes = 4
 
     private let link: URL
     private let hint: String
@@ -27,6 +29,7 @@ final class EnginePlayer: UIViewController {
     private var startedAt: Double?
     private var measureFrom: Double?
     private var first: Sample?
+    private var minute = 1
     private var result = ""
     private var hasFailed = false
     private let log = DecoderLog()
@@ -112,7 +115,15 @@ final class EnginePlayer: UIViewController {
     // MARK: Buttons
 
     @objc private func close() {
-        if startedAt == nil, !hasFailed { Report.add("Here, \(mode): closed before it started, after \(seconds(now - openedAt))") }
+        // Without a result, say what was seen, so that a black screen leaves a trace.
+        if !hasFailed, minute == 1, result.isEmpty {
+            let sample = self.sample()
+            let start = startedAt.map { "started after \(seconds($0 - openedAt))" } ?? "never started"
+            Report.add([
+                "Here, \(mode): closed after \(seconds(now - openedAt)), \(start)", format, "shown \(sample.shown), lost \(sample.lost)", log.notes,
+                "memory \(Report.memory) MB",
+            ].joined(separator: ", "))
+        }
         dismiss(animated: true)
     }
 
@@ -141,7 +152,7 @@ final class EnginePlayer: UIViewController {
 
     private func restart() {
         guard startedAt != nil else { return }
-        (first, result) = (nil, "")
+        (first, result, minute) = (nil, "", 1)
         measureFrom = now + 5
     }
 
@@ -175,17 +186,15 @@ final class EnginePlayer: UIViewController {
             if first == nil { first = sample }
             if let first = first, sample.wall - first.wall >= Self.length { finish(first, sample) }
         }
-        let progress = first.map { "Measuring: \(Int(sample.wall - $0.wall)) of 60 s" } ?? (measureFrom == nil ? "" : "Measuring starts in a moment")
+        let progress = first.map { "Measuring minute \(minute) of \(Self.minutes): \(Int(sample.wall - $0.wall)) of 60 s" } ?? (measureFrom == nil ? "" : "Measuring starts in a moment")
         label.text = [
             " \(format)  \(startedAt == nil ? "opening, \(seconds(now - openedAt))" : "started after \(seconds(startedAt! - openedAt))") ",
             " Shown \(sample.shown), lost \(sample.lost), memory \(Report.memory) MB, \(Report.heat) ",
-            result.isEmpty ? " \(progress) " : " \(result) ",
-        ].joined(separator: "\n")
+            result.isEmpty ? nil : " \(result) ", progress.isEmpty ? nil : " \(progress) ",
+        ].compactMap { $0 }.joined(separator: "\n")
     }
 
     private func finish(_ first: Sample, _ last: Sample) {
-        measureFrom = nil
-        self.first = nil
         let time = last.wall - first.wall
         let shown = last.shown - first.shown
         let moved = last.position - first.position
@@ -195,12 +204,18 @@ final class EnginePlayer: UIViewController {
             let verdict = share >= 97 && moved >= time * 0.97 ? "smooth" : share >= 85 && moved >= time * 0.9 ? "some stutter" : "stutters"
             words = "\(verdict), \(Int(share.rounded()))% of the pictures shown (\(shown) of \(Int(rate * time)))"
         }
-        result = "Result: \(words)"
+        result = "Result of minute \(minute): \(words)"
         Report.add([
-            "Here, \(mode): \(words)", format, "moved \(seconds(moved)) in \(seconds(time))", "lost \(last.lost - first.lost)",
+            "Here, \(mode), minute \(minute): \(words)", format, "moved \(seconds(moved)) in \(seconds(time))", "lost \(last.lost - first.lost)",
             "sound lost \(last.soundLost - first.soundLost)", "started after \(seconds((startedAt ?? openedAt) - openedAt))",
-            "memory \(Report.memory) MB", Report.heat,
+            log.notes, "memory \(Report.memory) MB", Report.heat,
         ].joined(separator: ", "))
+        if minute < Self.minutes {
+            minute += 1
+            self.first = last
+        } else {
+            (measureFrom, self.first) = (nil, nil)
+        }
     }
 
     private var track: [String: Any]? {
@@ -230,13 +245,20 @@ final class EnginePlayer: UIViewController {
     }
 }
 
-/// Listens for which decoder VLC chose. Only that name is kept, because the messages can hold links.
+/// Listens for which decoder VLC chose and what went wrong. Only known phrases are kept, because the messages can hold links.
 final class DecoderLog: NSObject, VLCLogging {
     var level = VLCLogLevel(rawValue: 3)!
+
+    private static let phrases = [
+        "picture is too late", "late frames, dropping", "5 seconds of late video", "Failed to adapt decoder format to display",
+        "failed to create video output", "Failed to create video converter", "Failed to convert", "Too high level of recursion",
+        "failed to enable threaded decoding", "using frame thread mode", "using slice thread mode",
+    ]
 
     /// VLC writes from its own threads.
     private let lock = NSLock()
     private var name = ""
+    private var seen: [String: Int] = [:]
 
     var decoder: String {
         lock.lock()
@@ -244,11 +266,20 @@ final class DecoderLog: NSObject, VLCLogging {
         return name
     }
 
+    var notes: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return seen.isEmpty ? "VLC noted nothing" : "VLC noted " + seen.sorted { $0.key < $1.key }.map { "\"\($0.key)\" \($0.value) times" }.joined(separator: ", ")
+    }
+
     func handleMessage(_ message: String, logLevel level: VLCLogLevel, context: VLCLogContext?) {
         let start = "using video decoder module \""
-        guard message.hasPrefix(start) else { return }
+        let phrase = Self.phrases.first { message.contains($0) }
+        let isDecoder = message.hasPrefix(start)
+        guard isDecoder || phrase != nil else { return }
         lock.lock()
-        name = String(message.dropFirst(start.count).prefix { $0 != "\"" })
+        if isDecoder { name = String(message.dropFirst(start.count).prefix { $0 != "\"" }) }
+        if let phrase = phrase { seen[phrase, default: 0] += 1 }
         lock.unlock()
     }
 }

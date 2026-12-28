@@ -26,7 +26,23 @@ struct Video {
 
     var isHEVC: Bool { ["x265", "h265", "h.265", "hevc"].contains { name.lowercased().contains($0) } }
     var isTenBit: Bool { ["10bit", "10-bit", "10 bit", "hdr", "hi10"].contains { name.lowercased().contains($0) } }
+    /// Why this iPad can't play it well, if the name says so.
+    var problem: String? {
+        guard isHEVC || !isH264 else { return nil }
+        if isTenBit { return isHEVC ? "10-bit HEVC" : "a 10-bit video" }
+        return isHEVC && hint.hasPrefix("4K") ? "4K HEVC" : nil
+    }
+
     var isH264: Bool { ["x264", "h264", "h.264", "avc"].contains { name.lowercased().contains($0) } }
+}
+
+extension Matroska.Track {
+    /// Why this iPad can't play it well, if the file says so.
+    var problem: String? {
+        guard isHEVC else { return nil }
+        if let depth = depth, depth > 8 { return "\(depth)-bit HEVC" }
+        return width > 2000 ? "4K HEVC" : nil
+    }
 }
 
 /// Calls to TorBox. Its addresses hold the key, so they are never put in the report.
@@ -77,29 +93,6 @@ struct TorBox {
         call("\(path)/requestdl", ["token": key, name: "\(video.download)", "file_id": "\(video.file)"]) { result in
             done(result.flatMap { data in
                 (data as? String).flatMap { URL(string: $0) }.map { .success($0) } ?? .failure(Failure(text: "TorBox gave no link"))
-            })
-        }
-    }
-
-    /// TorBox's own stream for browsers. `height` is one of 720 or 1080, or nil for the original size.
-    func stream(_ video: Video, height: Int?, done: @escaping (Result<(link: URL, about: String), Failure>) -> Void) {
-        var query = [
-            "id": "\(video.download)", "file_id": "\(video.file)", "chosen_audio_index": "0",
-            "type": video.kind == "webdl" ? "webdownload" : video.kind,
-        ]
-        if let height = height { query["chosen_resolution_index"] = height == 720 ? "4" : "5" }
-        call("stream/createstream", query) { result in
-            done(result.flatMap { data in
-                guard let object = data as? [String: Any], let text = object["hls_url"] as? String, let link = URL(string: text) else {
-                    let names = (data as? [String: Any])?.keys.sorted().joined(separator: ", ") ?? "no fields"
-                    return .failure(Failure(text: "TorBox gave no stream (\(names))"))
-                }
-                let picture = (object["metadata"] as? [String: Any])?["video"] as? [String: Any] ?? [:]
-                let about = [
-                    "source \(picture["codec"] ?? "?") \(picture["width"] ?? "?")x\(picture["height"] ?? "?") \(picture["pixel_format"] ?? "?")",
-                    "needs converting \(object["needs_transcoding"] ?? "?")", "converting \(object["is_transcoding"] ?? "?")",
-                ].joined(separator: ", ")
-                return .success((link, about))
             })
         }
     }
