@@ -42,8 +42,8 @@ struct TraktState: Codable, Equatable, Sendable {
     /// When every play was last read. In between, only new ones are.
     var allRead: Date?
 
-    /// Changes whenever Up Next can have changed.
-    var changes: String { "\(playsChanged ?? "") \(showsChanged ?? "")" }
+    /// Changes whenever Up Next can have changed. The number is of AirTV's own rules, so that an update reads it again.
+    var changes: String { "2 \(playsChanged ?? "") \(showsChanged ?? "")" }
 
     mutating func told(_ step: TraktLive.Step, at time: Date) {
         guard case .pause(let look) = step else { return }

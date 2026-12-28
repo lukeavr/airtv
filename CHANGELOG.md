@@ -1,5 +1,24 @@
 # Changelog
 
+## Shows that Up Next lacks (version 12.8)
+
+### What changed
+
+- An episode left partway no longer holds its show’s card after you watch an earlier one. With S3 E12 left partway and S3 E8 watched last, the card shows S3 E9. S3 E12 keeps its place.
+- A finished show that you start again gets a card, for up to 90 days after its last play. Dropping it on Trakt removes it.
+- Settings, Trakt, **Up Next** marks these shows with **added by AirTV**.
+- Removing a next episode that is not in TorBox also forgets where the show’s other episodes were left, so that none takes its place. This is the only change in the TV app.
+
+### Test steps
+
+1. Leave a later episode of a show partway, then mark an earlier one as watched on Trakt. After **Sync now**, the card shows the one after it.
+2. Mark an early episode of a show you have finished as watched. Its next episode appears in Continue Watching.
+3. Check that the TV shows the same cards.
+
+### What has not run on a device
+
+The rules tests (Swift and TV) pass against a stand-in for Trakt. Nothing here has run on a device or against the real Trakt.
+
 ## An earlier episode overrides Up Next (version 12.7)
 
 ### What changed

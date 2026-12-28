@@ -204,7 +204,7 @@ private struct NextEpisodeCard: View {
                 }
             }
             StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
-            Button("Remove from Continue Watching", systemImage: "minus.circle") { app.hideNext(next.show) }
+            Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
         }
         .stremioChoice($choice)
         .alert("Next episode", isPresented: $showsProblem) {

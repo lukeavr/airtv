@@ -13,6 +13,8 @@ struct UpNextEpisode: Codable, Equatable, Hashable, Identifiable, Sendable {
     var backdrop: String?
     /// What Trakt has as next, when the play that was made last says otherwise.
     var listed: TitleCard.Place?
+    /// Trakt does not list the show. AirTV added it, because an earlier episode was played last.
+    var added: Bool?
 
     var id: Int { show }
     var title: TitleID { TitleID(.show, show) }
@@ -34,6 +36,22 @@ struct ShowPlay: Equatable, Sendable {
     var time: Double
 }
 
+/// A show that was gone back to.
+struct ShowReturn: Equatable, Sendable {
+    var show: Int
+    /// The last play.
+    var play: ShowPlay
+    /// The last episode that was played or started before.
+    var furthest: TitleCard.Place
+
+    /// The card for it. `after` is the episode that follows the last play. One beyond the furthest is left to Trakt, which knows whether
+    /// it is out yet.
+    func next(_ name: String, after: TitleCard.Place?) -> UpNextEpisode? {
+        guard let after, !furthest.isBefore(after) else { return nil }
+        return UpNextEpisode(show: show, name: name, season: after.season, episode: after.episode, time: play.time, added: true)
+    }
+}
+
 extension TitleCard.Place {
     func isBefore(_ other: Self) -> Bool { (season, episode) < (other.season, other.episode) }
 }
@@ -51,6 +69,30 @@ extension TraktState {
             all[numbers[0]] = new
         }
         return all
+    }
+
+    /// A finished show that was started again leaves the shelf when nothing of it was played for this long.
+    private static let returnsFor = 90 * 24 * 60 * 60 * 1000.0
+
+    /// Shows that Up Next lacks, although their last play is of an earlier episode than one played or `started` before. The newest come first.
+    /// `dropped` has when shows were hidden or dropped on Trakt. A later play brings them back.
+    func returns(besides listed: Set<Int>, started: [Int: [ShowPlay]], dropped: [Int: Double], now: Double) -> [ShowReturn] {
+        var furthest: [Int: TitleCard.Place] = [:]
+        for key in plays.keys where key.hasPrefix("show:") {
+            let numbers = key.dropFirst(5).split(separator: "/").compactMap { Int($0) }
+            guard numbers.count == 3, numbers[1] > 0 else { continue }
+            let place = TitleCard.Place(season: numbers[1], episode: numbers[2])
+            if furthest[numbers[0]]?.isBefore(place) ?? true { furthest[numbers[0]] = place }
+        }
+        var all: [ShowReturn] = []
+        for (show, play) in lastPlays where !listed.contains(show) {
+            // What was left partway has a card already, so it always gives way to a later play of an earlier episode.
+            let left = (started[show] ?? []).filter { $0.time < play.time && play.place.isBefore($0.place) }.map(\.place)
+            if left.isEmpty, now - play.time > Self.returnsFor || play.time <= dropped[show] ?? 0 { continue }
+            let last = (left + [furthest[show] ?? play.place]).reduce(play.place) { $0.isBefore($1) ? $1 : $0 }
+            if play.place.isBefore(last) { all.append(.init(show: show, play: play, furthest: last)) }
+        }
+        return all.sorted { ($0.play.time, $1.show) > ($1.play.time, $0.show) }
     }
 }
 
@@ -112,6 +154,16 @@ extension Catalogue {
         guard let card = card(for: file), !card.isCollection, let id = card.summary?.id, id.kind == .show,
               let entry = entry(for: file), let season = entry.season, !entry.episodes.isEmpty else { return nil }
         return ShowPlace(show: id.number, season: season, episodes: entry.episodes)
+    }
+
+    /// The episodes that were left partway, by show.
+    func startedShows(_ positions: Positions, source: (FileID) -> ShowPlace? = { _ in nil }) -> [Int: [ShowPlay]] {
+        var all: [Int: [ShowPlay]] = [:]
+        for record in positions.started {
+            guard let file = FileID(record.file), let known = showPlace(of: file) ?? source(file), known.season > 0, let episode = known.episodes.first else { continue }
+            all[known.show, default: []].append(.init(place: .init(season: known.season, episode: episode), time: record.changed))
+        }
+        return all
     }
 
     /// Continue Watching: what was started, and the next episode of each show from Trakt's Up Next. Each show has one card, for

@@ -894,7 +894,7 @@ export class LibraryScreens {
   }
 
   /** What can be done with a next episode that is not in TorBox. */
-  private showNextMenu(title: Title, { show, season, episode }: NextCard): void {
+  private showNextMenu(title: Title, { season, episode }: NextCard): void {
     this.show(`${title.name}, S${season} E${episode}`, () => [
       this.item('Go to show', () => {
         this.choosing = undefined;
@@ -905,7 +905,7 @@ export class LibraryScreens {
       this.item('Remove from Continue Watching', () => {
         this.choosing = undefined;
         this.draw();
-        void call(`${SERVICE}/hideNext`, { show });
+        this.stopContinuing(title);
       }),
     ].filter(Boolean) as HTMLElement[]);
   }

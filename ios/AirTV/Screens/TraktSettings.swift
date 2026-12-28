@@ -57,7 +57,7 @@ struct UpNextView: View {
                     }
                 }
             } footer: {
-                Text("Every show in Trakt\u{2019}s Up Next, with its next episode. When you watched an earlier episode last, the one after that comes next. Continue Watching shows the newest ones, together with what you started.")
+                Text("Every show in Trakt\u{2019}s Up Next, with its next episode. When you watched an earlier episode last, the one after that comes next. AirTV adds shows that you went back to and Trakt does not list. Continue Watching shows the newest ones, together with what you started.")
             }
         }
         .navigationTitle("Up Next on Trakt")
@@ -68,7 +68,7 @@ struct UpNextView: View {
         let isHere = cards.contains { !$0.versions(season: next.season, episode: next.episode).isEmpty }
         let isWatched = cards.contains { $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
         let isRemoved = app.upNext.shown?.contains(next) == false
-        return ["S\(next.season) E\(next.episode)", isHere ? nil : "not in TorBox", isWatched ? "watched before" : nil, next.listed.map { "Trakt has S\($0.season) E\($0.episode)" }, isRemoved ? "removed by you" : nil]
+        return ["S\(next.season) E\(next.episode)", isHere ? nil : "not in TorBox", isWatched ? "watched before" : nil, next.listed.map { "Trakt has S\($0.season) E\($0.episode)" }, next.added == true ? "added by AirTV" : nil, isRemoved ? "removed by you" : nil]
             .compactMap(\.self).joined(separator: ", ")
     }
 }

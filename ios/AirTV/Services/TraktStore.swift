@@ -298,7 +298,18 @@ final class TraktStore {
                 case .unknown: isComplete = false
                 }
             }
+            // Shows that Trakt does not list, but that were gone back to: finished ones, and ones with a later episode left partway.
+            let gone = try await dropped(client, token)
+            for show in state.returns(besides: Set(episodes.map(\.show)), started: app.startedShows, dropped: gone, now: now).prefix(Positions.continueLimit) {
+                let id = TitleID(.show, show.show)
+                guard case .known(let after) = await EpisodeLookup.nextResult(id, show.play.place, using: titles), let name = await titles.learn(id)?.name else {
+                    isComplete = false
+                    continue
+                }
+                if let next = show.next(name, after: after) { episodes.append(next) }
+            }
             let changed = episodes.count { $0.listed != nil }
+            let added = episodes.count { $0.added == true }
             let known = Set(titles.catalogue.cards.compactMap { $0.summary?.id })
             // Only the newest ones fit on the shelf.
             let missing = episodes.indices.filter { !known.contains(episodes[$0].title) }.sorted { episodes[$0].time > episodes[$1].time }
@@ -311,12 +322,23 @@ final class TraktStore {
             let again = episodes.filter { next in
                 titles.catalogue.cards.contains { $0.summary?.id == next.title && $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
             }
-            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode")
+            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode, \(added) added")
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
             log("Trakt: Up Next could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+        }
+    }
+
+    /// Up Next does not depend on this answer, so it goes on without one.
+    private func dropped(_ client: TraktClient, _ token: String) async throws -> [Int: Double] {
+        do {
+            return try await client.dropped(token)
+        } catch {
+            try Task.checkCancellation()
+            log("Trakt: dropped shows could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
+            return [:]
         }
     }
 

@@ -305,6 +305,29 @@ struct TraktClient: Sendable {
         return all
     }
 
+    private struct Hidden: Decodable {
+        var hidden_at: String?
+        var show: Next.Show?
+    }
+
+    /// The shows that were hidden or dropped on Trakt, with when that was.
+    func dropped(_ token: String) async throws -> [Int: Double] {
+        var all: [Int: Double] = [:]
+        for section in ["progress_watched", "dropped"] {
+            for page in 1...Self.upNextPages {
+                let entries = try await get(
+                    [Lossy<Hidden>].self, "users/hidden/\(section)", ["type": "show", "page": "\(page)", "limit": "\(Self.upNextPage)"], token: token
+                )
+                if entries.isEmpty { break }
+                for entry in entries.compactMap(\.value) {
+                    guard let show = entry.show?.ids.tmdb else { continue }
+                    all[show] = max(Self.time(entry.hidden_at) ?? 0, all[show] ?? 0)
+                }
+            }
+        }
+        return all
+    }
+
     // MARK: Telling Trakt
 
     private struct Added: Encodable {
