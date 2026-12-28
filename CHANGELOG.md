@@ -95,7 +95,7 @@ All of it.
 
 ### What has not run on a device
 
-All of it.
+The Paste buttons. Luke confirmed on 28 December 2026 that 0.26 no longer freezes on the iPad. Which of the two changes caused it is not known.
 
 ## Twitch test (0.25, Apple TV 0.2, LG TV 0.10.0)
 
