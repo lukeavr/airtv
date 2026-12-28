@@ -11,6 +11,9 @@ struct LibraryView: View {
     private let titles = TitleStore.shared
 
     private static let recentLimit = 60
+    /// From the end of the top bar's frosting to the first heading. The frosting then ends half way between the page's title and that heading:
+    /// the title's letters end 14 to 21 points above the system's bar edge, and `FrostedTopBar.extra` comes on top of that.
+    private static let topSpace: CGFloat = 20
 
     var body: some View {
         // Not a group: the search field around it has to stay the same view when the results replace the page.
@@ -26,11 +29,13 @@ struct LibraryView: View {
                 ScrollView {
                     // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and the grid is lazy itself.
                     VStack(alignment: .leading, spacing: 28) {
-                        VStack(alignment: .leading, spacing: 12) { notices }
+                        // Only when there is one: an empty stack still gets the space below it.
+                        if hasNotices { VStack(alignment: .leading, spacing: 12) { notices } }
                         if titles.catalogue.cards.isEmpty { empty } else { cards }
                     }
                     .padding(.horizontal, margin)
-                    .padding(.vertical, 12)
+                    .padding(.top, Self.topSpace)
+                    .padding(.bottom, 12)
                 }
             }
         }
@@ -48,6 +53,11 @@ struct LibraryView: View {
     private var margin: Double { width == .regular ? 28 : 18 }
 
     // MARK: Messages
+
+    /// Whether `notices` shows anything.
+    private var hasNotices: Bool {
+        app.isOffline || !app.problems.isEmpty || app.needsNewKey || section == .library && (titles.key.isEmpty || titles.waiting > 0)
+    }
 
     @ViewBuilder
     private var notices: some View {

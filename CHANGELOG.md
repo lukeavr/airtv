@@ -22,6 +22,28 @@
 
 All of it. The connection between the two apps was tested on a Mac, and the remote control protocol against a simulated Apple TV.
 
+## Notes on 0.21 (0.22)
+
+### What changed
+
+- The frosting behind the title goes 8 points further down, on every page and sheet of the iPad and iPhone.
+- In the Library, Continue Watching is closer to the title, and the frosting ends half way between the two. Continue Watching and Recently added start at the same height as the Library, as before.
+- Only the iPad and iPhone app. The Apple TV and LG TV apps stay as they are, because you asked for this on iOS and iPadOS only.
+
+### Files
+
+- `ios/AirTV/Screens/Wallpaper.swift`, `LibraryView.swift`
+
+### Test steps
+
+1. With a wallpaper on, open all six places, a folder and a page of Settings, on the iPhone and iPad. The frosting ends a little lower below each title.
+2. In the Library, the frosting ends half way between the title and Continue Watching.
+3. On the iPhone, open search in the Library. The frosting ends just below the search field.
+
+### What has not run on a device
+
+All of it. The distances are worked out from pictures of earlier builds.
+
 ## Providers in Explore (0.21, TV 0.9.0)
 
 ### What changed

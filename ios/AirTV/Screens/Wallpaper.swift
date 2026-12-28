@@ -313,12 +313,15 @@ private struct OnCard: ViewModifier {
 
 /// The top bar of a page over the wallpaper: clearer than a card, up to the top of the screen, behind the title and the buttons.
 private struct FrostedTopBar: ViewModifier {
+    /// How far the frosting goes on below the system's bar, so that it does not end close under the title.
+    static let extra: CGFloat = 8
+
     var depth: FrostDepth
     var isShown = true
 
     func body(content: Content) -> some View {
         content.safeAreaBar(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).frame(maxWidth: .infinity)
+            Color.clear.frame(height: isShown ? Self.extra : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
                         Rectangle().fill(Appearance.shared.bar(depth))
@@ -326,6 +329,7 @@ private struct FrostedTopBar: ViewModifier {
                             .onCard()
                     }
                 }
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
