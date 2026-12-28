@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// How long a show's Specials have to be. A Special with no length counts as any length.
+private enum SpecialLength: String, CaseIterable, Identifiable {
+    case any, short, medium, long
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any: "Any length"
+        case .short: "Under 30 min"
+        case .medium: "30 to 60 min"
+        case .long: "Over 60 min"
+        }
+    }
+}
+
 /// A movie or show: a large picture, what it is about, its episodes and the people in it.
 struct TitleView: View {
     @Environment(AppModel.self) private var app
@@ -11,6 +27,9 @@ struct TitleView: View {
     @State private var episodes: [Int: [EpisodeDetails]] = [:]
     @State private var showsAll = false
     @State private var fixes = false
+    @State private var choice: StremioChoice?
+    @State private var fileName: String?
+    @State private var specialLength = SpecialLength.any
     private let titles = TitleStore.shared
 
     private static let margin = 28.0
@@ -21,6 +40,7 @@ struct TitleView: View {
                 VStack(alignment: .leading, spacing: 36) {
                     top(card)
                     if card.kind == .show, !seasonNumbers(card).isEmpty { seasons(card) }
+                    if card.kind == .show, hasSpecialEpisodes(card), season != 0 { specialsSection(card) }
                     if let details { people(details) }
                     about(card)
                 }
@@ -33,7 +53,7 @@ struct TitleView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !card.entries.isEmpty { menu(card) }
+                if !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil) { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -41,6 +61,12 @@ struct TitleView: View {
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
                     if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
+            }
+            .stremioChoice($choice)
+            .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(fileName ?? "")
             }
             .task(id: id) {
                 season = season ?? card.current(app.positions)?.season ?? card.seasons.first
@@ -55,20 +81,46 @@ struct TitleView: View {
                 guard let season, episodes[season] == nil, let title = card.summary?.id else { return }
                 episodes[season] = await titles.episodes(title, season: season)
             }
+            .task(id: hasSpecials(card)) {
+                guard hasSpecials(card), season != 0, episodes[0] == nil, let title = card.summary?.id else { return }
+                episodes[0] = await titles.episodes(title, season: 0)
+            }
         } else {
             ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
         }
     }
 
-    /// The seasons in TorBox, or every season for a show that is not there.
+    /// The seasons in TorBox and The Movie Database, with Specials last.
     private func seasonNumbers(_ card: TitleCard) -> [Int] {
-        guard card.entries.isEmpty else { return card.seasons }
-        // Specials come last.
-        return (details?.seasons.map(\.number) ?? []).sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
+        let all = Set(card.seasons).union(details?.seasons.map(\.number) ?? [])
+        return all.sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
     }
 
     private func episodeNumbers(_ card: TitleCard, _ season: Int) -> [Int] {
-        card.entries.isEmpty ? episodes[season]?.map(\.number) ?? [] : card.episodes(in: season)
+        Set(card.episodes(in: season)).union(episodes[season]?.map(\.number) ?? []).sorted()
+    }
+
+    private func hasSpecials(_ card: TitleCard) -> Bool {
+        seasonNumbers(card).contains(0)
+    }
+
+    private func hasSpecialEpisodes(_ card: TitleCard) -> Bool {
+        !episodeNumbers(card, 0).isEmpty
+    }
+
+    /// The Specials whose length matches the chosen filter. Those with no known length are always shown.
+    private func specials(_ card: TitleCard) -> [Int] {
+        let all = episodeNumbers(card, 0)
+        guard specialLength != .any else { return all }
+        return all.filter { number in
+            guard let minutes = episodes[0]?.first(where: { $0.number == number })?.minutes else { return true }
+            switch specialLength {
+            case .any: return true
+            case .short: return minutes < 30
+            case .medium: return minutes >= 30 && minutes <= 60
+            case .long: return minutes > 60
+            }
+        }
     }
 
     // MARK: The top
@@ -105,7 +157,7 @@ struct TitleView: View {
         HStack(spacing: 12) {
             if let year = card.year { Text(String(year)) }
             if card.kind == .show {
-                let count = seasonNumbers(card).count
+                let count = seasonNumbers(card).filter { $0 != 0 }.count
                 if count > 0 { Text(count == 1 ? "1 season" : "\(count) seasons") }
             } else if let minutes = details?.minutes, minutes > 0 {
                 Text(length(minutes))
@@ -125,9 +177,13 @@ struct TitleView: View {
 
     private func buttons(_ card: TitleCard) -> some View {
         let place = card.current(app.positions)
+        let menuPlace = card.menuPlace(app.positions)
         let record = card.record(season: place?.season, episode: place?.episode, app.positions)
         let hasStarted = record.map { !$0.watched && $0.position >= 1 } ?? false
         let video = card.version(season: place?.season, episode: place?.episode, app.positions)
+        // A show that is not in TorBox has no place yet; the season on screen and its first episode are used.
+        let addonSeason = place?.season ?? (card.kind == .show ? season : nil)
+        let addonEpisode = place?.episode ?? (card.kind == .show ? episodeNumbers(card, addonSeason ?? 0).first : nil)
         return HStack(spacing: 12) {
             if let video {
                 Button { navigation.play(card, video, season: place?.season, episode: place?.episode) } label: {
@@ -140,8 +196,24 @@ struct TitleView: View {
                 .buttonStyle(.glassProminent)
                 .foregroundStyle(Color.onAmber)
                 .tint(.amber)
-                .contextMenu { VersionButtons(card: card, season: place?.season, episode: place?.episode) }
-                .accessibilityHint("Touch and hold to choose a file")
+                .contextMenu {
+                    TorBoxButton(card: card, place: menuPlace)
+                    StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
+                    Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
+                    if app.continueWatching.contains(video) {
+                        Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
+                    }
+                    Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
+                }
+                .accessibilityHint("Touch and hold to choose where to play")
+            } else if let id = card.summary?.id, StremioStore.shared.isReady {
+                StremioPlayButton(id: id, name: card.name, season: addonSeason, episode: addonEpisode) { video in
+                    navigation.play(video)
+                }
+                .contextMenu {
+                    StremioAddonsButton(choice: StremioChoice(title: id, name: card.name, season: addonSeason, episode: addonEpisode)) { choice = $0 }
+                }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
             }
@@ -150,7 +222,13 @@ struct TitleView: View {
                     .labelStyle(.iconOnly).buttonStyle(.glass)
             }
             if let trailer = details?.trailer, let link = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
-                Link(destination: link) { Label("Trailer", systemImage: "movieclapper").frame(minHeight: 36) }.buttonStyle(.glass)
+                Link(destination: link) {
+                    Label("Trailer", systemImage: "movieclapper")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 36, minHeight: 36)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Trailer")
             }
         }
         .controlSize(.large)
@@ -158,9 +236,10 @@ struct TitleView: View {
 
     private func menu(_ card: TitleCard) -> some View {
         Menu("More", systemImage: "ellipsis") {
-            FilesButton(card: card)
-            WatchedButtons(card: card, range: .all)
-            if !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
+            TorBoxButton(card: card, place: card.menuPlace(app.positions))
+            StremioAddonsButton(choice: StremioChoice.of(card, place: card.menuPlace(app.positions))) { choice = $0 }
+            if !card.entries.isEmpty { WatchedButtons(card: card, range: .all) }
+            if !card.entries.isEmpty, !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
         }
     }
 
@@ -170,24 +249,40 @@ struct TitleView: View {
         let all = seasonNumbers(card)
         let shown = season ?? all[0]
         return VStack(alignment: .leading, spacing: 16) {
-            Menu {
-                Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
-                    ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+            HStack(spacing: 20) {
+                Menu {
+                    Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
+                        ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
+                    }
+                    if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(name(ofSeason: shown)).font(.title2.bold())
+                        if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                    }
                 }
-                if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(name(ofSeason: shown)).font(.title2.bold())
-                    if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                .disabled(all.count < 2 && card.entries.isEmpty)
+                .foregroundStyle(.white)
+                if hasSpecialEpisodes(card) {
+                    Menu {
+                        Picker("Length", selection: $specialLength) {
+                            ForEach(SpecialLength.allCases) { option in Text(option.title).tag(option) }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(specialLength.title).font(.title2.bold())
+                            Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityLabel("Length, \(specialLength.title)")
+                    .foregroundStyle(.white)
                 }
             }
-            .disabled(all.count < 2 && card.entries.isEmpty)
-            .foregroundStyle(.white)
             .padding(.horizontal, Self.margin)
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 18) {
-                        ForEach(episodeNumbers(card, shown), id: \.self) { number in
+                        ForEach(shown == 0 ? specials(card) : episodeNumbers(card, shown), id: \.self) { number in
                             EpisodeCard(card: card, season: shown, number: number, details: episodes[shown]?.first { $0.number == number }).id(number)
                         }
                     }
@@ -196,13 +291,35 @@ struct TitleView: View {
                 .scrollIndicators(.hidden)
                 .task(id: shown) {
                     let current = card.current(app.positions)
-                    let target = current?.season == shown ? current?.episode : card.episodes(in: shown).first
+                    let target = current?.season == shown ? current?.episode : episodeNumbers(card, shown).first
                     // The row has to be laid out before it can move. This ends when the page closes.
                     try? await Task.sleep(for: .milliseconds(20))
                     if let target, !Task.isCancelled { scroll.scrollTo(target, anchor: .leading) }
                 }
             }
         }
+    }
+
+    /// The show's Specials, also those that are not in TorBox, below its episodes.
+    private func specialsSection(_ card: TitleCard) -> some View {
+        let all = specials(card)
+        return VStack(alignment: .leading, spacing: 16) {
+            Text("Specials").font(.title2.bold()).padding(.horizontal, Self.margin)
+            if all.isEmpty {
+                Text("Nothing matches this length.").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, Self.margin)
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 18) {
+                        ForEach(all, id: \.self) { number in
+                            EpisodeCard(card: card, season: 0, number: number, details: episodes[0]?.first { $0.number == number }).id(number)
+                        }
+                    }
+                    .padding(.horizontal, Self.margin)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .foregroundStyle(.white)
     }
 
     private func name(ofSeason number: Int) -> String {
@@ -303,14 +420,20 @@ private struct EpisodeCard: View {
     var season: Int
     var number: Int
     var details: EpisodeDetails?
+    @State private var choice: StremioChoice?
+    @State private var fileName: String?
     private let titles = TitleStore.shared
+    private let stremio = StremioStore.shared
 
     var body: some View {
         let width = size == .regular ? 420.0 : 300.0
         let record = card.record(season: season, episode: number, app.positions)
         let video = card.version(season: season, episode: number, app.positions)
+        let canAddon = video == nil && stremio.isReady && card.summary?.id != nil
+        let place = TitleCard.Place(season: season, episode: number)
         Button {
             if let video { navigation.play(card, video, season: season, episode: number) }
+            else if canAddon, let id = card.summary?.id { choice = StremioChoice(title: id, name: card.name, season: season, episode: number) }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: (details?.still ?? card.summary?.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
@@ -331,25 +454,43 @@ private struct EpisodeCard: View {
                         Text(overview).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
                     }
                     if let minutes = details?.minutes { Text(length(minutes)).font(.caption).foregroundStyle(.secondary) }
+                    if let aired = details?.aired, let shown = airDate(aired) {
+                        Text("First released \(shown)").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(width: width, alignment: .topLeading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(video != nil)
-        .accessibilityRemoveTraits(video == nil ? .isButton : [])
+        .allowsHitTesting(video != nil || canAddon)
+        .accessibilityRemoveTraits(video == nil && !canAddon ? .isButton : [])
         .foregroundStyle(.white)
+        .stremioChoice($choice)
+        .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(fileName ?? "")
+        }
         .contextMenu {
+            if video != nil { TorBoxButton(card: card, place: place) }
+            StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
-                FilesButton(card: card, place: .init(season: season, episode: number))
-                WatchedButtons(card: card, range: .place(.init(season: season, episode: number)))
-                if card.versions(season: season, episode: number).count > 1 { VersionButtons(card: card, season: season, episode: number) }
+                WatchedButtons(card: card, range: .place(place))
+                if app.continueWatching.contains(video) {
+                    Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
+                }
+                Button("Show original file name", systemImage: "doc") { fileName = video.fileName }
             }
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+/// A date such as 2020-03-01, written out in the device's language.
+private func airDate(_ text: String) -> String? {
+    (try? Date("\(text)T12:00:00Z", strategy: .iso8601))?.formatted(date: .long, time: .omitted)
 }
 
 /// Finds the right title by hand. It starts with titles that share words with the card.

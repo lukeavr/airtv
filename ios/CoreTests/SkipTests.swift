@@ -24,6 +24,37 @@ import Testing
         #expect(SkipPart.read(Data("no".utf8), duration: 2800).isEmpty && SkipPart.read(Self.reply, duration: 0).isEmpty)
     }
 
+    @Test func episodeCredits() {
+        let last = SkipPart(kind: .credits, start: 2700, end: 2800, isLast: true)
+        let early = SkipPart(kind: .credits, start: 2700, end: 2760, isLast: false)
+        // The Movie Database lists a next episode, so the credits go to it even when the library has none.
+        #expect(last.label(before: .nothing, isEpisode: true, nextEpisode: .yes) == "Next episode")
+        #expect(last.label(before: .episode, isEpisode: true, nextEpisode: .yes) == "Next episode")
+        #expect(early.label(before: .nothing, isEpisode: true, nextEpisode: .yes) == "Next episode")
+        #expect(last.action(before: .nothing, isEpisode: true, nextEpisode: .yes) == .nextEpisode)
+        #expect(last.leads(to: .nothing, isEpisode: true, nextEpisode: .yes))
+        // The Movie Database says this is the last episode: skipping stays in this video.
+        #expect(last.label(before: .nothing, isEpisode: true, nextEpisode: .no) == "Skip credits")
+        #expect(last.label(before: .episode, isEpisode: true, nextEpisode: .no) == "Skip credits")
+        #expect(early.label(before: .episode, isEpisode: true, nextEpisode: .no) == "Skip credits")
+        #expect(last.action(before: .episode, isEpisode: true, nextEpisode: .no) == .skip)
+        #expect(!last.leads(to: .episode, isEpisode: true, nextEpisode: .no))
+        // Without an answer the library decides, and the credits of an episode are never hidden.
+        #expect(last.label(before: .nothing, isEpisode: true, nextEpisode: .unknown) == "Skip credits")
+        #expect(last.label(before: .episode, isEpisode: true, nextEpisode: .unknown) == "Next episode")
+        #expect(last.label(before: .video, isEpisode: true, nextEpisode: .unknown) == "Play next")
+        #expect(early.label(before: .nothing, isEpisode: true, nextEpisode: .unknown) == "Skip credits")
+        #expect(early.label(before: .video, isEpisode: true, nextEpisode: .unknown) == "Skip credits")
+        #expect(last.label(before: .nothing, isEpisode: true) == "Skip credits")
+        // Recaps and intros keep their own rules for episodes.
+        let intro = SkipPart(kind: .intro, start: 320, end: 600, isLast: false)
+        #expect(intro.label(before: .episode, isEpisode: true, nextEpisode: .yes) == "Skip intro")
+        #expect(intro.label(before: .episode, isEpisode: true, nextEpisode: .no) == "Skip intro")
+        #expect(intro.action(before: .episode, isEpisode: true, nextEpisode: .yes) == .skip)
+        let recap = SkipPart(kind: .recap, start: 0, end: 30, isLast: false)
+        #expect(recap.label(before: .nothing, isEpisode: true, nextEpisode: .unknown) == "Skip recap")
+    }
+
     @Test func question() {
         let (path, items) = SkipPart.path(for: TraktItem(title: TitleID(.show, 7), place: .init(season: 1, episode: 2)), duration: 2800.4)
         #expect(path == "v4/media" && items == ["tmdb_id": "7", "season": "1", "episode": "2", "duration_ms": "2800400"])

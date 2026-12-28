@@ -45,6 +45,12 @@ final class TVModel {
     @ObservationIgnored private var volumeRead = Date.distantPast
     @ObservationIgnored private var volumeWork: Task<Void, Never>?
     @ObservationIgnored private var pairingHost = (host: "", port: Int?.none)
+    /// One check at a time, so that the launch check and a pull-to-refresh never open the connection twice.
+    @ObservationIgnored private var checkingWork: Task<Void, Never>?
+    /// An open that is still under way, so that two callers do not open the connection twice.
+    @ObservationIgnored private var opening: Task<Void, Error>?
+    /// The refresh asked for by the TV's Refresh button, so that repeated presses do not pile up.
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
 
     private static let wakeSignals = [0.0, 3, 8]
     private static let wakeLimit = 45.0
@@ -81,13 +87,50 @@ final class TVModel {
 
     // MARK: Is the TV on?
 
-    /// Connects when AirTV is already open on the TV. It never opens or wakes anything.
+    /// Connects when AirTV is already open on the TV, and reads what is playing so that the TV bar can show.
+    /// It never wakes the TV or opens AirTV on it. A check that is already running is waited for.
     func check() async {
         guard paired != nil, step == nil else { return }
-        if isRecognised { return power = .ready }
+        if let checkingWork { return await checkingWork.value }
+        let task = Task { await look() }
+        checkingWork = task
+        await task.value
+        checkingWork = nil
+    }
+
+    private func look() async {
+        // A dropped connection is being opened again already; it reads the state as soon as it gets through.
+        guard reconnecting == nil else { return }
+        // Already introduced: the TV's own messages keep the state current, so it is simply ready. If the connection
+        // closed without the usual reconnect, open it again (never waking anything) and read the state anew.
+        if isRecognised, connection.isOpen { return power = .ready }
+        if isRecognised { isRecognised = false }
         power = .checking
-        power = await isOn() ? .on : .off
-        if power == .on, let welcome = try? await recognise(), welcome.appOpen { power = .ready }
+        let on = await isOn()
+        // A handoff can have started while the TV was being looked for; it owns the connection then.
+        guard step == nil else {
+            if power == .checking { power = .unknown }
+            return
+        }
+        power = on ? .on : .off
+        guard on else {
+            // The TV did not answer, so what it showed before is out of date.
+            if state != nil {
+                state = nil
+                TVControls.shared.update()
+            }
+            if showsRemote, starting == nil {
+                showsRemote = false
+                TVControls.shared.update()
+            }
+            return
+        }
+        if let welcome = try? await recognise() {
+            power = welcome.appOpen ? .ready : .on
+        } else if !isRecognised, state != nil {
+            state = nil
+            TVControls.shared.update()
+        }
     }
 
     private func isOn() async -> Bool {
@@ -132,7 +175,16 @@ final class TVModel {
     @discardableResult
     private func recognise() async throws -> Message.Welcome {
         guard let paired, let host = paired.host else { throw TVError.noAnswer }
-        if !connection.isOpen { try await connection.open(host: host, port: nil, fingerprint: paired.fingerprint) }
+        if !connection.isOpen {
+            if let opening {
+                try await opening.value
+            } else {
+                let task = Task { try await connection.open(host: host, port: nil, fingerprint: paired.fingerprint) }
+                opening = task
+                defer { opening = nil }
+                try await task.value
+            }
+        }
         let welcome = try await connection.hello(deviceId: Self.deviceId, secret: paired.secret)
         if !isRecognised { connected(welcome) }
         return welcome
@@ -148,6 +200,8 @@ final class TVModel {
         remember { ($0.name, $0.trakt) = (welcome.tvName, welcome.trakt) }
         sendPositions()
         if !welcome.hasKey { sendKey() }
+        // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
+        if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
         libraryOnTV = welcome.library
         libraryChanged()
         if let state, state.status == "playing", let file = state.file { finishStart(file: file, position: state.position) }
@@ -190,6 +244,19 @@ final class TVModel {
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }
 
+    /// Whether the TV has the same addons, in the same order, with the same names.
+    private static func sameAddons(_ onTV: [Message.StremioEntry], _ here: [(address: String, name: String)]) -> Bool {
+        guard onTV.count == here.count else { return false }
+        return zip(onTV, here).allSatisfy { pair in pair.0.address == pair.1.address && pair.0.name == pair.1.name }
+    }
+
+    /// Sends the Stremio addons, so that the TV can look titles up by itself. An empty list makes the TV forget them.
+    func addonsChanged() {
+        guard isRecognised else { return }
+        let addons = StremioStore.shared.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) }
+        connection.send("stremio.set", Message.StremioSet(addons: addons))
+    }
+
     /// Signs the TV in to Trakt, or out without tokens.
     func setTrakt(_ tokens: TraktTokens?, clientID: String) {
         connection.send("trakt.set", tokens.map {
@@ -230,10 +297,16 @@ final class TVModel {
 
     /// Call when the app comes back on screen.
     func returned() {
-        guard paired != nil, isPlaying || showsRemote, !connection.isOpen else { return }
-        reconnecting?.cancel()
-        reconnecting = nil
-        Task { if (try? await recognise()) == nil { reconnect() } }
+        guard paired != nil, step == nil else { return }
+        if isPlaying || showsRemote {
+            guard !connection.isOpen else { return }
+            reconnecting?.cancel()
+            reconnecting = nil
+            Task { if (try? await recognise()) == nil { reconnect() } }
+        } else if !connection.isOpen {
+            // The TV can have started playing while this device was away, so look without waking it.
+            Task { await check() }
+        }
     }
 
     // MARK: Handing a video over
@@ -661,6 +734,19 @@ final class TVModel {
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }
+        case "refresh":
+            // The TV's Refresh button asks this device to bring its TorBox lists, Trakt history and library in step,
+            // which sends the new positions and library back to the TV. Nothing is sent back that asks for a refresh.
+            guard refreshing == nil else { return }
+            refreshing = Task {
+                defer { refreshing = nil }
+                await app.pullToRefresh()
+                // The TV's screen may ask again before the new library reaches it: send what has changed once more.
+                if isRecognised {
+                    sendPositions()
+                    libraryChanged()
+                }
+            }
         case "error":
             needsCode = false
         default: break

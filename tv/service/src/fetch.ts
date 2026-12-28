@@ -10,7 +10,7 @@ interface Reply {
 }
 
 /** Fetches up to `limit` bytes, following redirects. A `send` with a method is sent once, to this address only. */
-export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, send: { method?: string; body?: string } = {}, hops = 0): Promise<Reply> {
+export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, send: { method?: string; body?: string | Buffer } = {}, hops = 0): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const url = new URL(address);
     const request = (url.protocol === 'http:' ? http : https).request(url, { headers, method: send.method }, (response) => {

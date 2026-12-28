@@ -5,7 +5,7 @@
   "scripts": {
     "check": "tsc -p tsconfig.json",
     "build": "node scripts/build.mjs",
-    "test": "npm run build && node --test test/tv.test.mjs",
+    "test": "npm run build && node --test test/tv.test.mjs test/stremio.test.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },
   "devDependencies": {

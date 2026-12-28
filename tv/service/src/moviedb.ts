@@ -2,6 +2,7 @@ import { URL } from 'url';
 import type { About, ExplorePage, ExploreQuery } from '../../../shared/internal';
 import type { Title } from '../../../shared/protocol';
 import { fetch } from './fetch';
+import type { Item } from './trakt';
 
 const CAST = 6;
 const REMEMBER = 200;
@@ -15,6 +16,14 @@ const PATHS = { movie: 'movie', show: 'tv' };
 /** Asks The Movie Database about a title when its page is opened, and for the lists in Explore. */
 export class MovieDatabase {
   private known = new Map<string, { reply: any; time: number }>();
+  /** The cached lists, which a refresh of Explore fetches again. Title details are kept. */
+  private lists = new Set<string>();
+
+  /** Forgets the lists fetched for Explore, so that the next look asks The Movie Database again. */
+  clearLists(): void {
+    for (const id of this.lists) this.known.delete(id);
+    this.lists.clear();
+  }
 
   constructor(private base = 'https://api.themoviedb.org') {}
 
@@ -42,6 +51,7 @@ export class MovieDatabase {
         overview: episode.overview || '',
         still: episode.still_path || undefined,
         minutes: episode.runtime || undefined,
+        aired: episode.air_date || undefined,
       })),
     };
   }
@@ -52,8 +62,8 @@ export class MovieDatabase {
     const { path, items } = request(query, theme);
     const kinds = ['movie', 'show'] as const;
     const [reply, ...lists] = await Promise.all([
-      this.get(path, key, { ...items, page: String(page) }, LIST_LIFE),
-      ...kinds.map((kind) => this.get(`genre/${PATHS[kind]}/list`, key)),
+      this.get(path, key, { ...items, page: String(page) }, LIST_LIFE, true),
+      ...kinds.map((kind) => this.get(`genre/${PATHS[kind]}/list`, key, {}, Infinity, true)),
     ]);
     if (!reply) throw Object.assign(new Error('moviedb'), { code: 'MOVIEDB' });
     const genres = { movie: lists[0]?.genres ?? [], show: lists[1]?.genres ?? [] };
@@ -79,19 +89,65 @@ export class MovieDatabase {
     return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
   }
 
+  /** The title's IMDb ID, such as `tt0133093`, for addons that do not take The Movie Database's ID. */
+  async imdb(id: string, key: string): Promise<string | undefined> {
+    const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id)) ?? [];
+    if (!key || !kind) return undefined;
+    const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}/external_ids`;
+    const reply = await this.get(path, key);
+    const found = typeof reply?.imdb_id === 'string' ? reply.imdb_id.trim() : '';
+    if (!found) return undefined;
+    return /^tt/i.test(found) ? found : `tt${found}`;
+  }
+
+  /**
+   * The episode after this one, by The Movie Database's season lists. Specials follow specials and the other seasons
+   * follow the other seasons. `known` is false when The Movie Database could not be read.
+   */
+  async next(item: Item | undefined, key: string): Promise<{ known: boolean; next?: { season: number; episode: number } }> {
+    if (!item || item.kind !== 'show' || item.season === undefined || !item.episodes.length || !key) return { known: false };
+    const number = item.number;
+    const last = Math.max(...item.episodes);
+    const season = await this.get(`tv/${number}/season/${item.season}`, key);
+    if (!season || !Array.isArray(season.episodes)) return { known: false };
+    const later = season.episodes.map((episode: any) => episode?.episode_number).filter((value: any) => Number.isInteger(value) && value > last).sort((a: number, b: number) => a - b);
+    if (later.length) return { known: true, next: { season: item.season, episode: later[0] } };
+    // Nothing comes after the specials, and they do not come after the other seasons.
+    if (item.season === 0) return { known: true };
+    const details = await this.get(`tv/${number}`, key);
+    if (!details || !Array.isArray(details.seasons)) return { known: false };
+    const seasons: number[] = details.seasons
+      .map((other: any) => other?.season_number)
+      .filter((value: any) => Number.isInteger(value) && value > 0 && value > item.season!)
+      .sort((a: number, b: number) => a - b);
+    for (const value of seasons) {
+      const other = await this.get(`tv/${number}/season/${value}`, key);
+      if (!other || !Array.isArray(other.episodes)) return { known: false };
+      const first: number | undefined = other.episodes
+        .map((episode: any) => episode?.episode_number)
+        .filter((episode: any) => Number.isInteger(episode))
+        .sort((a: number, b: number) => a - b)[0];
+      if (first !== undefined) return { known: true, next: { season: value, episode: first } };
+    }
+    return { known: true };
+  }
+
   /** The number of a theme. */
   private async keyword(name: string, key: string): Promise<number | undefined> {
-    const reply = await this.get('search/keyword', key, { query: name });
+    const reply = await this.get('search/keyword', key, { query: name }, Infinity, true);
     if (!reply) throw Object.assign(new Error('moviedb'), { code: 'MOVIEDB' });
     const all: { id: number; name: string }[] = reply.results ?? [];
     return (all.find((keyword) => String(keyword.name).toLowerCase() === name.toLowerCase()) ?? all[0])?.id;
   }
 
   /** Nothing here is needed for playing, so a failure only leaves details out. */
-  private async get(path: string, key: string, items: Record<string, string> = {}, life = Infinity): Promise<any> {
+  private async get(path: string, key: string, items: Record<string, string> = {}, life = Infinity, isList = false): Promise<any> {
     const id = `${path}?${JSON.stringify(items)}`;
     const saved = this.known.get(id);
-    if (saved && Date.now() - saved.time < life) return saved.reply;
+    if (saved && Date.now() - saved.time < life) {
+      if (isList) this.lists.add(id);
+      return saved.reply;
+    }
     const url = new URL(`/3/${path}`, this.base);
     Object.keys(items).forEach((name) => url.searchParams.set(name, items[name]));
     // The long kind of key is sent as a header, the short one in the address.
@@ -101,8 +157,12 @@ export class MovieDatabase {
       const { status, body } = await fetch(url.href, 5 * 1024 * 1024, isLong ? { Authorization: `Bearer ${key}` } : {});
       if (status !== 200) return undefined;
       const reply = JSON.parse(body.toString('utf8'));
-      if (this.known.size >= REMEMBER) this.known.clear();
+      if (this.known.size >= REMEMBER) {
+        this.known.clear();
+        this.lists.clear();
+      }
       this.known.set(id, { reply, time: Date.now() });
+      if (isList) this.lists.add(id);
       return reply;
     } catch {
       return undefined;

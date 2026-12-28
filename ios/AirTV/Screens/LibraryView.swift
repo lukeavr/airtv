@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The library, or one of the other places in the sidebar.
+/// The library, or one of the other places in the bottom bar.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
@@ -37,8 +37,7 @@ struct LibraryView: View {
             }
         }
         .navigationTitle(section.title)
-        .searchable(text: $search, prompt: "Search your videos")
-        .autocorrectionDisabled()
+        .bottomSearch($search, prompt: "Search your videos")
         .task(id: Search(text: search, videos: app.library.videos.count)) {
             guard isSearching else { return found = nil }
             // A new letter cancels this, so a search only starts when typing pauses for a moment.
@@ -53,9 +52,6 @@ struct LibraryView: View {
         .refreshable { await app.pullToRefresh() }
         .toolbar {
             if section == .library || section == .folders { SortMenu() }
-            if width == .compact {
-                Button("Settings", systemImage: "slider.horizontal.3") { navigation.showsSettings = true }
-            }
         }
     }
 
@@ -123,23 +119,6 @@ struct LibraryView: View {
         switch section {
         case .library:
             continueRow
-            if width == .compact {
-                VStack(spacing: 0) {
-                    ForEach([LibrarySection.explore, .recent, .folders], id: \.self) { section in
-                        NavigationLink(value: Route.section(section)) {
-                            HStack {
-                                Label(section.title, systemImage: section.symbol)
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                            }
-                            .frame(minHeight: 48)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        Divider()
-                    }
-                }
-            }
             filters
             let visible = shown
             if visible.isEmpty {
@@ -162,7 +141,7 @@ struct LibraryView: View {
             }
         case .recent:
             CardGrid(cards: Array(titles.catalogue.cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
-        case .folders, .explore:
+        case .folders, .explore, .settings:
             EmptyView()
         }
     }
@@ -252,7 +231,6 @@ struct CollectionView: View {
                 .toolbar {
                     Menu("More", systemImage: "ellipsis") {
                         WatchedButtons(card: card, range: .all)
-                        MatchButton(card: card)
                     }
                 }
                 .refreshable { await app.pullToRefresh() }
@@ -345,7 +323,8 @@ struct VideoRow: View {
 }
 
 extension View {
-    func videoMenu(_ video: Video) -> some View { modifier(VideoMenu(video: video)) }
+    /// What touch and hold offers on a video. `continuing` is for the cards of Continue Watching, which put Play and Go to show first.
+    func videoMenu(_ video: Video, continuing: Bool = false) -> some View { modifier(VideoMenu(video: video, continuing: continuing)) }
 }
 
 /// What touch and hold offers on a video.
@@ -353,18 +332,30 @@ private struct VideoMenu: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     var video: Video
+    /// Whether the menu offers the show's page, and Play first, as it does in Continue Watching.
+    var continuing = false
     @State private var showsFileName = false
+    @State private var choice: StremioChoice?
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
                 let record = app.positions[video.id]
-                Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
                 let catalogue = TitleStore.shared.catalogue
                 let card = catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
                 let place = catalogue.entry(for: video.id).flatMap(\.place)
+                if continuing {
+                    Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    if let card, card.kind == .show {
+                        Button("Go to show", systemImage: "tv") { navigation.path.append(card.route) }
+                    }
+                }
+                TorBoxButton(card: card, place: place)
+                StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
+                if !continuing {
+                    Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                }
                 if let card {
-                    FilesButton(card: card, place: place)
                     WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
                 } else if record?.watched == true {
                     Button("Mark as unwatched", systemImage: "circle") { app.mark(video, watched: false) }
@@ -374,10 +365,9 @@ private struct VideoMenu: ViewModifier {
                 if app.continueWatching.contains(video) {
                     Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }
-                if VersionButtons.hasChoice(video) { VersionButtons(video: video) }
-                if let card = TitleStore.shared.catalogue.card(for: video.id) { MatchButton(card: card) }
                 Button("Show original file name", systemImage: "doc") { showsFileName = true }
             }
+            .stremioChoice($choice)
             .alert("Original file name", isPresented: $showsFileName) {
                 Button("OK", role: .cancel) {}
             } message: {

@@ -29,6 +29,7 @@ enum Message {
     struct PairDone: Codable { var tvId: String; var tvName: String; var secret: String }
     struct Hello: Codable { var deviceId: String; var secret: String; var time: Double; var lastSync: Double }
     struct KeySet: Codable { var torboxKey: String }
+    struct StremioSet: Codable { var addons: [StremioEntry] }
     struct Started: Codable { var file: String; var position: Double; var loadTime: Double? }
     struct Failed: Codable { var file: String; var reason: String }
 
@@ -45,6 +46,14 @@ enum Message {
         var library: String?
         /// Whether the TV tells Trakt by itself. Nil when AirTV on the TV is too old to do so.
         var trakt: Bool?
+        /// The Stremio addons the TV has. Nil when AirTV on the TV is too old to keep any.
+        var stremio: [StremioEntry]?
+    }
+
+    /// One Stremio addon, with its address and the name from its manifest.
+    struct StremioEntry: Codable, Equatable {
+        var address: String
+        var name: String = ""
     }
 
     /// The TV's own sign-in to Trakt. Without tokens, the TV signs out.
@@ -62,6 +71,19 @@ enum Message {
     struct Tracks: Codable, Equatable { var audio: [Track] = []; var text: [Track] = [] }
     struct FileRef: Codable, Equatable { var file: String; var title: String }
 
+    /// Where a video that came from an addon came from. The TV uses it for skip times and the next episode.
+    struct StreamSource: Codable, Equatable {
+        /// The same values as `Guess.Kind`. It is defined here so that the connection check compiles without the guessing code.
+        enum Kind: String, Codable { case movie, show }
+
+        var id: String
+        var name: String
+        var kind: Kind
+        var season: Int?
+        var episode: Int?
+        var provider: String?
+    }
+
     struct Handoff: Codable {
         var file: String
         var link: String
@@ -77,6 +99,8 @@ enum Message {
         var deviceName: String
         /// When this device reaches `position`, on the TV's clock.
         var playAt: Double?
+        /// Where the video came from, when its title is not in the library on the TV.
+        var source: StreamSource? = nil
     }
 
     struct State: Codable, Equatable {

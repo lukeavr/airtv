@@ -9,6 +9,10 @@ struct PositionRecord: Codable, Equatable, Sendable {
     var position: Double
     var duration: Double
     var watched: Bool
+    /// Marked as watched by hand, so Trakt gets a play at `changed` even if it has an older one.
+    var marked: Bool?
+    /// The next episode to watch after a Trakt play of the one before it. AirTV's own record of it is not a play.
+    var next: Bool?
     /// Milliseconds since 1970.
     var changed: Double
     var device: String
@@ -43,7 +47,7 @@ struct Positions: Codable, Equatable, Sendable {
     }
 
     var continueWatching: [PositionRecord] {
-        let started = records.values.filter { !$0.watched && $0.position >= Self.continueAfter }
+        let started = records.values.filter { !$0.watched && ($0.position >= Self.continueAfter || $0.next == true) }
         return Array(started.sorted { $0.changed > $1.changed }.prefix(Self.continueLimit))
     }
 

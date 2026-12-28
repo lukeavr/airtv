@@ -1,8 +1,8 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState, Title } from './protocol';
+import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Title } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[] }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff }
   | { event: 'control'; control: Control };
@@ -12,6 +12,8 @@ export interface Card extends FileRef {
   folder: string;
   position: number;
   duration: number;
+  /** The next episode after a play added on another device, not watched here yet. */
+  next?: boolean;
 }
 
 /** How far a file has been watched. */
@@ -20,6 +22,8 @@ export interface Watched {
   duration: number;
   watched: boolean;
   changed: number;
+  /** The next episode to watch after a play added on another device. */
+  next?: boolean;
 }
 
 /** What The Movie Database adds to a title's page. */
@@ -30,7 +34,7 @@ export interface About {
   /** Every season of a show, with the specials last. */
   seasons: number[];
   /** The episodes of the season asked for. */
-  episodes: { number: number; name: string; overview: string; still?: string; minutes?: number }[];
+  episodes: { number: number; name: string; overview: string; still?: string; minutes?: number; aired?: string }[];
 }
 
 /** A part of a video that can be skipped. Times are in seconds. */

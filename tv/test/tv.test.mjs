@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -11,12 +11,14 @@ let box;
 let movies;
 let trakt;
 let skips;
+let addon;
 
 before(async () => {
   box = startTorBox();
   movies = startMovieDatabase();
   trakt = startTrakt();
   skips = startSkips();
+  addon = startStremio();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -32,6 +34,8 @@ after(async () => {
   trakt.server.close();
   skips.server.closeAllConnections();
   skips.server.close();
+  addon.server.closeAllConnections();
+  addon.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -259,11 +263,13 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'season:2');
   await tv.key('ArrowUp');
 
-  // Holding OK lists the files. The one watched last has the tick.
+  // Holding OK opens the menu, and TorBox lists the files. The one watched last has the tick.
   await tv.page.keyboard.down('Enter');
   await tv.page.keyboard.down('Enter');
-  await until('the files', async () => (await tv.text()).includes('Files for Sea Life, S2 E1'));
+  await until('the menu', () => tv.page.evaluate(() => document.querySelector('.choice')));
   await tv.page.keyboard.up('Enter');
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'TorBox').click());
+  await until('the files', async () => (await tv.text()).includes('Files for Sea Life, S2 E1'));
   assert.match(await tv.text(), /✓ 1080p, 2 GB/);
   assert.equal((await tv.video()).count, 0);
   ipad.received.length = 0;
@@ -272,13 +278,29 @@ test('the library arrives in parts, and playing a show starts where it was left'
   assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
   assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
 
-  // Back returns to the show, then to the library.
+  // Back closes the panel, then returns to the show.
   await tv.tvKey(461);
   await tv.tvKey(461);
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
   assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'show:show:7');
+});
+
+test('the next episode after a play added elsewhere shows in Continue Watching', async () => {
+  // A "next" record: the episode after a play added on another device, not watched here yet.
+  const now = Date.now() + 100000;
+  ipad.send('positions', {
+    records: [{ file: 'torrent:7:2', title: 'Sea Life S1 E2', folder: 'Sea Life', position: 0, duration: 0, watched: false, next: true, changed: now, device: 'Trakt' }],
+  });
+  await until('the next episode card', () => tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:7:2"]')));
+  const card = await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:7:2"]').textContent);
+  assert.match(card, /Next episode/);
+  // It hides once the episode is watched.
+  ipad.send('positions', {
+    records: [{ file: 'torrent:7:2', title: 'Sea Life S1 E2', folder: 'Sea Life', position: 400, duration: 600, watched: true, changed: now + 1000, device: '' }],
+  });
+  await until('the card to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="continue:torrent:7:2"]')));
 });
 
 test('holding OK marks episodes, seasons and shows as watched', async () => {
@@ -297,7 +319,7 @@ test('holding OK marks episodes, seasons and shows as watched', async () => {
   await tv.key('Enter');
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
   assert.deepEqual(await hold('episode:2:1'), [
-    'Play from the beginning', 'Browse TorBox files', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched',
+    'TorBox', 'Play from the beginning', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched', 'Remove from Continue Watching',
   ]);
   ipad.received.length = 0;
   await press('Mark all up to here as watched');
@@ -440,6 +462,10 @@ test('an intro can be skipped, and the credits lead to the next video', async ()
   await tv.key('Enter');
   await until('the end of the intro', async () => (await tv.video()).time >= 150);
   assert.doesNotMatch(await tv.text(), /Skip intro/);
+  // The audio track and subtitles chosen here carry on to the next episode.
+  ipad.send('control', { action: 'audio', value: 1 });
+  ipad.send('control', { action: 'subtitle', value: 'text:0' });
+  await ipad.next('state', (body) => body.audio === 1 && body.subtitle === 'text:0');
   // Back puts the button away and does not stop the video.
   ipad.send('control', { action: 'seek', value: 245 });
   await until('the other button', async () => (await focused()) === 'offer' && (await tv.text()).includes('Next episode'));
@@ -454,10 +480,48 @@ test('an intro can be skipped, and the credits lead to the next video', async ()
   await tv.key('Enter');
   const { records } = await ipad.next('positions', (body) => body.records[0].file === 'torrent:7:1' && body.records[0].watched);
   assert.ok(records[0].position < 270, 'watched, although it was not at 90% yet');
-  await ipad.next('state', (body) => body.file === 'torrent:7:2' && playing(body), 20000);
+  const next = await ipad.next('state', (body) => body.file === 'torrent:7:2' && playing(body), 20000);
+  assert.equal(next.audio, 1, 'the chosen audio track carries on');
+  assert.equal(next.subtitle, 'text:0', 'the chosen subtitles carry on');
   skips.reply = null;
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
+});
+
+test('the skip-times menu lists the found parts with their times, and changes nothing', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  const openMenu = async () => {
+    await until('the panel', async () => (await focused()) === 'pause', 15000);
+    await tv.page.evaluate(() => document.querySelector('[data-id="skiptimes"]').click());
+  };
+  skips.reply = { recap: [{ start_ms: 20000, end_ms: 60000 }], intro: [{ start_ms: 90000, end_ms: 150000 }], credits: [{ start_ms: 240000, end_ms: 300000 }] };
+  ipad.send('handoff', video({ file: 'usenet:9:40', title: 'Movie 40', position: 10, next: [] }));
+  await openMenu();
+  await until('the skip times', async () => (await tv.text()).includes('Intro 1:30–2:30'));
+  const rows = await tv.page.evaluate(() => Array.from(document.querySelectorAll('.menu .item.read'), (node) => node.textContent));
+  assert.deepEqual(rows, ['Recap 0:20–1:00', 'Intro 1:30–2:30', 'Credits 4:00–5:00']);
+  assert.equal(await focused(), 'skip-0', 'the first row is focused');
+  // Choosing a row only closes the menu; the video stays where it was.
+  await tv.key('Enter');
+  await until('the menu to close', () => tv.page.evaluate(() => !document.querySelector('.menu')));
+  assert.equal(await focused(), 'skiptimes', 'the button gets the focus back');
+  const time = (await tv.video()).time;
+  assert.ok(time >= 10 && time < 20, `the video did not move: ${time}`);
+  // A video without skip times says so.
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  skips.reply = null;
+  skips.reply = { error: 'Not found' };
+  ipad.send('handoff', video({ file: 'usenet:9:41', title: 'Movie 41', position: 10, next: [] }));
+  await openMenu();
+  await until('the answer', async () => (await tv.text()).includes('No skip times found.'));
+  const none = await tv.page.evaluate(() => Array.from(document.querySelectorAll('.menu .item.read'), (node) => node.dataset.id));
+  assert.deepEqual(none, ['skip-none']);
+  await tv.key('Enter');
+  await until('the menu to close', () => tv.page.evaluate(() => !document.querySelector('.menu')));
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  skips.reply = null;
 });
 
 /** Plays the last seconds of a file until it ends, then goes back to the library. */
@@ -541,6 +605,421 @@ test('the service carries on when the app closes, and everything survives a rest
   await until('the library', async () => (await tv.text()).includes('View all 70'));
 });
 
+test('Stremio addons are kept from the iPad, shown on the TV, and play a title that is not in TorBox', async () => {
+  const address = `http://localhost:${addon.port}`;
+  addon.streams.tt0133093 = [
+    {
+      name: '[TB+] Sample Addon\n4k HDR',
+      title: 'Sample Matrix 1999 2160p HDR\n👤 120 💾 18.45 GB',
+      // As Torrentio answers when a TorBox key is configured: a resolve link, without an infoHash.
+      url: 'https://torrentio.strem.fun/resolve/torbox/key/61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9/Sample.Matrix.2160p.mkv/1/Sample.Matrix.2160p.mkv',
+      behaviorHints: { filename: 'Sample.Matrix.2160p.mkv' },
+    },
+    {
+      name: 'Sample Addon\n1080p',
+      title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB',
+      infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458',
+      fileIdx: 1,
+      behaviorHints: { filename: 'Sample.Matrix.1080p.mkv' },
+    },
+  ];
+  box.cached.add('61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9');
+  box.added.length = 0;
+
+  // The TV keeps the addons the iPad sends, and tells it what it has.
+  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }] });
+  await until('the addons to be kept', async () => (await ipad.hello()).body.stremio?.length === 1);
+  assert.equal((await ipad.hello()).body.stremio[0].name, 'Sample Addon');
+
+  // The addons page lists it, and Test asks its manifest again.
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Stremio addons') && (await tv.text()).includes('Sample Addon'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:test:${address}`);
+  await until('the answer', async () => (await tv.text()).includes('Sample Addon is answering.'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+
+  // Search finds a movie that is not in TorBox. Its page offers Play through the addons.
+  await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="found:movie:603"]').click());
+  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Play'));
+  assert.doesNotMatch(await tv.text(), /Not in TorBox/);
+  assert.doesNotMatch(await tv.text(), /Via Stremio addons/);
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'addon-play', 'Play comes first');
+  const order = await tv.page.evaluate(() => [...document.querySelectorAll('button')].map((node) => node.dataset.id));
+  assert.ok(order.indexOf('back') > order.indexOf('addon-play'), 'Back is on the right of Play');
+
+  // Play asks the addons. The addon answers for IMDb's ID, not TMDB's.
+  movies.asked.length = 0;
+  addon.asked.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR') && (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  const list = await tv.text();
+  assert.match(list, /👤 120/);
+  assert.match(list, /18 GB/);
+  assert.match(list, /4K, HDR/);
+  assert.match(list, /Sample Addon/);
+  assert.ok(addon.asked.includes('/stream/movie/tmdb:603.json'), 'TMDB ID is tried first');
+  assert.ok(addon.asked.includes('/stream/movie/tt0133093.json'), 'then IMDb ID');
+  assert.ok(movies.asked.some((path) => path.includes('/3/movie/603/external_ids')));
+
+  // The cached stream is added with add_only_if_cached, and the TV plays it.
+  box.slow = 800;
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:0"]').click());
+  await until('the wait', async () => (await tv.text()).includes('Adding to Torbox, please wait.'));
+  const started = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:100:1', 20000);
+  assert.equal(started.title, 'Sample Matrix');
+  assert.equal(box.added[0].cachedOnly, true);
+  assert.equal(box.added[0].queued, false);
+  box.slow = 0;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // Back to the movie, then the stream that is not cached: queued, started, and played when TorBox has it.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  box.added.length = 0;
+  box.slow = 800;
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:1"]').click());
+  await until('the wait', async () => (await tv.text()).includes('Adding to Torbox, please wait.'));
+  const queued = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:101:1', 20000);
+  assert.equal(queued.title, 'Sample Matrix');
+  assert.equal(box.added[0].cachedOnly, false);
+  assert.equal(box.added[0].queued, true);
+  box.slow = 0;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The same cached stream again: TorBox says it is already there, and it is found by its hash.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams again', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR'));
+  ipad.received.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="stream:0"]').click());
+  const again = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'torrent:100:1', 20000);
+  assert.equal(again.title, 'Sample Matrix');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The addons page can add and remove one here too.
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
+  await tv.key('Escape');
+  await until('the search', async () => (await tv.text()).includes('Search'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  await until('the addon to go', async () => (await tv.text()).includes('No addons added yet'));
+  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), 'addon:address');
+  await tv.page.keyboard.type(address);
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon:add"]').click());
+  await until('the addon to be added', async () => (await tv.text()).includes('Sample Addon was added.'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('a bad addon address is refused, and an unknown one does not answer with its name', async () => {
+  const bad = await tv.call('addAddon', { address: 'not an address' });
+  assert.equal(bad.returnValue, false);
+  assert.equal(bad.errorCode, 'badUrl');
+  const unknown = await tv.call('testAddon', { address: 'http://localhost:1' });
+  assert.equal(unknown.returnValue, false);
+});
+
+test('every season and episode is shown, with Specials and their length filter', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const hold = async (id) => {
+    await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);
+    await tv.page.keyboard.down('Enter');
+    await tv.page.keyboard.down('Enter');
+    await until('the menu', () => tv.page.evaluate(() => document.querySelector('.choice')));
+    await tv.page.keyboard.up('Enter');
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent));
+  };
+  // Back to the show in TorBox, with its TorBox seasons and the ones only The Movie Database has.
+  await open('search');
+  await tv.page.keyboard.type('sea life');
+  await until('the result', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:7"]')));
+  await open('found:show:7');
+  await until('the page of the show', () => tv.page.evaluate(() => !!document.querySelector('[data-id="season:1"]')));
+  const seasons = await tv.page.evaluate(() => Array.from(document.querySelectorAll('[data-id^="season:"]'), (node) => node.dataset.id));
+  assert.deepEqual(seasons, ['season:1', 'season:2', 'season:3', 'season:0'], 'Specials come last, as before');
+  assert.match(await tv.text(), /3 seasons/, 'Specials are not counted as a season');
+  // Season 3 has no file in TorBox, but its episode comes from The Movie Database and asks the addons for streams.
+  await open('season:3');
+  await until('the episode not in TorBox', async () => (await tv.text()).includes('Deep water'));
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:3:1"]')?.textContent.includes('Deep water')), true);
+  addon.streams['tt0000007:3:1'] = [{ name: 'Sample Addon\n1080p', title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB', infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458', fileIdx: 1, behaviorHints: { filename: 'Deep.water.mkv' } }];
+  await tv.page.evaluate(() => document.querySelector('[data-id="episode:3:1"]').click());
+  await until('the streams for the episode', async () => (await tv.text()).includes('Sample Matrix 1999 1080p'));
+  await tv.key('Escape');
+  await until('the show again', async () => (await tv.text()).includes('Deep water'));
+  // Season 1 shows the episodes The Movie Database has that are not in TorBox.
+  await open('season:1');
+  await until('the episodes of season 1', async () => (await tv.text()).includes('Stream only'));
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:1:3"]')?.textContent.includes('Stream only')), true);
+  // The first episode's first release is below its runtime.
+  const air = await tv.page.evaluate(() => document.querySelector('[data-id="episode:1:1"] .air')?.textContent);
+  assert.match(air, /^First released .*2020$/);
+  // Specials are listed below the episodes, with a length filter beside the season buttons.
+  assert.match(await tv.text(), /Specials/);
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:1"] .name')?.textContent), 'Behind the scenes');
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:2"] .name')?.textContent), 'Holiday special');
+  assert.equal(await tv.page.evaluate(() => document.querySelector('[data-id="episode:0:3"] .name')?.textContent), 'Making of the sea');
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="length"]')), true);
+  await open('length');
+  await until('the lengths', async () => (await tv.text()).includes('Under 30 min'));
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent.includes('Under 30 min')).click());
+  await until('the short special only', async () => (await tv.text()).includes('Behind the scenes') && !(await tv.text()).includes('Holiday special'));
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="episode:0:1"]') && !document.querySelector('[data-id="episode:0:2"]')), true);
+  await open('length');
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent.includes('Over 60 min')).click());
+  await until('the long special only', async () => (await tv.text()).includes('Making of the sea') && !(await tv.text()).includes('Behind the scenes'));
+  // Specials can still be chosen in the season menu.
+  await open('season:0');
+  await until('the specials season', async () => (await tv.text()).includes('Making of the sea'));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('section.specials').length), 0, 'Specials are not repeated when chosen');
+  // Back to the library.
+  for (let press = 0; press < 2; press += 1) await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  // "Go to show" is in the episode's menu from Continue Watching, above TorBox.
+  const menu = await hold('continue:torrent:8:4');
+  assert.deepEqual(menu.slice(0, 3), ['Play from the beginning', 'Go to show', 'TorBox']);
+  await tv.key('Escape');
+  await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:8:4"]').focus());
+  await hold('continue:torrent:8:4');
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'Go to show').click());
+  await until('the page of the show from Continue Watching', async () => (await tv.text()).includes('Sea Life') && (await tv.text()).includes('Season 2'));
+  await open('season:2');
+  await until('the second season', async () => (await tv.text()).includes('High tide'));
+  await tv.key('Escape');
+  await until('the library at the end', async () => (await tv.text()).includes('Recently added'));
+  // Holding an episode inside the show does not offer Go to show.
+  await open('show:show:7');
+  await open('season:2');
+  await until('the show page', async () => /High tide/.test(await tv.text()));
+  const inside = await hold('episode:2:1');
+  assert.ok(!inside.includes('Go to show'));
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await until('the library at the very end', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('Refresh asks the paired devices to refresh the library, and fetches Explore again', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="refresh"]').focus());
+  assert.equal(await focused(), 'refresh');
+  ipad.received.length = 0;
+  await open('refresh');
+  // The TV asks the paired iPad or iPhone to refresh its library and Trakt history.
+  await until('the refresh request', () => ipad.received.some((message) => message.type === 'refresh'));
+  assert.deepEqual(ipad.received.find((message) => message.type === 'refresh').body, {}, 'nothing else is asked of the device');
+  assert.ok((await tv.text()).includes('Recently added'), 'the library stays on the screen');
+  assert.doesNotMatch(await tv.text(), /Connect your iPad or iPhone/);
+
+  // A Refresh on Explore throws away the lists it has and asks The Movie Database again.
+  await open('explore');
+  await until('the Explore lists', async () => (await tv.text()).includes('Popular 100'));
+  movies.asked.length = 0;
+  await open('refresh');
+  await until('the Explore lists to be asked again', () => movies.asked.some((path) => path.startsWith('/3/trending/movie/week')), 15000);
+  await until('the Explore lists again', async () => (await tv.text()).includes('Popular 100'));
+
+  // Without any connected device, a Refresh fetches Explore too and says to connect one.
+  ipad.close();
+  await until('the iPad to close', () => ipad.closed);
+  await until('the device to be gone', async () => (await tv.call('refresh')).devices === 0, 15000);
+  movies.asked.length = 0;
+  await open('refresh');
+  await until('the message to connect', async () => (await tv.text()).includes('Connect your iPad or iPhone to refresh the library.'));
+  await until('the Explore lists to be asked again', () => movies.asked.some((path) => path.startsWith('/3/trending/movie/week')), 15000);
+  assert.equal(ipad.closed, true, 'the device is not connected');
+
+  // Back on and connected, the message goes away and the next tests have their device.
+  await ipad.connect();
+  await ipad.hello();
+  await open('refresh');
+  await until('the message to go', async () => !(await tv.text()).includes('Connect your iPad or iPhone'));
+  await open('library');
+  await until('the library again', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('streams show their languages and a subtitle mark when Torrentio knows them', async () => {
+  await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
+  await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="found:movie:603"]').click());
+  await until('the page of the movie', async () => (await tv.text()).includes('Sample Matrix') && (await tv.text()).includes('Play'));
+  addon.streams.tt0133093 = [
+    {
+      name: 'Torrentio\n4k HDR',
+      title: 'Sample Matrix 1999 2160p HDR\n👤 120 💾 18 GB\n🇬🇧 / 🇷🇺 / 🇮🇹 / 🇫🇷',
+      infoHash: '61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9',
+      behaviorHints: { filename: 'Sample.Matrix.2160p.mkv', videoHash: 'abc123' },
+    },
+    {
+      name: 'Torrentio\n1080p',
+      title: 'Sample Matrix 1999 1080p\n👤 20 💾 3 GB',
+      infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458',
+      behaviorHints: { filename: 'Sample.Matrix.1080p.mkv' },
+    },
+  ];
+  await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
+  await until('the streams', async () => (await tv.text()).includes('Sample Matrix 1999 2160p HDR'));
+  const first = await tv.page.evaluate(() => {
+    const node = document.querySelector('[data-id="stream:0"]');
+    return { peer: node?.querySelector('.peers')?.textContent, languages: node?.querySelector('.languages')?.textContent, subs: !!node?.querySelector('.facts .icon') };
+  });
+  assert.deepEqual(first, { peer: '👤 120', languages: '🇬🇧 🇷🇺 🇮🇹 +1', subs: true });
+  const second = await tv.page.evaluate(() => {
+    const node = document.querySelector('[data-id="stream:1"]');
+    return { languages: node?.querySelector('.languages')?.textContent, subs: !!node?.querySelector('.facts .icon') };
+  });
+  assert.deepEqual(second, { languages: undefined, subs: false });
+  await tv.key('Escape');
+  await until('the page of the movie again', async () => (await tv.text()).includes('Sample Matrix') && !(await tv.text()).includes('Not in TorBox'));
+  await tv.key('Escape');
+  await until('the search', async () => (await tv.text()).includes('Search'));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('the credits of an episode with no next one say Skip credits, and Next episode takes the next one from the addons', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  // The last episode The Movie Database lists for the show: its credits stay and say Skip credits.
+  skips.reply = { credits: [{ start_ms: 240000, end_ms: 300000 }] };
+  ipad.send('handoff', video({
+    file: 'torrent:103:1', position: 245, next: [],
+    source: { id: 'show:7', name: 'Sea Life', kind: 'show', season: 3, episode: 1, provider: 'Sample Addon' },
+  }));
+  await until('the credits of the last episode', async () => (await tv.text()).includes('Skip credits'), 15000);
+  assert.doesNotMatch(await tv.text(), /Next episode/);
+  await tv.key('Escape');
+  assert.equal(await focused(), 'offer', 'the button has the focus without the panel');
+  const alone = await tv.page.evaluate(() => Array.from(document.querySelectorAll('#stage button'), (node) => node.dataset.id));
+  assert.deepEqual(alone, ['offer'], 'only the skip button is left without the panel');
+  ipad.received.length = 0;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // An episode that came from an addon: the next episode is not in TorBox, so the addon is asked, and the stream
+  // of the addon that is playing now is taken at once, with the chosen audio track and subtitles carried on.
+  addon.streams['tt0000009:1:2'] = [{
+    name: 'Sample Addon\n1080p', title: 'Sea Shore 1080p\n👤 20 💾 3 GB',
+    infoHash: '03dd34fea0ff15a451c1723062a901aa3a0ad458', fileIdx: 1,
+    behaviorHints: { filename: 'Sea.Shore.S01E02.mkv' },
+  }];
+  box.added.length = 0;
+  ipad.send('handoff', video({
+    file: 'torrent:104:1', position: 245, next: [], audio: 1, subtitle: 'text:0',
+    source: { id: 'show:9', name: 'Sea Shore', kind: 'show', season: 1, episode: 1, provider: 'Sample Addon' },
+  }));
+  await until('the next episode button', async () => (await tv.text()).includes('Next episode'), 15000);
+  await tv.key('Escape');
+  assert.equal(await focused(), 'offer');
+  await tv.key('Enter');
+  await until('the next episode to be known', () => addon.asked.includes('/stream/series/tt0000009:1:2.json'));
+  const next = await ipad.next('state', (body) => body.status === 'playing' && /^torrent:\d+:1$/.test(body.file) && body.file !== 'torrent:104:1', 25000);
+  assert.equal(next.title, 'Sea Shore, S1 E2');
+  assert.equal(next.audio, 1, 'the chosen audio track carries on');
+  assert.equal(next.subtitle, 'text:0', 'the chosen subtitles carry on');
+  assert.equal(box.added.length, 1, 'the stream came from the addon');
+  assert.equal(box.added[0].cachedOnly, false);
+  skips.reply = null;
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('Next episode shows without skip times when there is a later episode, and not on the last one', async () => {
+  const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
+  // No skip times found; The Movie Database lists a later episode.
+  skips.reply = null;
+  ipad.send('handoff', video({
+    file: 'torrent:103:1', position: 10, next: [], audio: 1, subtitle: 'text:0',
+    source: { id: 'show:9', name: 'Sea Shore', kind: 'show', season: 1, episode: 1, provider: 'Sample Addon' },
+  }));
+  // The panel is open at the start: Next episode is above the controls.
+  await until('the next episode button', () => tv.page.evaluate(() => !!document.querySelector('.offer.above[data-id="offer"]')), 15000);
+  assert.match(await tv.text(), /Next episode/);
+  // With the panel closed the button hides with the rest of the controls.
+  await tv.key('Escape');
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="offer"]')), false, 'hidden without the panel');
+  // Opening the panel brings it back, and Up reaches it.
+  await tv.key('ArrowUp');
+  await tv.key('ArrowUp');
+  assert.equal(await focused(), 'offer');
+  // Pressing it plays the next episode from TorBox, carrying the tracks.
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  const { records } = await ipad.next('positions', (body) => body.records[0].file === 'torrent:103:1' && body.records[0].watched);
+  assert.ok(records[0].position < 270, 'watched when the next episode is chosen early');
+  const state = await ipad.next('state', (body) => body.file !== 'torrent:103:1' && playing(body), 20000);
+  assert.equal(state.title, 'Sea Shore, S1 E2');
+  assert.equal(state.audio, 1, 'the chosen audio track carries on');
+  assert.equal(state.subtitle, 'text:0', 'the chosen subtitles carry on');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // The last episode The Movie Database lists: no Next episode button without skip times.
+  ipad.send('handoff', video({
+    file: 'torrent:105:1', position: 10, next: [],
+    source: { id: 'show:7', name: 'Sea Life', kind: 'show', season: 3, episode: 1, provider: 'Sample Addon' },
+  }));
+  await ipad.next('state', (body) => body.file === 'torrent:105:1' && playing(body), 15000);
+  await sleep(1500);
+  assert.doesNotMatch(await tv.text(), /Next episode/);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('a mark by hand on the TV adds a play to Trakt at the current time, and an unwatch adds none', async () => {
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  const hold = async (id) => {
+    await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).focus(), id);
+    await tv.page.keyboard.down('Enter');
+    await tv.page.keyboard.down('Enter');
+    await until('the menu', () => tv.page.evaluate(() => document.querySelector('.choice')));
+    await tv.page.keyboard.up('Enter');
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent));
+  };
+  const press = (name) => tv.page.evaluate((name) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === name).click(), name);
+  ipad.received.length = 0;
+  const menu = await hold('movie:movie:10');
+  assert.ok(menu.includes('Mark as watched'), menu.join(', '));
+  const before = trakt.plays.length;
+  await press('Mark as watched');
+  const { records } = await ipad.next('positions', (body) => body.records.some((record) => record.file === 'usenet:9:10'));
+  const record = records.find((row) => row.file === 'usenet:9:10');
+  assert.equal(record.watched, true);
+  assert.equal(record.marked, true);
+  await until('the Trakt play', () => trakt.plays.some(({ movie }) => movie?.ids.tmdb === 10), 15000);
+  const play = trakt.plays.find(({ movie }) => movie?.ids.tmdb === 10);
+  assert.ok(Math.abs(Date.parse(play.watched_at) - Date.now()) < 15000, `a play at the current time: ${play.watched_at}`);
+  assert.equal(trakt.plays.length, before + 1);
+  // Marking it as unwatched adds no play.
+  await hold('movie:movie:10');
+  await press('Mark as unwatched');
+  await until('the mark to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="movie:movie:10"] .watched')));
+  await sleep(2500);
+  assert.equal(trakt.plays.length, before + 1);
+  await tv.key('Escape');
+  await until('the library without the menu', () => tv.page.evaluate(() => !document.querySelector('.choice')));
+});
+
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
   ipad.send('tv.rename', { tvName: 'Bedroom TV' });
   await until('the new name', async () => (await tv.text()).includes('Bedroom TV'));
@@ -555,10 +1034,11 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
   await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
+  await until('the addons to be cleared', () => !readFileSync(tv.database, 'utf8').includes(`localhost:${addon.port}`));
 });
 
 test('nothing went wrong in the app, and the log holds no private details', async () => {
   assert.deepEqual(tv.errors, []);
   const log = JSON.stringify((await tv.call('log')).events);
-  assert.ok(!/sample-box-pass|sample-movie-pass|sample-client|access-|refresh-|http|holiday|sea life|localhost/i.test(log), log);
+  assert.ok(!/sample-box-pass|sample-movie-pass|sample-client|access-|refresh-|http|holiday|sea life|localhost|sample addon|matrix/i.test(log), log);
 });

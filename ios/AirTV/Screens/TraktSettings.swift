@@ -17,7 +17,7 @@ struct TraktSettings: View {
                     if let time = trakt.synced {
                         LabeledContent("Last synced") { Text(time, format: .relative(presentation: .named)) }
                     }
-                    Button("Sync now") { trakt.sync(after: 0) }
+                    Button("Sync now") { Task { await trakt.syncNow() } }
                 }
                 if let problem = trakt.problem { Text(problem).foregroundStyle(.secondary) }
                 if let signedIn = tv.paired?.trakt {

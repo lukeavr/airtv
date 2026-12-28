@@ -24,6 +24,8 @@ interface Play {
   /** Milliseconds since 1970. */
   time: number;
   duration: number;
+  /** Marked as watched by hand: a play at `time`, whatever Trakt already has. */
+  forced?: boolean;
 }
 
 /** The TV's own sign-in. The iPad or iPhone gets it from Trakt and passes it on. */
@@ -129,8 +131,22 @@ export class Trakt {
 
   /** A video was finished on this TV. */
   finished(item: Item, time: number, duration: number): void {
+    this.add(item, time, duration, false);
+  }
+
+  /**
+   * A video was marked as watched by hand on this TV. It is a play at that time even if Trakt has an older or a recent
+   * one, because a mark by hand is a new play. The iPad or iPhone waits for this TV to tell it, so it is added once.
+   */
+  marked(item: Item, time: number, duration: number): void {
+    this.add(item, time, duration, true);
+  }
+
+  private add(item: Item, time: number, duration: number, forced: boolean): void {
     if (!this.account) return;
-    this.waiting = [...this.waiting, { item, time, duration }].slice(-100);
+    // A mark replaces a play for the same item that has not been sent yet; the newest mark is the one that counts.
+    if (forced) this.waiting = this.waiting.filter((play) => !same(play.item, item));
+    this.waiting = [...this.waiting, { item, time, duration, forced }].slice(-100);
     this.save();
     this.notBefore = 0;
   }
@@ -190,7 +206,8 @@ export class Trakt {
     while (this.waiting.length) {
       const [play] = this.waiting;
       const { item, time } = play;
-      const missing = await this.missing(play);
+      // A mark by hand is told at its own time, even when Trakt has an older or a near play.
+      const missing = play.forced ? (item.kind === 'movie' ? [0] : item.episodes) : await this.missing(play);
       const watched_at = new Date(time).toISOString();
       const ids = { tmdb: item.number };
       if (missing.length) {

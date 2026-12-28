@@ -4,7 +4,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport } from '../../../shared/internal';
 import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
-import type { Library } from './library';
+import { itemOf, type Library } from './library';
 import { log } from './log';
 import { type Positions, Viewing } from './positions';
 import type { Config, Extras } from './store';
@@ -156,6 +156,8 @@ export class Hub {
         return;
       case 'trakt.set':
         return this.trakt?.signIn(body);
+      case 'stremio.set':
+        return this.setStremio(body.addons);
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
@@ -188,6 +190,7 @@ export class Hub {
         storage: this.storage,
         library: this.library.version,
         trakt: this.trakt?.isSignedIn ?? false,
+        stremio: this.config.stremio ?? [],
       },
       id,
     );
@@ -196,8 +199,18 @@ export class Hub {
 
   private handOff(link: Link, body: Handoff, id: string): void {
     if (!this.app || !this.appOpen) return this.send(link, 'failed', { file: body.file, reason: 'appClosed' }, id);
+    this.rememberSource(body);
     this.start(body);
     this.app({ event: 'handoff', handoff: body });
+  }
+
+  /** Keeps where a video that is not in the library came from, so that its skip times and next episode can be found. */
+  private rememberSource(video: Handoff): void {
+    if (!video.source) return;
+    const sources = this.config.sources ?? {};
+    if (JSON.stringify(sources[video.file]) === JSON.stringify(video.source)) return;
+    this.config.sources = { ...sources, [video.file]: video.source };
+    this.saveConfig();
   }
 
   // Positions
@@ -224,10 +237,20 @@ export class Hub {
     const records = files.map(({ file, title, folder }, index) => {
       const old = this.positions.get(file);
       const changed = Math.max(start + index + 1, (old?.changed ?? 0) + 1);
-      return { file, title, folder, position: 0, duration: old?.duration ?? 0, watched, changed, device: this.config.tvName };
+      return { file, title, folder, position: 0, duration: old?.duration ?? 0, watched, marked: watched ? true : undefined, changed, device: this.config.tvName };
     });
     const accepted = records.filter((record) => this.positions.put(record));
     if (!accepted.length) return;
+    // A mark by hand on the TV is a play in the TV's own Trakt account, at the time it was marked, also for a video
+    // that came from an addon and is not in the library. The iPad or iPhone waits for the TV to tell it.
+    // Nothing is sent when it was not accepted above, when it is unwatched, or when the TV is not signed in to Trakt.
+    if (watched && this.trakt?.isSignedIn) {
+      for (const record of accepted) {
+        const item = this.library.item(record.file) ?? itemOf(this.config.sources?.[record.file]);
+        if (item) this.trakt.marked(item, record.changed, record.duration);
+        if (this.current?.file === record.file) this.isTold = true;
+      }
+    }
     this.sendSnapshot();
     for (const link of this.links) if (link.deviceId) this.sendPositions(link, accepted);
   }
@@ -277,6 +300,17 @@ export class Hub {
   /** Tells every device whether this TV is signed in to Trakt. */
   traktChanged(): void {
     this.broadcast('trakt', { signedIn: this.trakt?.isSignedIn ?? false });
+  }
+
+  /**
+   * Asks every paired iPad or iPhone to refresh its library and Trakt history, and sends the TV app a fresh snapshot
+   * so that it redraws at once, even before any device answers. Returns how many devices were asked.
+   */
+  askRefresh(): number {
+    const links = Array.from(this.links).filter((link) => link.deviceId);
+    if (links.length) this.broadcast('refresh', {});
+    this.sendSnapshot();
+    return links.length;
   }
 
   // Pairing
@@ -331,6 +365,7 @@ export class Hub {
     this.config.devices = this.config.devices.filter((device) => device.id !== link.deviceId);
     if (!this.config.devices.length) {
       this.config.torboxKey = '';
+      this.config.stremio = [];
       this.library.clear();
       this.trakt?.signOut();
     }
@@ -338,6 +373,17 @@ export class Hub {
     this.sendSnapshot();
     const { deviceId } = link;
     for (const other of this.links) if (other.deviceId === deviceId) other.socket.close();
+  }
+
+  /** Keeps the Stremio addons the iPad or iPhone sent, so that the TV can look titles up by itself. */
+  private setStremio(addons: unknown): void {
+    if (!Array.isArray(addons)) return;
+    this.config.stremio = addons
+      .filter((addon) => addon && typeof addon.address === 'string' && typeof addon.name === 'string')
+      .slice(0, 20)
+      .map((addon) => ({ address: String(addon.address), name: String(addon.name).slice(0, 80) }));
+    this.saveConfig();
+    this.sendSnapshot();
   }
 
   private rename(name: string): void {
@@ -375,6 +421,7 @@ export class Hub {
 
   /** Remembers what the TV app is playing when it starts a video by itself. */
   playing(handoff: Handoff): void {
+    this.rememberSource(handoff);
     this.start(handoff);
   }
 
@@ -412,6 +459,7 @@ export class Hub {
       cards: this.positions.continueWatching(),
       hasKey: this.config.torboxKey !== '',
       library: this.library.version,
+      stremio: this.config.stremio ?? [],
     });
   }
 }

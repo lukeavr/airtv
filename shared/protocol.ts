@@ -39,6 +39,20 @@ export interface Handoff {
   deviceName: string;
   /** When the iPad reaches `position`, on the TV's clock. Left out when the iPad is paused. */
   playAt?: number;
+  /** Where the video came from, when its title is not in the library on the TV. */
+  source?: StreamSource;
+}
+
+/** A title or episode that a video belongs to, with the addon it was chosen from when it came from Stremio. */
+export interface StreamSource {
+  /** Such as `show:7` or `movie:5`. */
+  id: string;
+  name: string;
+  kind: 'movie' | 'show';
+  season?: number;
+  episode?: number;
+  /** The addon's own name, when the stream came from an addon. */
+  provider?: string;
 }
 
 export type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
@@ -67,6 +81,10 @@ export interface PositionRecord {
   position: number;
   duration: number;
   watched: boolean;
+  /** Marked as watched by hand, so Trakt gets a play at `changed` even if it has an older one. */
+  marked?: boolean;
+  /** The next episode to watch after a Trakt play of the one before it. AirTV's own record of it is not a play. */
+  next?: boolean;
   /** Milliseconds since 1970, on the clock of whoever sends it. */
   changed: number;
   device: string;
@@ -80,7 +98,7 @@ export type ErrorCode =
   | 'codeExpired'
   | 'badMessage';
 
-export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed';
+export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled';
 
 export interface Envelope {
   v: number;
@@ -146,4 +164,35 @@ export interface LibraryPart {
   /** The key for The Movie Database, or empty. */
   movieKey: string;
   titles: Title[];
+}
+
+/** One Stremio addon as the TV gets it. Its address is kept in the TV's database and never logged. */
+export interface StremioAddon {
+  address: string;
+  /** The name from its manifest, or empty until it has answered. */
+  name: string;
+}
+
+/** One stream a Stremio addon offers for a title. A torrent, by its hash. */
+export interface StreamOffer {
+  /** The addon's own name. */
+  addon: string;
+  /** What the addon calls the stream. */
+  title: string;
+  /** Such as "4K, HDR". */
+  quality: string;
+  seeders?: number;
+  /** The release's languages, such as flags or "Multi Audio", capped by the app. */
+  languages?: string[];
+  /** Whether the addon says this stream has subtitles. */
+  subtitles?: boolean;
+  /** In bytes. */
+  size?: number;
+  /** The torrent's hash, in lowercase hex. */
+  hash: string;
+  /** The magnet link to give to TorBox. */
+  magnet: string;
+  /** The video file inside the torrent, when the addon says which one. */
+  fileIndex?: number;
+  fileName?: string;
 }

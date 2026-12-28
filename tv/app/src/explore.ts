@@ -78,4 +78,11 @@ export class Explore {
     }
     return shelf;
   }
+
+  /** Forgets the lists that were fetched, so that the next look asks for them again. */
+  clear(): void {
+    this.shelves.clear();
+    this.genres.movie = [];
+    this.genres.show = [];
+  }
 }

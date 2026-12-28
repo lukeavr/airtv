@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The place shown beside the sidebar, or at the start on iPhone.
+/// The places of the app, along the bottom bar.
 enum LibrarySection: Hashable, CaseIterable {
-    case library, explore, continueWatching, recent, folders
+    case library, explore, continueWatching, recent, folders, settings
 
     var title: String {
         switch self {
@@ -11,6 +11,16 @@ enum LibrarySection: Hashable, CaseIterable {
         case .continueWatching: "Continue Watching"
         case .recent: "Recently added"
         case .folders: "Folders"
+        case .settings: "Settings"
+        }
+    }
+
+    /// The short name used under the bottom bar's icon.
+    var barTitle: String {
+        switch self {
+        case .continueWatching: "Watching"
+        case .recent: "Recent"
+        default: title
         }
     }
 
@@ -21,6 +31,7 @@ enum LibrarySection: Hashable, CaseIterable {
         case .continueWatching: "clock"
         case .recent: "text.line.first.and.arrowtriangle.forward"
         case .folders: "folder"
+        case .settings: "slider.horizontal.3"
         }
     }
 }
@@ -64,7 +75,15 @@ enum Watching: Identifiable {
 final class Navigation {
     var section: LibrarySection? = .library
     var path: [Route] = []
-    var showsSettings = false
+    /// Kept as a property for the rows that open Settings. It is a place in the bottom bar now.
+    var showsSettings: Bool {
+        get { section == .settings }
+        set {
+            guard newValue else { return }
+            section = .settings
+            path = []
+        }
+    }
     var watching: Watching?
     /// A video waiting for the answer about mobile data.
     var asking: (video: Video, position: Double)?
@@ -122,7 +141,6 @@ final class Navigation {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var width
     @State private var navigation = Navigation()
     private let tv = TVModel.shared
 
@@ -130,16 +148,14 @@ struct RootView: View {
         Group {
             if app.key.isEmpty {
                 WelcomeView()
-            } else if width == .regular {
-                wide
             } else {
-                stack(.library)
+                stack(navigation.section ?? .library)
             }
         }
         .environment(navigation)
         .tint(.amberLine)
         .task(id: app.key) { await app.refreshIfOld() }
-        .sheet(isPresented: $navigation.showsSettings) { SettingsView() }
+        .task { await tv.check() }
         .sheet(item: $navigation.matching) { FixTitleView(card: $0) { _ in } }
         .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
             switch watching {
@@ -157,7 +173,24 @@ struct RootView: View {
                 navigation.watching = nil
             }
         }
-        .safeAreaInset(edge: .bottom) { TVBar { tv.showsRemote = true } }
+        .safeAreaInset(edge: .bottom) {
+            if !app.key.isEmpty {
+                // The TV bar has its own space below it, above the places bar.
+                VStack(spacing: 0) {
+                    TVBar { tv.showsRemote = true }
+                    BottomBar(selected: navigation.section ?? .library) { section in
+                        // Tapping the place already on screen goes back to its first page.
+                        if section == navigation.section {
+                            navigation.path = []
+                        } else {
+                            navigation.section = section
+                            navigation.path = []
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: navigation.section) { _, _ in navigation.path = [] }
         .alert("Stream over mobile data?", isPresented: asks) {
             Button("Allow") { navigation.answer(allow: true) }
             Button("Not now", role: .cancel) { navigation.answer(allow: false) }
@@ -184,28 +217,6 @@ struct RootView: View {
         Binding(get: { navigation.asking != nil }, set: { _ in })
     }
 
-    private var wide: some View {
-        NavigationSplitView {
-            List(LibrarySection.allCases, id: \.self, selection: $navigation.section) { section in
-                Label(section.title, systemImage: section.symbol)
-            }
-            .navigationTitle("AirTV")
-            .safeAreaInset(edge: .bottom) {
-                Button { navigation.showsSettings = true } label: {
-                    Label("Settings", systemImage: "slider.horizontal.3")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 32)
-                .padding(.bottom, 12)
-            }
-        } detail: {
-            stack(navigation.section ?? .library)
-        }
-        .onChange(of: navigation.section) { navigation.path = [] }
-    }
-
     private func stack(_ section: LibrarySection) -> some View {
         NavigationStack(path: $navigation.path) {
             page(section)
@@ -224,6 +235,98 @@ struct RootView: View {
 
     @ViewBuilder
     private func page(_ section: LibrarySection) -> some View {
-        if section == .explore { ExploreView() } else { LibraryView(section: section) }
+        switch section {
+        case .explore: ExploreView()
+        case .settings: SettingsView()
+        // Each place starts with its own search text and filters.
+        default: LibraryView(section: section).id(section)
+        }
+    }
+}
+
+/// The places of the app, always along the bottom on both the iPad and the iPhone.
+private struct BottomBar: View {
+    var selected: LibrarySection
+    var select: (LibrarySection) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(LibrarySection.allCases, id: \.self) { section in
+                Button { select(section) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: section.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(height: 22)
+                        Text(section.barTitle)
+                            .font(.system(size: 10, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(section == selected ? Color.amberLine : .primary)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(section.title)
+                .accessibilityAddTraits(section == selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 62)
+        .frame(maxWidth: 560)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+}
+
+/// The search field on the iPhone, just above the bottom bar. The iPad keeps the system search field under the title.
+private struct BottomSearch: ViewModifier {
+    @Binding var text: String
+    var prompt: String
+    @Environment(\.horizontalSizeClass) private var width
+
+    func body(content: Content) -> some View {
+        if width == .compact {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                SearchBar(text: $text, prompt: prompt)
+            }
+        } else {
+            content.searchable(text: $text, prompt: prompt).autocorrectionDisabled()
+        }
+    }
+}
+
+extension View {
+    /// Puts the search field above the bottom bar on the iPhone, and under the navigation title on the iPad.
+    func bottomSearch(_ text: Binding<String>, prompt: String) -> some View { modifier(BottomSearch(text: text, prompt: prompt)) }
+}
+
+/// A search field in the same glass as the bottom bar.
+private struct SearchBar: View {
+    @Binding var text: String
+    var prompt: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .accessibilityLabel(prompt)
+            if !text.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 42)
+        .frame(maxWidth: 560)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }

@@ -1,18 +1,17 @@
 import type { AppEvent, AppReport, Card, SkipPart } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
 import { languageName } from './filters';
-import { LibraryScreens, type PlayRequest } from './library';
+import { LibraryScreens, type PlayRequest, type StreamRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
+import { type Place } from './titles';
 import { button, clock, type Direction, el, icon, moveFocus, timeLeft } from './ui';
 
-type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error';
+type Screen = 'ready' | 'pairing' | 'player' | 'next' | 'error' | 'adding' | 'streams';
 
 const SKIP = 10;
 const LONG_SKIP = 30;
 const PANEL_TIME = 5000;
-/** The skip button shows this long when nothing else does. */
-const OFFER_TIME = 10000;
 /** Seconds. The skip button goes away just before the part ends by itself. */
 const OFFER_TAIL = 2;
 const NEXT_TIME = 5 * 60 * 1000;
@@ -33,6 +32,9 @@ const PROBLEMS: Record<FailReason, string> = {
   noKey: 'Connect your iPad or iPhone once more, so the TV can use TorBox.',
   torbox: 'TorBox is not responding.',
   appClosed: 'The TV could not play this video.',
+  noCache: 'This torrent is not cached in TorBox.',
+  refused: 'TorBox did not take this torrent.',
+  cancelled: 'Adding to Torbox was cancelled.',
 };
 
 const stage = document.getElementById('stage')!;
@@ -45,11 +47,13 @@ let code: string | null = null;
 let retry: () => void = () => {};
 let problem: FailReason = 'format';
 let serviceFailed = false;
+/** What is being added to TorBox, for the adding screen. */
+let addingTitle = '';
 /** Until the library is here, or it is certain that there is none, the screen shows only the app's icon. */
 let isStarting = true;
 
 let panelOpen = false;
-let menu: 'audio' | 'subtitles' | null = null;
+let menu: 'audio' | 'subtitles' | 'skiptimes' | null = null;
 let panelTimer = 0;
 let nextTimer = 0;
 /** Where a held skip has got to. The video moves there when the button is let go. */
@@ -63,6 +67,11 @@ let partsAskedFor = '';
 let offer: SkipPart | undefined;
 let offerUntil = 0;
 let offerShown = false;
+/** An episode with a later one at The Movie Database shows Next episode even when it has no part to offer. */
+let nextOnlyOffer = false;
+/** What The Movie Database lists after this episode: `known` is false when it could not be read. */
+let nextInfo: { file: string; known: boolean; next?: Place } | undefined;
+let nextAskedFor = '';
 
 const library = new LibraryScreens(
   stage,
@@ -71,7 +80,23 @@ const library = new LibraryScreens(
     isStarting = false;
     if (screen === 'ready' && !code) draw();
   },
+  (request) => void addStream(request),
+  () => void refresh(),
 );
+
+/**
+ * Reloads the TV's library and Trakt history through the paired iPad or iPhone, with a new snapshot when it answers.
+ * The Explore lists are fetched again too, and the Movie Database title details are kept.
+ */
+async function refresh(): Promise<void> {
+  library.note = '';
+  if (screen === 'ready' && !code) draw();
+  const reply = await call(`${SERVICE}/refresh`);
+  library.refreshExplore();
+  if (screen !== 'ready' || code) return;
+  library.note = reply.returnValue && reply.devices ? '' : reply.returnValue ? 'Connect your iPad or iPhone to refresh the library.' : 'The TV service is not responding.';
+  draw();
+}
 
 // Telling the service
 
@@ -88,6 +113,7 @@ const player = new Player(document.getElementById('video')!, {
   started(position, loadTime) {
     if (player.job) report({ started: { file: player.job.file, position, loadTime } });
     void askForParts();
+    void askForNextEpisode();
     showPanel();
   },
   failed(reason) {
@@ -108,7 +134,10 @@ const player = new Player(document.getElementById('video')!, {
 
 setInterval(() => {
   if (player.status === 'playing' || player.status === 'buffering') report();
-  if (screen === 'player') drawTimes();
+  if (screen === 'player') {
+    drawTimes();
+    void askForParts();
+  }
   updateOffer();
 }, 1000);
 
@@ -119,6 +148,7 @@ function begin(handoff: Handoff): void {
   menu = null;
   skipTarget = null;
   forgetParts();
+  library.leave();
   show('player');
   player.open(handoff);
 }
@@ -140,7 +170,59 @@ function playNext(): void {
   const [following, ...rest] = player.job?.next ?? [];
   // Credits can start before the part of the video from which it counts as watched.
   if (following && offer && leadsOn(offer)) player.endEarly();
-  if (following) void openFile({ ...following, next: rest });
+  if (following) void openFile({ ...following, next: rest, ...carriedTracks() });
+}
+
+/** The tracks chosen for this video, which the next episode carries on with. A separate subtitle file belongs to this video only. */
+function carriedTracks(): { audio: number; subtitle?: string } {
+  return { audio: player.audio, subtitle: player.subtitle.startsWith('srt:') ? undefined : player.subtitle };
+}
+
+/**
+ * Plays the next episode The Movie Database lists: from TorBox when the library has it, else from the addons, where the
+ * stream of the addon playing now is taken straight away when it has one. Without any, the next video in the library plays.
+ */
+function playNextEpisode(): void {
+  const job = player.job;
+  if (!job) return;
+  const info = nextInfo?.file === job.file ? nextInfo : undefined;
+  // The Movie Database could not be read, so the library's next episode counts, as it did before.
+  if (!info?.known) return playNext();
+  const place = info.next;
+  if (!place) return;
+  const title = library.titleFor(job.file, job.source);
+  if (!title) return playNext();
+  const found = library.nextEpisode(title, place, job.file);
+  if (found) {
+    if (offer || nextOnlyOffer) player.endEarly();
+    void openFile({ file: found.file.file, title: found.file.title, folder: found.title.name, srt: found.file.srt, next: library.titles.following(found.file.file), ...carriedTracks() });
+    return;
+  }
+  if (library.canAddon(title)) {
+    // The end of the credits counts as watched while the next stream is chosen.
+    screen = 'streams';
+    if (offer || nextOnlyOffer) {
+      player.pause();
+      player.endEarly();
+    }
+    library.findStreams(title, place, undefined, { ...carriedTracks(), prefer: job.source?.provider });
+    return;
+  }
+  playNext();
+}
+
+/** Adds a stream from a Stremio addon to TorBox and starts it when the TV has its video. */
+async function addStream(request: StreamRequest): Promise<void> {
+  player.stop();
+  forgetParts();
+  addingTitle = request.title;
+  show('adding');
+  const reply = await call(`${SERVICE}/playStream`, request);
+  if (screen !== 'adding') return;
+  if (reply.returnValue && reply.handoff) return begin(reply.handoff);
+  problem = reply.reason ?? 'torbox';
+  retry = () => void addStream(request);
+  show('error');
 }
 
 function stop(): void {
@@ -149,7 +231,8 @@ function stop(): void {
 }
 
 function control({ action, value }: Control): void {
-  if (action === 'next') return playNext();
+  // The remote's Next episode goes the same way as the credits button: The Movie Database first, then TorBox or the addons.
+  if (action === 'next') return isEpisode() ? playNextEpisode() : playNext();
   if (action === 'stop') return stop();
   if (action === 'play') player.play();
   if (action === 'pause') player.pause();
@@ -189,41 +272,92 @@ function forgetParts(): void {
   partsAskedFor = '';
   offer = undefined;
   offerShown = false;
+  nextOnlyOffer = false;
+  nextInfo = undefined;
+  nextAskedFor = '';
 }
 
 async function askForParts(): Promise<void> {
   const file = player.job?.file;
-  if (!file || file === partsAskedFor) return;
+  const duration = player.duration;
+  if (!file || file === partsAskedFor || !(duration > 0)) return;
   partsAskedFor = file;
-  const reply = await call(`${SERVICE}/skips`, { file, duration: player.duration });
+  const reply = await call(`${SERVICE}/skips`, { file, duration });
   if (player.job?.file !== file || partsAskedFor !== file) return;
   parts = reply.parts ?? [];
   updateOffer();
+  if (screen === 'player' && (menu === 'skiptimes' || isOffering() !== offerShown)) {
+    drawPlayer();
+    // The skip-times menu can have opened before the times arrived; its first row takes the focus then.
+    if (menu === 'skiptimes' && !stage.querySelector('.menu')?.contains(document.activeElement)) stage.querySelector<HTMLElement>('.menu .item')?.focus();
+  }
+}
+
+/** Asks The Movie Database, through the service, whether a show has an episode after this one. */
+async function askForNextEpisode(): Promise<void> {
+  const file = player.job?.file;
+  if (!file || file === nextAskedFor) return;
+  nextAskedFor = file;
+  const reply = await call(`${SERVICE}/next`, { file });
+  if (player.job?.file !== file || nextAskedFor !== file) return;
+  nextInfo = reply.returnValue ? { file, known: !!reply.known, next: reply.next } : { file, known: false };
+  if (screen === 'player') {
+    updateOffer();
+    drawPlayer();
+  }
 }
 
 function updateOffer(): void {
   const { position } = player;
   const isPlaying = screen === 'player' && (player.status === 'playing' || player.status === 'paused');
   const now = isPlaying ? parts.filter(({ start, end }) => start <= position && position < end - OFFER_TAIL).pop() : undefined;
-  // At the very end there is only the next video to go to.
-  const next = now?.isLast && !leadsOn(now) ? undefined : now;
-  if (next !== offer) {
+  // At the very end of a movie or folder video there is only the next video to go to. An episode's credits never go away.
+  const hide = !!now?.isLast && !leadsOn(now) && !(now.kind === 'credits' && isEpisode());
+  const next = hide ? undefined : now;
+  const changed = next !== offer || (next?.kind !== offer?.kind) || (next?.start !== offer?.start);
+  if (changed) {
     offer = next;
-    offerUntil = Date.now() + OFFER_TIME;
+    offerUntil = Number.POSITIVE_INFINITY;
   }
-  if (isOffering() !== offerShown && screen === 'player') drawPlayer();
+  const info = nextInfo?.file === player.job?.file ? nextInfo : undefined;
+  const nextOnly = isPlaying && !next && isEpisode() && !!info?.known && !!info.next;
+  const nextOnlyChanged = nextOnly !== nextOnlyOffer;
+  if (nextOnlyChanged) {
+    nextOnlyOffer = nextOnly;
+    offerUntil = Number.POSITIVE_INFINITY;
+  }
+  if ((changed || nextOnlyChanged || offerShown !== isOffering()) && screen === 'player') drawPlayer();
 }
 
-const isEpisode = () => !!player.job && library.titles.isEpisode(player.job.file);
+const isEpisode = () => !!player.job && (library.titles.isEpisode(player.job.file) || player.job.source?.kind === 'show');
 
-/** The credits of an episode lead to the next one. Otherwise the next video comes only when nothing is left of this one. */
-const leadsOn = (part: SkipPart) => !!player.job?.next.length && (part.isLast || (part.kind === 'credits' && isEpisode()));
+/**
+ * The credits of an episode lead to the next one when The Movie Database lists it, and to the library's next episode when
+ * it cannot be read. Otherwise the next video comes only when nothing is left of this one.
+ */
+function leadsOn(part: SkipPart): boolean {
+  const job = player.job;
+  if (!job) return false;
+  const episode = isEpisode();
+  const info = nextInfo?.file === job.file ? nextInfo : undefined;
+  if (episode && info?.known) {
+    if (!info.next) return false;
+    return part.isLast || part.kind === 'credits';
+  }
+  return job.next.length > 0 && (part.isLast || (part.kind === 'credits' && episode));
+}
 
 const isOffering = () => !!offer && !menu && (panelOpen || Date.now() < offerUntil);
+/** Next episode without a skip part follows the panel, unlike the skip buttons. */
+const isOfferingNext = () => nextOnlyOffer && !menu && panelOpen;
 
 function takeOffer(): void {
-  if (!offer) return;
-  if (leadsOn(offer)) return playNext();
+  if (!offer) {
+    if (!nextOnlyOffer) return;
+    player.endEarly();
+    return playNextEpisode();
+  }
+  if (leadsOn(offer)) return isEpisode() ? playNextEpisode() : playNext();
   player.seek(offer.end);
   updateOffer();
   if (panelOpen) stage.querySelector<HTMLElement>('[data-id="pause"]')?.focus();
@@ -232,7 +366,7 @@ function takeOffer(): void {
 // Screens
 
 function show(next: Screen): void {
-  if (screen === 'ready' && next !== 'ready' && !library.isEmpty) library.leave();
+  if ((screen === 'ready' && next !== 'ready') || screen === 'streams') library.leave();
   screen = next;
   clearTimeout(nextTimer);
   if (next === 'next') nextTimer = window.setTimeout(stop, NEXT_TIME);
@@ -246,6 +380,18 @@ function draw(): void {
   if (screen === 'player') drawPlayer();
   if (screen === 'next') drawNext();
   if (screen === 'error') drawError();
+  if (screen === 'adding') drawAdding();
+}
+
+/** The wait while a chosen stream is added to TorBox. */
+function drawAdding(): void {
+  replace(
+    el(
+      'main',
+      'page centred',
+      el('div', 'headline', el('span', 'spinner'), el('h1', '', 'Adding to Torbox, please wait.'), el('p', '', addingTitle)),
+    ),
+  );
 }
 
 function replace(...children: (Node | string)[]): void {
@@ -355,9 +501,10 @@ function drawPlayer(): void {
     nodes.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
   }
   if (panelOpen && job && !(player.status === 'loading')) nodes.push(drawPanel(job));
-  offerShown = isOffering();
+  offerShown = isOffering() || isOfferingNext();
   if (offerShown) {
-    const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, leadsOn(offer!) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer!.kind]);
+    const label = offer ? (leadsOn(offer) ? (isEpisode() ? 'Next episode' : 'Play next') : OFFERS[offer.kind]) : 'Next episode';
+    const node = button(panelOpen ? 'offer above' : 'offer', takeOffer, label);
     node.dataset.id = 'offer';
     nodes.push(node);
   }
@@ -370,7 +517,7 @@ function drawPlayer(): void {
 }
 
 function drawPanel(job: Handoff): HTMLElement {
-  const round = (id: string, label: string, name: 'audio' | 'subtitles' | 'play' | 'pause', press: () => void) => {
+  const round = (id: string, label: string, name: 'audio' | 'subtitles' | 'skiptimes' | 'play' | 'pause', press: () => void) => {
     const node = button('round', press, icon(name));
     node.dataset.id = id;
     node.setAttribute('aria-label', label);
@@ -393,6 +540,7 @@ function drawPanel(job: Handoff): HTMLElement {
         'row',
         round('audio', 'Audio', 'audio', () => openMenu('audio')),
         round('subtitles', 'Subtitles', 'subtitles', () => openMenu('subtitles')),
+        round('skiptimes', 'Skip times', 'skiptimes', () => openMenu('skiptimes')),
         round('pause', paused ? 'Play' : 'Pause', paused ? 'play' : 'pause', () => player.toggle()),
       ),
     ),
@@ -419,7 +567,9 @@ function trackName(track: Track | undefined, index: number): string {
   return [language, track?.name, track?.format].filter(Boolean).join(', ') || `Track ${index + 1}`;
 }
 
-function drawMenu(job: Handoff, kind: 'audio' | 'subtitles'): HTMLElement {
+const SKIP_NAMES: Record<SkipPart['kind'], string> = { recap: 'Recap', intro: 'Intro', preview: 'Preview', credits: 'Credits' };
+
+function drawMenu(job: Handoff, kind: 'audio' | 'subtitles' | 'skiptimes'): HTMLElement {
   const item = (id: string, label: string, chosen: boolean, choose: () => void) => {
     const node = button(chosen ? 'item chosen' : 'item', () => {
       choose();
@@ -429,6 +579,18 @@ function drawMenu(job: Handoff, kind: 'audio' | 'subtitles'): HTMLElement {
     if (chosen) node.setAttribute('aria-current', 'true');
     return node;
   };
+  if (kind === 'skiptimes') {
+    // Read-only: the times TheIntroDB has for this video, or that it has none. Choosing a row only closes the menu.
+    const read = (id: string, label: string) => {
+      const node = button('item read', () => closeMenu(), label);
+      node.dataset.id = id;
+      return node;
+    };
+    const rows = parts.length
+      ? parts.map((part, index) => read(`skip-${index}`, `${SKIP_NAMES[part.kind]} ${clock(part.start)}–${clock(part.end)}`))
+      : [read('skip-none', 'No skip times found.')];
+    return el('div', 'menu', ...rows);
+  }
   const list: HTMLElement[] = [];
   if (kind === 'audio') {
     const known = job.tracks.audio.length ? job.tracks.audio : [undefined];
@@ -465,10 +627,10 @@ function hidePanelSoon(): void {
   }, PANEL_TIME);
 }
 
-function openMenu(kind: 'audio' | 'subtitles'): void {
+function openMenu(kind: 'audio' | 'subtitles' | 'skiptimes'): void {
   menu = kind;
   drawPlayer();
-  (stage.querySelector<HTMLElement>('.item.chosen') ?? stage.querySelector<HTMLElement>('.item'))?.focus();
+  (stage.querySelector<HTMLElement>('.item.chosen') ?? stage.querySelector<HTMLElement>('.menu .item'))?.focus();
 }
 
 function closeMenu(): void {
@@ -579,6 +741,30 @@ function otherKey(key: string, isRepeat: boolean): void {
   }
 }
 
+/** The addons' streams for the next episode are over the player. */
+function streamsKey(key: string, isRepeat: boolean): void {
+  if (key === 'ok') {
+    pressOk(isRepeat);
+    return afterStreams();
+  }
+  if (['left', 'right', 'up', 'down'].includes(key)) return library.move(key as Direction, isRepeat);
+  if (key !== 'back' || isRepeat) return;
+  // A slowly answering addon can answer after Back; the list is then closed again.
+  library.back();
+  afterStreams();
+}
+
+/** After a stream list has closed without a stream: back to the video, or to what follows when its credits counted as watched. */
+function afterStreams(): void {
+  if (screen !== 'streams' || library.showingStreams) return;
+  // Back to the video, or to what comes after it when its credits already counted as watched.
+  screen = 'player';
+  if (player.status === 'ended') {
+    if (player.job?.next.length) show('next');
+    else stop();
+  } else draw();
+}
+
 document.addEventListener('keydown', (event) => {
   const key = KEYS[event.keyCode];
   if (!key) return;
@@ -591,6 +777,7 @@ document.addEventListener('keydown', (event) => {
   }
   event.preventDefault();
   if (screen === 'player' && !code) playerKey(key);
+  else if (screen === 'streams' && !code) streamsKey(key, event.repeat);
   else otherKey(key, event.repeat);
 });
 
@@ -620,6 +807,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
     case 'snapshot':
       ({ tvName, cards } = message);
       Object.assign(library, { cards, tvName });
+      library.setAddons(message.stremio ?? []);
       if (screen === 'ready' && !code) draw();
       void library.refresh(message.library);
       break;

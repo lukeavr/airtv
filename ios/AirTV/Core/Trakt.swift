@@ -93,6 +93,9 @@ struct TraktMerge: Sendable {
     /// How long another device has to tell Trakt what was watched on it. After that, this one does.
     static let othersFirst = 10 * 60 * 1000.0
     private static let shortest = 60.0
+    /// A play that Trakt already has this close to a mark is the same play. The TV tells Trakt itself for a mark made on it,
+    /// and the two clocks can differ a little; the TV uses the same five minutes to recognise a play the iPad added first.
+    private static let sameMark = 5 * 60 * 1000.0
 
     init(_ catalogue: Catalogue) {
         self.catalogue = catalogue
@@ -155,6 +158,30 @@ struct TraktMerge: Sendable {
                 new.append(record)
             }
         }
+        // The next episode to watch after the latest play of a show, as Trakt's own Continue Watching shows it.
+        for card in catalogue.cards {
+            guard card.kind == .show, !card.isCollection, let title = card.summary?.id, card.id == title.description else { continue }
+            let prefix = "\(title.description)/"
+            var latest: (time: Double, place: TitleCard.Place)?
+            for (key, time) in state.plays where key.hasPrefix(prefix) {
+                let parts = key.dropFirst(prefix.count).split(separator: "/")
+                guard parts.count == 2, let season = Int(parts[0]), let episode = Int(parts[1]) else { continue }
+                if latest == nil || time > latest!.time { latest = (time, TitleCard.Place(season: season, episode: episode)) }
+            }
+            guard let latest else { continue }
+            let order = { (place: TitleCard.Place) in (place.season == 0 ? Int.max : place.season, place.episode) }
+            guard let next = card.places.first(where: { order($0) > order(latest.place) }) else { continue }
+            let nextItem = TraktItem(title: title, place: next)
+            if let paused = state.paused[nextItem.key], paused.time > latest.time { continue }
+            guard let video = card.version(season: next.season, episode: next.episode, positions), items[video.id]?.count == 1 else { continue }
+            let existing = card.record(season: next.season, episode: next.episode, positions)
+            // A watched episode, or one left partway, already says where the show stands.
+            if existing?.watched == true || (existing?.position ?? 0) > 0 { continue }
+            new.append(PositionRecord(
+                file: video.id.description, title: positions[video.id]?.title ?? catalogue.name(of: video), folder: video.folderName,
+                position: 0, duration: positions[video.id]?.duration ?? 0, watched: false, next: true, changed: latest.time, device: "Trakt"
+            ))
+        }
         return new
     }
 
@@ -167,19 +194,28 @@ struct TraktMerge: Sendable {
     ) -> TraktNews {
         var news = TraktNews()
         for item in files.keys {
-            guard let record = newest(item, positions), !playing.contains(record.file) else { continue }
+            guard let record = newest(item, positions), !playing.contains(record.file), record.next != true else { continue }
             // It ended, or a watched video was only looked at again.
             let isOver = record.watched && state.isOwn(item.key)
             guard record.changed > state.told[item.key] ?? 0 || isOver else { continue }
-            // Marks by hand are always told from here.
-            if record.position > 0, now - record.changed < Self.othersFirst, tellsItself(record.device) {
+            // A play, or a mark by hand, waits for the device that made it to tell Trakt itself. That keeps the TV and
+            // this device from both adding the same play; a mark made on this device is always told from here.
+            if record.position > 0 || record.marked == true, now - record.changed < Self.othersFirst, tellsItself(record.device) {
                 news.isWaiting = true
                 continue
             }
             news.told[item.key] = record.changed
             let paused = state.paused[item.key]
             if record.watched {
-                if record.changed > state.told[item.key] ?? 0, Self.isNewPlay(record, after: state.plays[item.key]) { news.plays.append(.init(item: item, time: record.changed)) }
+                if record.changed > state.told[item.key] ?? 0 {
+                    // A mark by hand is a play at the time it was marked, even when Trakt has an older play of it.
+                    // A play that Trakt already has from about that time is the same play, whoever told it.
+                    let marked = record.marked == true
+                    let alreadyPlayed = marked && state.plays[item.key].map { $0 >= record.changed - Self.sameMark } == true
+                    if !alreadyPlayed, marked || Self.isNewPlay(record, after: state.plays[item.key]) {
+                        news.plays.append(.init(item: item, time: record.changed))
+                    }
+                }
             } else if record.position >= Self.shortest, record.share < Positions.watchedShare, holdsOne(record.file) {
                 let isKnown = paused.map { $0.time >= record.changed || abs($0.share - record.share) < Self.sameShare } ?? false
                 // Something watched to the end elsewhere since then is not in progress.
@@ -197,9 +233,10 @@ struct TraktMerge: Sendable {
     }
 
     /// Watching something again counts from half its length after the last play. The end of a video can be saved several times.
+    /// A mark by hand is handled on its own in `toTrakt`.
     static func isNewPlay(_ record: PositionRecord, after last: Double?) -> Bool {
         guard let last else { return true }
-        // A mark by hand says only that it has been watched at some time.
+        // A mark by hand or a watched video that was only looked at again has no position of its own.
         guard record.position > 0 else { return false }
         return record.changed > last + max(record.duration / 2, 300) * 1000
     }

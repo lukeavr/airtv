@@ -4,6 +4,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State var session: PlayerSession
     @State private var showsControls = true
     @State private var menu: PlayerMenu?
@@ -15,8 +16,6 @@ struct PlayerView: View {
     @State private var level: (kind: PlayerGestures.Swipe, value: Double)?
 
     @State private var addsTV = false
-    /// The skip button also shows without the other controls, for a while.
-    @State private var offersSkip = false
 
     private static let skipLength = 10.0
     private let player = PlayerModel.shared
@@ -66,16 +65,23 @@ struct PlayerView: View {
         }
         .onChange(of: player.state.paused) { hideSoon() }
         .onChange(of: menu) { hideSoon() }
-        .task(id: session.skippable) {
-            offersSkip = session.skippable != nil
-            try? await Task.sleep(for: .seconds(10))
-            if !Task.isCancelled { offersSkip = false }
-        }
-        .task(id: session.phase) {
-            // Without another video, the player closes 5 seconds after the end.
-            guard session.phase == .ended, session.next == nil else { return }
+        .task(id: endKey) {
+            // Without another video, the player closes 5 seconds after the end. Starts over when
+            // The Movie Database answers or the next episode appears.
+            guard session.phase == .ended, !session.isCheckingNextEpisode, !session.canPlayNext else { return }
             try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { dismiss() }
+            if !Task.isCancelled, session.phase == .ended, !session.canPlayNext { dismiss() }
+        }
+        .stremioSheet(
+            isPresented: Binding(get: { session.nextStreams != nil }, set: { if !$0 { session.dismissNextStreams() } }),
+            id: session.nextStreams?.title, name: session.nextStreams?.name ?? "",
+            season: session.nextStreams?.place.season, episode: session.nextStreams?.place.episode,
+            preferProvider: session.nextStreams?.provider
+        ) { video in session.playNextEpisodeVideo(video) }
+        .alert("Next episode", isPresented: Binding(get: { session.nextProblem != nil }, set: { if !$0 { session.clearNextProblem() } })) {
+            Button("OK", role: .cancel) { session.clearNextProblem() }
+        } message: {
+            Text(session.nextProblem ?? "")
         }
     }
 
@@ -84,21 +90,41 @@ struct PlayerView: View {
         return showsControls || player.state.paused || menu != nil || voiceOver
     }
 
-    private var isShowingSkip: Bool { session.skippable != nil && (offersSkip || isShowingControls) }
+    /// Only the skip button shows over the video while the other controls are hidden.
+    private var isShowingSkip: Bool { session.skippable != nil || isShowingNextOnly }
+    /// Next episode without a skip part follows the rest of the player controls, unlike the skip buttons.
+    private var isShowingNextOnly: Bool { isShowingControls && session.phase == .playing && session.hasNextEpisode }
+    /// Restarts the end timer when what comes next is known or changes.
+    private var endKey: String {
+        "\(session.phase == .ended) \(session.isCheckingNextEpisode) \(session.canPlayNext)"
+    }
 
     @ViewBuilder
     private var skipButton: some View {
-        if isShowingSkip, let part = session.skippable, let label = part.label(before: session.nextKind) {
-            Button(label, systemImage: "forward.end.fill") { session.skip(part) }
-                .font(.headline)
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .foregroundStyle(.white)
-                .padding(.trailing, 28)
-                // Stays above the scrub bar.
-                .padding(.bottom, isShowingControls ? 96 : 40)
-                .transition(.opacity)
-                .accessibilityIdentifier("skip")
+        if isShowingSkip {
+            if let part = session.skippable, let label = session.skipLabel(part) {
+                Button(label, systemImage: "forward.end.fill") { session.skip(part) }
+                    .font(.headline)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .foregroundStyle(.white)
+                    .padding(.trailing, 28)
+                    // Stays above the scrub bar.
+                    .padding(.bottom, isShowingControls ? 96 : 40)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("skip")
+            } else if isShowingNextOnly {
+                Button("Next episode", systemImage: "forward.end.fill") { session.playNextEpisode() }
+                    .font(.headline)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .foregroundStyle(.white)
+                    .padding(.trailing, 28)
+                    // Stays above the scrub bar.
+                    .padding(.bottom, isShowingControls ? 96 : 40)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("skip")
+            }
         }
     }
 
@@ -113,12 +139,24 @@ struct PlayerView: View {
                 Button("Close") { dismiss() }.buttonStyle(.glass)
             }
         case .ended:
-            if let next = session.next {
-                PlayerMessage(caption: session.nextKind == .episode ? "Next episode" : "Next in this folder", text: TitleStore.shared.name(of: next)) {
-                    Button("Play next") { session.playNext() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
+            if let next = session.endedNext {
+                PlayerMessage(caption: session.endedNextIsEpisode ? "Next episode" : "Next in this folder", text: TitleStore.shared.name(of: next)) {
+                    Button("Play next") { session.playNext(next) }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
                         .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
                     Button("Close") { dismiss() }.buttonStyle(.glass)
                 }
+            } else if session.hasNextEpisode {
+                PlayerMessage(caption: "Next episode", text: session.nextEpisodeName) {
+                    Button("Play next") { session.playNextEpisode() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
+                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                }
+            } else if session.isCheckingNextEpisode {
+                VStack(spacing: 16) {
+                    ProgressView().controlSize(.large).tint(.white)
+                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                }
+                .controlSize(.large)
+                .foregroundStyle(.white)
             }
         case .opening, .playing:
             if session.isWaiting {
@@ -164,10 +202,10 @@ struct PlayerView: View {
     }
 
     private var top: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: sizeClass == .compact ? 8 : 16) {
             Button("Close", systemImage: "xmark") { dismiss() }
                 .labelStyle(.iconOnly)
-                .frame(width: 48, height: 48)
+                .frame(width: sizeClass == .compact ? 40 : 48, height: 48)
                 .contentShape(.circle)
                 .glassEffect(.clear.interactive(), in: .circle)
                 .accessibilityIdentifier("close")
@@ -177,17 +215,18 @@ struct PlayerView: View {
                 .shadow(radius: 6)
                 .frame(maxWidth: .infinity)
             HStack(spacing: 0) {
+                menuButton(.skipTimes, "Skip times", "forward.end")
                 menuButton(.audio, "Audio", "waveform")
                 menuButton(.subtitles, "Subtitles", "captions.bubble")
                 if PictureInPicture.isSupported {
                     Button("Picture in picture", systemImage: "pip.enter") { session.openSmallWindow() }
                         .labelStyle(.iconOnly)
-                        .frame(width: 52, height: 48)
+                        .frame(width: buttonWidth, height: 48)
                         .contentShape(.rect)
                 }
                 Button("Play on TV", systemImage: "tv") { menu = .playOn }
                     .labelStyle(.iconOnly)
-                    .frame(width: 52, height: 48)
+                    .frame(width: buttonWidth, height: 48)
                     .contentShape(.rect)
                     .popover(isPresented: Binding(get: { menu == .playOn }, set: { if !$0, menu == .playOn { menu = nil } })) {
                         PlayOnMenu(session: session, addTV: { addsTV = true }, done: { menu = nil })
@@ -204,7 +243,7 @@ struct PlayerView: View {
     private func menuButton(_ kind: PlayerMenu, _ title: String, _ symbol: String) -> some View {
         Button(title, systemImage: symbol) { menu = kind }
             .labelStyle(.iconOnly)
-            .frame(width: 52, height: 48)
+            .frame(width: buttonWidth, height: 48)
             .contentShape(.rect)
             .popover(isPresented: Binding(get: { menu == kind }, set: { if !$0, menu == kind { menu = nil } })) {
                 TrackMenu(session: session, kind: kind) { menu = nil }
@@ -311,9 +350,12 @@ struct PlayerView: View {
         session.togglePause()
         hideSoon()
     }
+
+    /// A little narrower on a phone in portrait, so that the title keeps its room with five buttons.
+    private var buttonWidth: CGFloat { sizeClass == .compact ? 40 : 52 }
 }
 
-private enum PlayerMenu: Equatable { case audio, subtitles, playOn }
+private enum PlayerMenu: Equatable { case skipTimes, audio, subtitles, playOn }
 
 /// Counts quick taps on one side of the video.
 private struct TapSkip {
@@ -414,7 +456,7 @@ struct ScrubBar: View {
     private func time(at x: Double, of width: Double) -> Double { min(1, max(0, x / max(1, width))) * duration }
 }
 
-/// Lists the audio tracks or subtitles.
+/// Lists the audio tracks, the subtitles, or the skip times that were found.
 private struct TrackMenu: View {
     var session: PlayerSession
     var kind: PlayerMenu
@@ -424,6 +466,31 @@ private struct TrackMenu: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 switch kind {
+                case .skipTimes:
+                    if session.isCheckingSkips {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Checking skip times…")
+                        }
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 46)
+                    } else if session.skipParts.isEmpty {
+                        Text("No skip times found.")
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 46)
+                    } else {
+                        ForEach(session.skipParts, id: \.self) { part in
+                            HStack {
+                                Text(part.kind.title)
+                                Spacer(minLength: 16)
+                                Text("\(clock(part.start))–\(clock(part.end))").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 46)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
                 case .audio:
                     ForEach(session.audioTracks) { track in
                         row(track.menuName, chosen: track.selected) { session.chooseAudio(track) }
