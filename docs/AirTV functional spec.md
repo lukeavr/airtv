@@ -197,7 +197,7 @@ AirTV sends The Movie Database only the names and years of titles, their numbers
 4. **A movie** is any other file with a year in its name or folder, or a file on its own.
 5. **Similar names go together.** Files such as “Story 1 Introduction” and “Story 2 Practice” share one card named Story, wherever they are in TorBox. Names that say nothing, such as “Clip 1”, stay in their folder. Names without a match that differ only in their numbers, or in up to 3 letters, also share a card: one letter for every 7 in the name. Each is still looked up by itself first.
 6. **Other videos,** without a year or with a full date, and with other files beside them, such as home videos, stay together as one card for their folder.
-7. **Different years never share a card,** even with the same name, season and episode. This also holds when both match the same title, and for folders and similar names. The one exception is a show whose seasons carry on as the years go up: 2019 S01 and 2020 S02 share a card, but 2008 S01 and 2018 S01 do not, and 2018 S02 then joins 2018 S01. The year can be in the name, in a date, or alone or in brackets after the episode number. Files without a year join the card whose year fits the title, or else the earliest.
+7. **Different years never share a card,** even with the same name, season and episode. This also holds when both match the same title, and for folders and similar names. The one exception is a show whose seasons carry on as the years go up: 2019 S01 and 2020 S02 share a card, but 2008 S01 and 2018 S01 do not, and 2018 S02 then joins 2018 S01. The year can be in the name, in a date, or alone or in brackets after the episode number. Files without a year join the card whose year fits the title, or else the earliest. Files that you linked to a title by hand join that card too, whatever year their names have.
 
 **Searching for the title.** AirTV tries these in order and stops at the first good match:
 
@@ -212,7 +212,15 @@ AirTV sends The Movie Database only the names and years of titles, their numbers
 
 Six titles are looked up at a time, and the library updates after every 40. Each name is looked up once, and the result is kept. After that, AirTV asks once for each title’s themes and language, for the filters.
 
-**Correcting a match.** Touch and hold a card in the Library or a search result and choose Change this title, or Find this title if it has none. Explore cards do not offer it. It opens with up to 20 suggestions that share words with the card or its file name, and a bar to search yourself. On the title’s page, the same choice is under **More**. You can also use the TorBox name. Your choice covers every file on the card and is never replaced by a new match. If you link a folder or similar names to a show, the numbers in the names become the episodes, or else the files follow in name order.
+**Correcting a match.** Touch and hold a card in the Library or a search result and choose Change this title, or Find this title if it has none. Explore cards do not offer it. It opens with up to 20 suggestions that share words with the card or its file name, and a bar to search yourself. On the title’s page, the same choice is under **More**. You can also use the TorBox name. Your choice covers every file on the card and is never replaced by a new match. Files linked by hand share one card with the files that AirTV matched to the same title by itself, on the iPad, iPhone and TV.
+
+**Episodes of files linked by hand.** A file without a usual episode number gets its place in a show from the first of these that works:
+
+1. Words such as “Season 2 Episode 3” in its name. The season can also come from its folder.
+2. A date that begins with the year, when one episode was first shown on that day.
+3. The name of one episode, as The Movie Database lists it.
+4. A number after a name, such as “Story 3 Ending”, when the season has that episode.
+5. Otherwise the files follow in name order: after the last episode of the season when the card has other episodes of it, and from episode 1 when it has none. Without a season, that is season 1.
 
 ### Which file plays
 

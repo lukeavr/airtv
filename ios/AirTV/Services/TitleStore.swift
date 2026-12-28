@@ -102,6 +102,7 @@ final class TitleStore {
             waiting = wanted.count
             guard !wanted.isEmpty else {
                 TVModel.shared.libraryChanged()
+                await listEpisodes()
                 await addThemes(database)
                 return await askTrakt(database)
             }
@@ -149,6 +150,30 @@ final class TitleStore {
             // What was not found as an episode can be looked up as a movie now.
             if problem == nil, !Task.isCancelled { lookUp() }
         }
+    }
+
+    /// Lists the episodes of shows that files were linked to by hand, so that those files find their season and episode.
+    private func listEpisodes() async {
+        var listed: [TitleID: [ListedEpisode]] = [:]
+        for id in catalogue.linked {
+            // Without an answer, the list from before stays.
+            listed[id] = matches.listed?[id]
+            guard let seasons = await details(id)?.seasons else { continue }
+            var all: [ListedEpisode]? = []
+            for season in seasons {
+                guard !Task.isCancelled else { return }
+                guard let episodes = await episodeList(id, season: season.number) else {
+                    all = nil
+                    break
+                }
+                all?.append(contentsOf: episodes.map { .init(season: season.number, number: $0.number, name: $0.name, aired: $0.aired) })
+            }
+            if let all { listed[id] = all }
+        }
+        guard !Task.isCancelled, listed != matches.listed ?? [:] else { return }
+        matches.listed = listed
+        save()
+        await arrange()
     }
 
     /// Asks once for each title what it is about and which language it was made in, for the filters. Searches do not say.
@@ -303,6 +328,7 @@ final class TitleStore {
         for key in card.keys { matches.entries[key] = .init(title: title?.id, time: .now, isChosen: true) }
         save()
         await arrange()
+        lookUp()
     }
 
     // MARK: Explore

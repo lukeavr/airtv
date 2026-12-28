@@ -152,6 +152,8 @@ struct Matches: Codable, Equatable, Sendable {
 
     var entries: [String: Entry] = [:]
     var titles: [TitleID: TitleSummary] = [:]
+    /// The episodes of shows that files were linked to by hand. Optional, because older versions did not save it.
+    var listed: [TitleID: [ListedEpisode]]?
     /// Which rules for matching found them. Better rules try everything again that nothing fitted.
     private var rules: Int?
     private static let newestRules = 3
@@ -233,17 +235,21 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     }
 
     /// Gives every file of a show an episode, and no file of anything else.
-    fileprivate mutating func arrange() {
+    fileprivate mutating func arrange(_ listed: [ListedEpisode]) {
         guard kind == .show, !isCollection else {
             for index in entries.indices { (entries[index].season, entries[index].episodes) = (nil, []) }
             return
         }
         // A folder that was linked to a show by hand has no numbers, so its files follow each other by name.
-        let loose = entries.indices.filter { entries[$0].season == nil }.sorted { Library.inOrder(entries[$0].video.title, entries[$1].video.title) }
-        var next = (entries.filter { $0.season == 1 }.flatMap(\.episodes).max() ?? 0) + 1
-        for index in loose {
-            (entries[index].season, entries[index].episodes) = (1, [next])
-            next += 1
+        let loose = entries.indices.filter { entries[$0].episodes.isEmpty }.sorted { Library.inOrder(entries[$0].video.title, entries[$1].video.title) }
+        let numbered = entries.filter { !$0.episodes.isEmpty }
+        for (said, indices) in Dictionary(grouping: loose, by: { entries[$0].season }) {
+            let season = said ?? 1
+            // Beside episodes that are known, they come after the last one there is, so that none takes the place of a real episode.
+            let hasCompany = numbered.contains { said == nil || $0.season == season }
+            let last = hasCompany ? listed.lazy.filter { $0.season == season }.map(\.number).max() ?? 0 : 0
+            let next = max(last, numbered.lazy.filter { $0.season == season }.flatMap(\.episodes).max() ?? 0) + 1
+            for (offset, index) in indices.enumerated() { (entries[index].season, entries[index].episodes) = (season, [next + offset]) }
         }
     }
 
@@ -374,6 +380,8 @@ struct Catalogue: Equatable, Sendable {
     private(set) var guesses: [String: Guess] = [:]
     /// The titles that were found in The Movie Database.
     private(set) var known: Set<TitleID> = []
+    /// Shows with files that were linked by hand and do not say their episode in the usual way. Their episodes have to be listed.
+    private(set) var linked: Set<TitleID> = []
     private var places: [FileID: (card: Int, entry: TitleCard.Entry)] = [:]
 
     init() {}
@@ -443,10 +451,19 @@ struct Catalogue: Equatable, Sendable {
             } else {
                 guesses[key] = guess
             }
+            if matches.entries[part.key]?.isChosen == true, let title = part.summary {
+                // The link says which title it is, so a year in the file's name no longer keeps it on a card of its own.
+                part.year = nil
+                if title.id.kind == .show, guess.kind == .movie {
+                    linked.insert(title.id)
+                    let place = LinkedEpisode.place(video, of: title, number: similar?.episodes.first, listed: matches.listed?[title.id] ?? [])
+                    (part.entry.season, part.entry.episodes) = place
+                }
+            }
             parts[id, default: []].append(part)
         }
         Self.gather(&parts, matches)
-        cards = parts.flatMap(Self.cards).sorted { Library.inOrder($0.name, $1.name) }
+        cards = parts.flatMap { Self.cards($0, $1, matches) }.sorted { Library.inOrder($0.name, $1.name) }
         known = Set(cards.compactMap { $0.summary?.id })
         for (index, card) in cards.enumerated() {
             for entry in card.entries { places[entry.video.id] = (index, entry) }
@@ -488,7 +505,7 @@ struct Catalogue: Equatable, Sendable {
     }
 
     /// One card, or more when the names of the files hold years that do not belong together. Files without a year join the most likely one.
-    private static func cards(_ id: String, _ parts: [Part]) -> [TitleCard] {
+    private static func cards(_ id: String, _ parts: [Part], _ matches: Matches) -> [TitleCard] {
         var parts = parts
         if parts.contains(where: { ($0.summary?.id.kind ?? $0.kind) == .show && !$0.isCollection }) {
             let starts = runs(parts.compactMap { part in part.year.map { ($0, part.entry.season ?? 1) } })
@@ -510,7 +527,7 @@ struct Catalogue: Equatable, Sendable {
             if card.isCollection, isSplit, let year { card.name += ", \(year)" }
             card.keys = Set(parts.map(\.key))
             card.entries = parts.map(\.entry)
-            card.arrange()
+            card.arrange(summary.flatMap { matches.listed?[$0.id] } ?? [])
             return card
         }
     }

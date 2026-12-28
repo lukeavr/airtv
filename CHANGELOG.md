@@ -1,5 +1,24 @@
 # Changelog
 
+## One card for titles linked by hand
+
+### What changed
+
+- Files that you linked to a movie or show with **Change this title** or **Find this title** now share one card with the files that AirTV matched to it by itself. A different year in a file’s name kept them apart before.
+- Files linked to a show go under their own season and episode, also when their names have no usual number. AirTV looks for words such as “Season 2 Episode 3”, the date it was first shown, and the episode’s name in The Movie Database. What fits nothing comes after the last episode of the season.
+- The TV shows the same cards, because it gets them from the iPad or iPhone. The TV app itself has not changed.
+
+### Test steps
+
+1. Install the iPad and iPhone app. Titles that you linked before combine by themselves.
+2. Find a show with files matched by AirTV and a file it did not match. Touch and hold the unmatched one, choose the show, and check that only one card is left, with the file under the right season and episode.
+3. Do the same with a movie. **TorBox** in its menu lists both files.
+4. Open the TV app once the iPad or iPhone has connected to it, and check the same two titles.
+
+### What has not run on a device
+
+Nothing in this change has run on an iPad, iPhone or TV. The rules tests pass.
+
 ## Episodes that are not out yet (version 12.11)
 
 ### What changed
