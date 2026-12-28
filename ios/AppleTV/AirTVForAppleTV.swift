@@ -118,7 +118,7 @@ struct RootScreen: View {
         }
         .overlay(alignment: .bottom) { NoteLine(text: navigation.note) }
         .pairingCode()
-        .fullScreenCover(isPresented: Binding(get: { playback.session != nil }, set: { if !$0, playback.session != nil { playback.stop() } })) {
+        .fullScreenCover(isPresented: Binding(get: { playback.isOpen }, set: { if !$0, playback.isOpen { playback.stop() } })) {
             PlayerScreen().environment(app).environment(navigation).preferredColorScheme(.dark).foregroundStyle(Color.words).pairingCode()
         }
         .onChange(of: app.hasLibrary) { _, has in if !has { navigation.path = [] } }

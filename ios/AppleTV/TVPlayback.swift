@@ -8,6 +8,10 @@ final class TVPlayback {
 
     /// The video on the screen. The player's screen is open while there is one.
     private(set) var session: PlayerSession?
+    /// The live channel on the screen, instead of a video.
+    private(set) var live: LiveSession?
+    /// Something is on the screen.
+    var isOpen: Bool { session != nil || live != nil }
     /// Opened, and waiting for the moment to start.
     private(set) var isStarting = false
     /// The device that this video came from.
@@ -41,6 +45,7 @@ final class TVPlayback {
 
     /// Carries on with a video from an iPad or iPhone, from the moment it gets there.
     func open(_ handoff: Message.Handoff) {
+        if let channel = TwitchChannel(file: handoff.file) { return open(channel, from: handoff.deviceName) }
         guard let id = FileID(handoff.file) else { return TVModel.shared.failed(.init(file: handoff.file, reason: "gone")) }
         let app = AppModel.shared
         app.take(link: handoff.link, for: id)
@@ -68,11 +73,31 @@ final class TVPlayback {
         }
     }
 
+    /// Plays a live channel. It has no place to meet the iPad at, so it starts as soon as it can.
+    private func open(_ channel: TwitchChannel, from device: String) {
+        work?.cancel()
+        session?.close()
+        live?.close()
+        let new = LiveSession(channel)
+        (session, live, isStarting, endedAt, origin) = (nil, new, false, nil, device)
+        let asked = Date.now
+        new.begin()
+        tell()
+        watch()
+        work = Task {
+            while new.phase == .opening, !new.isClosed, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            guard new.phase == .playing, !new.isClosed, !Task.isCancelled else { return }
+            tell()
+            TVModel.shared.started(.init(file: channel.file, position: 0, loadTime: Date.now.timeIntervalSince(asked)))
+        }
+    }
+
     /// Opens the video without playing it. `ready` waits for the right moment, and says whether to play.
     private func begin(_ new: PlayerSession, ready: @escaping @MainActor () async -> Bool) {
         work?.cancel()
         session?.close()
-        (session, isStarting, endedAt) = (new, true, nil)
+        live?.close()
+        (session, live, isStarting, endedAt) = (new, nil, true, nil)
         new.begin()
         tell()
         watch()
@@ -141,7 +166,8 @@ final class TVPlayback {
         work?.cancel()
         watcher?.cancel()
         session?.close()
-        (session, isStarting, origin) = (nil, false, nil)
+        live?.close()
+        (session, live, isStarting, origin) = (nil, nil, false, nil)
         DisplayMode.reset()
         tell()
     }
@@ -162,6 +188,16 @@ final class TVPlayback {
 
     /// A button on the remote of a paired iPad or iPhone.
     func control(_ action: String, number: Double?, text: String?) {
+        if let live {
+            switch action {
+            case "stop": stop()
+            case "live": live.open()
+            case "play": if player.state.paused { live.togglePause() }
+            case "pause": if !player.state.paused { live.togglePause() }
+            default: break
+            }
+            return tell()
+        }
         guard let session else { return }
         if action == "stop" {
             // The device carries on with this video, and tells Trakt about it from there on.
@@ -214,12 +250,13 @@ final class TVPlayback {
     }
 
     private func check() {
-        guard let session else { return }
+        guard session != nil || live != nil else { return }
         let new = read()
         if new.status != state.status || new.file != state.file || new.audio != state.audio || new.subtitle != state.subtitle || new.tracks != state.tracks
             || Date.now.timeIntervalSince(told) >= Self.tellEvery { tell() }
         // A paused video lets the screen saver start.
         UIApplication.shared.isIdleTimerDisabled = !["paused", "ended", "error"].contains(new.status)
+        guard let session else { return }
         matchNext(session)
         guard session.phase == .ended, session.nextStreams == nil else { return endedAt = nil }
         let since = endedAt ?? .now
@@ -243,6 +280,17 @@ final class TVPlayback {
 
     /// What plays, as paired devices see it.
     private func read() -> Message.State {
+        if let live {
+            let status = switch live.phase {
+            case .opening: "loading"
+            case .failed: "error"
+            case .ended: "ended"
+            case .playing: player.state.paused ? "paused" : player.state.buffering ? "buffering" : "playing"
+            }
+            return Message.State(
+                status: status, file: live.channel.file, title: live.channel.name, folder: "Twitch", position: 0, duration: 0, audio: 0, subtitle: "off", tracks: .init()
+            )
+        }
         guard let session else { return Self.idle }
         let now = player.state
         let status = switch session.phase {
@@ -275,7 +323,9 @@ final class TVPlayback {
         state = read()
         told = .now
         TVModel.shared.send(state)
-        if state.status == "error", before.status != "error", let session {
+        if state.status == "error", before.status != "error", let live {
+            TVModel.shared.failed(.init(file: live.channel.file, reason: live.failureReason))
+        } else if state.status == "error", before.status != "error", let session {
             TVModel.shared.failed(.init(file: session.video.id.description, reason: Self.reason(session.failureCode)))
         }
     }

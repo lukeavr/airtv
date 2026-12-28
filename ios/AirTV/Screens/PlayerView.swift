@@ -36,7 +36,7 @@ struct PlayerView: View {
         .overlay { if isShowingControls { controls.transition(.opacity) } }
         .overlay(alignment: .top) {
             VStack(spacing: 12) {
-                HandoffLine(session: session)
+                HandoffLine(tryAgain: { TVModel.shared.handOff(session) })
                 if let level { LevelIndicator(kind: level.kind, level: level.value) }
                 if let note = session.subtitleNote {
                     Text(note)
@@ -237,7 +237,7 @@ struct PlayerView: View {
                     .frame(width: buttonWidth, height: 48)
                     .contentShape(.rect)
                     .popover(isPresented: Binding(get: { menu == .playOn }, set: { if !$0, menu == .playOn { menu = nil } })) {
-                        PlayOnMenu(session: session, addTV: { addsTV = true }, done: { menu = nil })
+                        PlayOnMenu(play: { TVModel.shared.handOff(session) }, addTV: { addsTV = true }, done: { menu = nil })
                             .presentationCompactAdaptation(.popover)
                     }
             }

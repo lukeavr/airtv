@@ -66,6 +66,7 @@ enum Route: Hashable {
 /// What covers the library. Going between the player and the remote changes the content without closing the cover.
 enum Watching: Identifiable {
     case player(PlayerSession)
+    case live(LiveSession)
     case remote
 
     var id: Int { 0 }
@@ -190,7 +191,8 @@ struct RootView: View {
         .fullScreenCover(item: $navigation.watching, onDismiss: { tv.showsRemote = false }) { watching in
             switch watching {
             case .player(let session): PlayerView(session: session).id(ObjectIdentifier(session))
-            case .remote: RemoteView(playHere: playHere)
+            case .live(let session): LivePlayerView(session: session).id(ObjectIdentifier(session))
+            case .remote: RemoteView(playHere: playHere, playChannelHere: playHere)
             }
         }
         .onChange(of: navigation.path.map(\.kind)) { old, new in
@@ -261,6 +263,12 @@ struct RootView: View {
         navigation.watching = .player(session)
         tv.showsRemote = false
         Task { await tv.moveBack(to: session, isMoving: isMoving) }
+    }
+
+    /// A live channel starts here at the live moment, so the TV does not have to be met.
+    private func playHere(_ channel: TwitchChannel) {
+        tv.stop()
+        navigation.watching = .live(LiveSession(channel))
     }
 
     private var asks: Binding<Bool> {

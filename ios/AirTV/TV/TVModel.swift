@@ -66,6 +66,8 @@ final class TVModel {
     /// An Apple TV that was asleep needs longer to find its network again.
     private static let appleOpenLimit = 30.0
     private static let startLimit = 30.0
+    /// The TV may ask Twitch twice, and try two ways to play the stream.
+    private static let liveStartLimit = 60.0
     private static let readingAge = 0.1
     private static let volumeLife = 5.0
 
@@ -170,6 +172,9 @@ final class TVModel {
         guard let state else { return 0 }
         return state.status == "playing" ? min(state.duration, state.position + Date.now.timeIntervalSince(stateRead)) : state.position
     }
+
+    /// The live channel on the TV.
+    var channel: TwitchChannel? { state?.file.flatMap { TwitchChannel(file: $0) } }
 
     var video: Video? { state?.file.flatMap(FileID.init).flatMap { app.library.videos[$0] } }
 
@@ -479,9 +484,19 @@ final class TVModel {
         work = Task { await carry(session) }
     }
 
-    private func carry(_ session: PlayerSession) async {
+    /// Hands over a live channel. The TV asks Twitch for the stream itself, and starts at its own live moment.
+    func handOff(_ session: LiveSession) {
+        guard step == nil || step == .stayedOff else { return }
+        notice = nil
+        step = .checking
+        work = Task { await carry { try await self.move(session) } }
+    }
+
+    private func carry(_ session: PlayerSession) async { await carry { try await self.move(session) } }
+
+    private func carry(_ moving: () async throws -> Void) async {
         do {
-            try await move(session)
+            try await moving()
         } catch is CancellationError {
             // Cancelled by hand.
         } catch let refusal as HandoffPlan.Refusal {
@@ -523,19 +538,7 @@ final class TVModel {
         let isAppleTV = isAppleTV
         _ = try session.plan(forAppleTV: isAppleTV)
         let begun = Date.now
-        var woken = false
-        if isAppleTV {
-            woken = try await openAppleTV()
-        } else {
-            if !isRecognised, await !isOn() {
-                woken = true
-                try await wake()
-            }
-            try Task.checkCancellation()
-            step = .opening
-            try await openApp()
-        }
-        try Task.checkCancellation()
+        let woken = try await openTV()
         step = .loading
         // The iPad has kept playing, and the tracks may have changed meanwhile.
         let plan = try session.plan(forAppleTV: isAppleTV)
@@ -576,6 +579,40 @@ final class TVModel {
             guard state?.status == "playing" else { return }
             log("5 s later, " + Self.difference(livePosition - place - Date.now.timeIntervalSince(left)))
         }
+    }
+
+    /// Switches the TV on when it is off, and opens AirTV there. Returns whether it had to be woken.
+    private func openTV() async throws -> Bool {
+        var woken = false
+        if isAppleTV {
+            woken = try await openAppleTV()
+        } else {
+            if !isRecognised, await !isOn() {
+                woken = true
+                try await wake()
+            }
+            try Task.checkCancellation()
+            step = .opening
+            try await openApp()
+        }
+        try Task.checkCancellation()
+        return woken
+    }
+
+    private func move(_ session: LiveSession) async throws {
+        let begun = Date.now
+        let woken = try await openTV()
+        step = .loading
+        let handoff = Message.Handoff(
+            file: session.channel.file, link: "", title: session.channel.name, folder: "Twitch", position: 0, duration: 0, deviceName: ThisDevice.name
+        )
+        startingFile = handoff.file
+        connection.send("handoff", handoff)
+        guard try await waitForStart(limit: Self.liveStartLimit, changed: { false }) != nil else { return }
+        log("live channel started \(seconds(Date.now.timeIntervalSince(begun))) after the tap\(woken ? ", after waking" : "")")
+        power = .ready
+        session.movedToTV()
+        showsRemote = true
     }
 
     // MARK: Bringing a video back
@@ -709,6 +746,29 @@ final class TVModel {
         }
     }
 
+    // MARK: Twitch test
+
+    /// Opens Twitch's own app on the TV. Returns what went wrong, or nil. The TV has to be on.
+    func openTwitchApp(_ channel: TwitchChannel) async -> String? {
+        do {
+            try await openRemote()
+            if isAppleTV {
+                try await appleRemote.wake()
+                try await appleRemote.openLink("twitch://stream/\(channel.name)")
+            } else {
+                try await remote.launchTwitch(channel.name)
+            }
+            log("opened Twitch")
+            return nil
+        } catch {
+            let reason = (error as? TVError)?.summary ?? "pairing"
+            log("could not open Twitch, \(reason)")
+            if case TVError.refused("noTwitch") = error { return "Twitch is not installed on \(name)." }
+            if case TVError.refused("notOpen") = error { return "Set up “Switch on and open from here” first, in Settings, under TV." }
+            return "That did not work: \(reason)."
+        }
+    }
+
     // MARK: YouTube test
 
     enum YouTubeWay: String { case first = "way 1", second = "way 2", appOnly = "app only" }
@@ -768,7 +828,8 @@ final class TVModel {
 
     /// After a dropped connection, the TV's state shows whether the video has started.
     private func finishStart(file: String, position: Double) {
-        guard starting != nil, file == startingFile, abs(position - PlayerModel.shared.livePosition) < 10 else { return }
+        guard starting != nil, file == startingFile else { return }
+        guard TwitchChannel(file: file) != nil || abs(position - PlayerModel.shared.livePosition) < 10 else { return }
         finish(.success(Message.Started(file: file, position: position, loadTime: nil)))
     }
 
@@ -839,7 +900,10 @@ final class TVModel {
         }
     }
 
-    func seek(to position: Double) { control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1)))) }
+    func seek(to position: Double) {
+        guard channel == nil else { return }
+        control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1))))
+    }
 
     func stop(moved: Bool = false) {
         control("stop", moved ? .text("moved") : nil)
@@ -1096,6 +1160,8 @@ final class TVModel {
         case .refused(let code) where code.hasPrefix("open "): "\(name) could not open AirTV. If it no longer opens there by hand either, install it again."
         case .refused("format"): "The TV could not play this video. You can keep watching here."
         case .refused("link"), .refused("torbox"): "The TV could not reach this video at TorBox. Try again in a moment."
+        case .refused("offline"): TwitchFailure.offline.text
+        case .refused("twitch"): "Twitch did not give \(name) a stream. You can keep watching here."
         case .refused("gone"): "This video is no longer in TorBox."
         case .refused("noKey"): "The TV does not have your TorBox key. Send it from Settings."
         case .refused("notPaired"): "\(name) no longer knows this device. Forget the TV in Settings, then add it again."

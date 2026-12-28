@@ -1,5 +1,34 @@
 # Changelog
 
+## Twitch test (0.25, Apple TV 0.2, LG TV 0.10.0)
+
+### What changed
+
+- **iPhone and iPad:** Settings has a page **Twitch test**. Type a channel's name and it plays in AirTV's own player, with pause, back to live, quality, picture in picture and Play on TV. A button opens Twitch's own app on the TV, to see whether it opens at the channel.
+- **Apple TV and LG TV:** both play a channel that is handed over. The panel has only Pause and Back to live.
+- On all three, a live channel has no position or skips. It is not remembered, and nothing about it goes to Trakt. The remote on the iPhone and iPad shows Back to live instead of the skip buttons.
+- Each device asks Twitch for the stream itself, without a sign-in and in the way that Twitch's website does. Adverts stay in the stream. Twitch does not document this, so it can stop working at any time.
+- After a pause of more than 20 seconds, the stream starts again at the live moment.
+- Includes the YouTube test and the iPhone and iPad test from 0.24.
+
+### Files
+
+- New for iPhone, iPad and Apple TV: `Core/Twitch.swift`, `Services/TwitchStreams.swift`, `Player/LiveSession.swift`, `Screens/LivePlayerView.swift`, `ios/AppleTV/LiveScreen.swift`, `CoreTests/TwitchTests.swift`
+- New for the LG TV: `shared/twitch.ts`, `tv/service/src/twitch.ts`
+- `TVModel.swift`, `LGRemote.swift`, `MPVCore.swift`, `NowPlaying.swift`, `PlayOnMenu.swift`, `PlayerView.swift`, `RemoteView.swift`, `RootView.swift`, `SettingsView.swift`, `TVPlayback.swift`, `PlayerScreen.swift`, `AirTVForAppleTV.swift`, `ios/project.yml`
+- `shared/protocol.ts`, `tv/service/src/hub.ts`, `main.ts`, `tv/app/src/player.ts`, `main.ts`, `ui.ts`, `appinfo.json`
+
+### Test steps
+
+1. **iPhone and iPad:** open Settings, Twitch test, type a channel that is live and press Play.
+2. **LG TV:** tap the TV icon over the stream, and choose the TV.
+3. **Apple TV:** do the same with the Apple TV.
+4. On the remote, try Pause, Back to live, Play here and Stop.
+
+### What has not run on a device
+
+All of it. Nor has it been tried against Twitch itself, only against a stand-in.
+
 ## YouTube test (0.24)
 
 ### What changed

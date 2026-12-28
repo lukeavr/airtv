@@ -61,6 +61,8 @@ struct PlayerRequest {
     /// Empty when subtitles start switched off.
     var subtitleLanguages: String
     var paused = false
+    /// A live stream has no length, although the player counts one.
+    var isLive = false
 }
 
 /// Owns mpv. Every call to mpv runs on one queue, so the main thread never waits for it.
@@ -86,6 +88,7 @@ final class MPVCore {
     private var loadedAt = 0.0
     private var lastSample: (time: Double, position: Double)?
     private var ticks = 0
+    private var isLive = false
     private var seekStart: Double?
     /// The video chip has decoded this video, so it can again.
     private var hasUsedChip = false
@@ -108,6 +111,7 @@ final class MPVCore {
         queue.async {
             guard self.mpv != nil else { return }
             self.reset(turn)
+            self.isLive = request.isLive
             self.loadedAt = Self.now
             self.set("start", request.position > 0 ? String(request.position) : "none")
             // An exact start has to download and decode everything since the last whole picture, which takes seconds. Starting with that
@@ -306,7 +310,7 @@ final class MPVCore {
     private func tick() {
         readEvents()
         snapshot.position = number("time-pos") ?? 0
-        snapshot.duration = number("duration") ?? 0
+        snapshot.duration = isLive ? 0 : number("duration") ?? 0
         snapshot.paused = string("pause") == "yes"
         snapshot.buffering = string("paused-for-cache") == "yes"
         snapshot.ended = snapshot.startTime != nil && string("eof-reached") == "yes"

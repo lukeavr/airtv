@@ -38,6 +38,14 @@ final class LGRemote {
         _ = try await call("system.launcher/launch", request)
     }
 
+    /// Opens the TV's Twitch app and names the channel in the two ways that apps on LG TVs read. LG does not say whether Twitch reads either.
+    func launchTwitch(_ channel: String) async throws {
+        let reply = try await call("com.webos.applicationManager/listApps")
+        let apps = reply["apps"] as? [[String: Any]] ?? []
+        guard let app = apps.first(where: { ($0["title"] as? String)?.lowercased() == "twitch" })?["id"] as? String else { throw TVError.refused("noTwitch") }
+        _ = try await call("system.launcher/launch", ["id": app, "contentId": channel, "params": ["contentTarget": "https://www.twitch.tv/\(channel)"]])
+    }
+
     /// Such as Active, Active Standby or Suspend.
     func powerState() async throws -> String {
         let reply = try await call("com.webos.service.tvpower/power/getPowerState")

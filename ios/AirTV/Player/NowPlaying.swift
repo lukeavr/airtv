@@ -80,6 +80,8 @@ final class NowPlaying {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
         ]
+        // Only a live stream is shown without a length.
+        if now.duration <= 0 { info[MPNowPlayingInfoPropertyIsLiveStream] = true }
         if now.picture != nil, let picture = extras.picture { info[MPMediaItemPropertyArtwork] = picture.artwork }
         center.nowPlayingInfo = info
         center.playbackState = now.isPlaying ? .playing : .paused

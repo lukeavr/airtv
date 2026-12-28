@@ -4,6 +4,7 @@ import SwiftUI
 struct RemoteView: View {
     @Environment(\.dismiss) private var dismiss
     var playHere: (Video, Double) -> Void
+    var playChannelHere: (TwitchChannel) -> Void
     @State private var dragged: Double?
     /// How far the screen has been pulled down.
     @State private var pull = 0.0
@@ -32,7 +33,7 @@ struct RemoteView: View {
                 if let notice = tv.notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 6) }
             }
             // The TV reports once a second. In between, the position moves by itself.
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress }
+            if tv.channel == nil { TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress } }
             TimelineView(.periodic(from: .now, by: 1)) { _ in skipButton }
             buttons
             if let volume = tv.volume {
@@ -171,12 +172,18 @@ struct RemoteView: View {
 
     private var buttons: some View {
         HStack(spacing: 40) {
-            Button("Back 10 seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { tv.seek(to: tv.livePosition - 10) }
+            if tv.channel == nil {
+                Button("Back 10 seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { tv.seek(to: tv.livePosition - 10) }
+            }
             Button(isPaused ? "Play" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") { tv.control(isPaused ? "play" : "pause") }
                 .font(.system(size: 44))
                 .frame(width: 64)
                 .contentTransition(.symbolEffect(.replace))
-            Button("Forward 10 seconds", systemImage: "10.arrow.trianglehead.clockwise") { tv.seek(to: tv.livePosition + 10) }
+            if tv.channel == nil {
+                Button("Forward 10 seconds", systemImage: "10.arrow.trianglehead.clockwise") { tv.seek(to: tv.livePosition + 10) }
+            } else {
+                Button("Back to live", systemImage: "dot.radiowaves.left.and.right") { tv.control("live") }
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
@@ -189,8 +196,10 @@ struct RemoteView: View {
     /// The four controls along the bottom, always all four. Icon only, with the names kept for VoiceOver and the tests.
     private var bottomRow: some View {
         HStack(spacing: 12) {
-            audioMenu
-            subtitlesMenu
+            if tv.channel == nil {
+                audioMenu
+                subtitlesMenu
+            }
             Button("Stop", systemImage: "stop.fill") {
                 tv.stop()
                 dismiss()
@@ -199,9 +208,9 @@ struct RemoteView: View {
             .frame(width: 48, height: 48)
             .contentShape(.rect)
             Button("Play here", systemImage: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone") {
-                if let video = tv.video { playHere(video, tv.livePosition) }
+                if let channel = tv.channel { playChannelHere(channel) } else if let video = tv.video { playHere(video, tv.livePosition) }
             }
-            .disabled(tv.video == nil)
+            .disabled(tv.video == nil && tv.channel == nil)
             .accessibilityLabel("Play here")
             .frame(width: 48, height: 48)
             .contentShape(.rect)

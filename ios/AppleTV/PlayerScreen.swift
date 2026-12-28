@@ -7,6 +7,7 @@ struct PlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            if let live = playback.live { LiveScreen(session: live).id(ObjectIdentifier(live)) }
             if let session = playback.session { PlayerStage(session: session).id(ObjectIdentifier(session)) }
         }
     }

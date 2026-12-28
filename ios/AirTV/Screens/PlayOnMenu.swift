@@ -2,8 +2,10 @@ import SwiftUI
 
 /// The TV button in the player, and the list it opens.
 struct PlayOnMenu: View {
-    var session: PlayerSession
-    var addTV: () -> Void
+    /// Hands what plays here to the TV in use.
+    var play: () -> Void
+    /// Nil where a TV cannot be added.
+    var addTV: (() -> Void)?
     var done: () -> Void
     private let tv = TVModel.shared
 
@@ -13,21 +15,23 @@ struct PlayOnMenu: View {
             row(UIDevice.current.name, UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", "Playing here", chosen: true, done)
             if tv.paired != nil {
                 row(tv.name, tv.symbol, status, chosen: false) {
-                    tv.handOff(session)
+                    play()
                     done()
                 }
                 .accessibilityIdentifier("tv")
                 ForEach(tv.allPaired.filter { $0.id != tv.paired?.id }) { other in
                     row(other.name, other.symbol, other.id == tv.main?.id ? "Main TV" : other.title, chosen: false) {
                         tv.choose(other.id)
-                        tv.handOff(session)
+                        play()
                         done()
                     }
                 }
             }
-            row(tv.paired == nil ? "Add a TV" : "Add another TV", "plus", nil, chosen: false) {
-                done()
-                addTV()
+            if let addTV {
+                row(tv.paired == nil ? "Add a TV" : "Add another TV", "plus", nil, chosen: false) {
+                    done()
+                    addTV()
+                }
             }
         }
         .padding(.vertical, 8)
@@ -66,7 +70,7 @@ struct PlayOnMenu: View {
 
 /// How the handoff is going, in a line over the video.
 struct HandoffLine: View {
-    var session: PlayerSession
+    var tryAgain: () -> Void
     private let tv = TVModel.shared
 
     var body: some View {
@@ -75,7 +79,7 @@ struct HandoffLine: View {
                 if step != .stayedOff { ProgressView().tint(.white) }
                 Text(text(step))
                 if step == .stayedOff {
-                    Button("Try again") { tv.handOff(session) }
+                    Button("Try again", action: tryAgain)
                     Button("Keep watching here") { tv.cancelHandoff() }
                 } else {
                     Button("Cancel") { tv.cancelHandoff() }
