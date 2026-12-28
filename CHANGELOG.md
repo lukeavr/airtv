@@ -45,7 +45,7 @@ All of it. The rules for the places and the LG TV's button have passed their tes
 
 ### Test steps
 
-See `airtv-build-0.30-test.md`.
+See `airtv-build-0.31-devices-test.md`. Version 0.30 was never built, so all of this first comes with 0.31.
 
 ### What has not run on a device
 
