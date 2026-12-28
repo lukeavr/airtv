@@ -1,6 +1,6 @@
 # Changelog
 
-## A local library (all apps, next version)
+## A local library (0.32, Apple TV 0.7, LG TV 0.13.0)
 
 ### What changed
 
