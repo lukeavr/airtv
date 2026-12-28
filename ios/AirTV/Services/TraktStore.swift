@@ -287,6 +287,18 @@ final class TraktStore {
         guard always || isOld || state.upNextFor != state.changes else { return }
         do {
             var episodes = try await client.upNext(token)
+            // An earlier episode that was played last decides. What follows it is found as by the player's Next episode button.
+            var isComplete = true
+            let last = state.lastPlays
+            for index in episodes.indices {
+                let next = episodes[index]
+                guard let play = last[next.show], play.place.isBefore(next.place) else { continue }
+                switch await EpisodeLookup.nextResult(next.title, play.place, using: titles) {
+                case .known(let after): episodes[index] = next.overridden(by: play, after: after)
+                case .unknown: isComplete = false
+                }
+            }
+            let changed = episodes.count { $0.listed != nil }
             let known = Set(titles.catalogue.cards.compactMap { $0.summary?.id })
             // Only the newest ones fit on the shelf.
             let missing = episodes.indices.filter { !known.contains(episodes[$0].title) }.sorted { episodes[$0].time > episodes[$1].time }
@@ -294,11 +306,12 @@ final class TraktStore {
             try Task.checkCancellation()
             guard isSignedIn else { throw CancellationError() }
             if app.merge(UpNextList(episodes: episodes, read: now)) { TVModel.shared.sendUpNext() }
-            state.upNextFor = state.changes
+            // Asked again at the next sync when The Movie Database did not answer.
+            state.upNextFor = isComplete ? state.changes : nil
             let again = episodes.filter { next in
                 titles.catalogue.cards.contains { $0.summary?.id == next.title && $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
             }
-            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before")
+            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before, \(changed) carrying on after an earlier episode")
         } catch is CancellationError {
             throw CancellationError()
         } catch {

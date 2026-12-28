@@ -11,10 +11,47 @@ struct UpNextEpisode: Codable, Equatable, Hashable, Identifiable, Sendable {
     var time: Double
     /// The path of a wide picture, for a show that is not in the library.
     var backdrop: String?
+    /// What Trakt has as next, when the play that was made last says otherwise.
+    var listed: TitleCard.Place?
 
     var id: Int { show }
     var title: TitleID { TitleID(.show, show) }
     var place: TitleCard.Place { .init(season: season, episode: episode) }
+
+    /// Trakt counts on from the furthest episode. When an earlier one was played last, the show carries on after that one instead.
+    /// `after` is the episode that follows it.
+    func overridden(by play: ShowPlay, after: TitleCard.Place?) -> UpNextEpisode {
+        guard let after, play.place.isBefore(place), after.isBefore(place) else { return self }
+        var new = self
+        (new.season, new.episode, new.listed, new.time) = (after.season, after.episode, place, max(time, play.time))
+        return new
+    }
+}
+
+/// The play of a show that was made last.
+struct ShowPlay: Equatable, Sendable {
+    var place: TitleCard.Place
+    var time: Double
+}
+
+extension TitleCard.Place {
+    func isBefore(_ other: Self) -> Bool { (season, episode) < (other.season, other.episode) }
+}
+
+extension TraktState {
+    /// The last play of each show in Trakt's history, by the show's number. Specials do not say where a show has got to.
+    /// Of episodes marked at the same moment, the furthest counts.
+    var lastPlays: [Int: ShowPlay] {
+        var all: [Int: ShowPlay] = [:]
+        for (key, time) in plays where key.hasPrefix("show:") {
+            let numbers = key.dropFirst(5).split(separator: "/").compactMap { Int($0) }
+            guard numbers.count == 3, numbers[1] > 0 else { continue }
+            let new = ShowPlay(place: .init(season: numbers[1], episode: numbers[2]), time: time)
+            if let old = all[numbers[0]], old.time > time || old.time == time && new.place.isBefore(old.place) { continue }
+            all[numbers[0]] = new
+        }
+        return all
+    }
 }
 
 /// Trakt's Up Next as it was last read. The TV keeps the same list, and the newest reading wins.

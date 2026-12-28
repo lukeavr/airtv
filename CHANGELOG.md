@@ -1,5 +1,25 @@
 # Changelog
 
+## An earlier episode overrides Up Next (version 12.7)
+
+### What changed
+
+- When the last play of a show in Trakt’s history is an earlier episode than the one Up Next has, Continue Watching shows the episode after that play. With S1 E11 watched last, that is S1 E12, or S2 E1 after the end of the season, instead of S3 E4. Marks by hand count too.
+- It uses Trakt’s history rather than each device’s own, so the iPad, iPhone and TV agree.
+- Settings, Trakt, **Up Next** also says which episode Trakt has, when it is another one.
+
+### Test steps
+
+1. Pick a show that is well along in Up Next, and mark an early episode as watched. After a few seconds its card shows the episode after it.
+2. Mark the last episode of a season: the card shows the first one of the next season.
+3. Play or mark the furthest episode again: the card follows Trakt again.
+
+The TV app is the same as in version 12.6. The TV gets the result from the iPad or iPhone.
+
+### What has not run on a device
+
+The rules tests (Swift) pass against a stand-in for Trakt. Nothing here has run on a device or against the real Trakt.
+
 ## Up Next in Continue Watching (version 12.6)
 
 ### What changed

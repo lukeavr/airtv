@@ -374,6 +374,37 @@ private struct Device {
         #expect(ipad.merge.fromTrakt(state, ipad.positions, knowsNext: true).map(\.file) == ["torrent:1:1"])
     }
 
+    @Test func anEarlierEpisodePlayedLastOverridesUpNext() async throws {
+        await trakt.add("show:7/3/3", Self.at(1))
+        await trakt.add("show:7/1/11", Self.at(5))
+        await trakt.add("show:7/0/1", Self.at(6))
+        await trakt.add("show:8/1/1", Self.at(2))
+        await trakt.add("show:8/1/2", Self.at(2))
+        await trakt.add("movie:5", Self.at(9))
+        var ipad = device()
+        try await ipad.sync()
+        let last = ipad.state.lastPlays
+        #expect(last == [7: .init(place: .init(season: 1, episode: 11), time: Self.at(5)), 8: .init(place: .init(season: 1, episode: 2), time: Self.at(2))])
+        // The rest of the season, or the next season.
+        let listed = next(7, 3, 4, Self.at(1))
+        let after = listed.overridden(by: last[7]!, after: .init(season: 1, episode: 12))
+        #expect(after.place == .init(season: 1, episode: 12) && after.time == Self.at(5) && after.listed == listed.place)
+        #expect(listed.overridden(by: last[7]!, after: .init(season: 2, episode: 1)).place == .init(season: 2, episode: 1))
+        // The usual order, a last episode, and one that Trakt has further back change nothing.
+        for (place, following) in [((3, 3), (3, 4)), ((3, 9), (3, 10))] {
+            let play = ShowPlay(place: .init(season: place.0, episode: place.1), time: Self.at(5))
+            #expect(listed.overridden(by: play, after: .init(season: following.0, episode: following.1)) == listed)
+        }
+        #expect(listed.overridden(by: last[7]!, after: nil) == listed)
+        // Marked here, it counts at once, and a later play further on ends it.
+        ipad.put("torrent:1:1", 0, true, Self.at(7), marked: true)
+        try await ipad.sync()
+        #expect(ipad.state.lastPlays[7]?.place == .init(season: 1, episode: 1))
+        await trakt.add("show:7/3/4", Self.at(8))
+        try await ipad.sync()
+        #expect(ipad.state.lastPlays[7]?.place == .init(season: 3, episode: 4))
+    }
+
     private func shelf(_ ipad: Device, _ list: UpNextList) -> [String] {
         Self.catalogue.shelf(ipad.positions, list, videos: Self.library.videos).map { item in
             switch item {
