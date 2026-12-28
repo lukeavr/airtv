@@ -19,7 +19,7 @@
 
 ### What has not run on a device
 
-The crash was found by reading the code, not repeated. No crash report was available.
+The cause is inferred from the code. The crash was not reproduced, and there was no crash report to confirm it.
 
 ## Continue Watching after a Trakt play (version 12.5)
 
