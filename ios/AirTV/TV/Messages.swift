@@ -73,9 +73,12 @@ enum Message {
 
     /// Where a video that came from an addon came from. The TV uses it for skip times and the next episode.
     struct StreamSource: Codable, Equatable {
+        /// The same values as `Guess.Kind`. It is defined here so that the connection check compiles without the guessing code.
+        enum Kind: String, Codable { case movie, show }
+
         var id: String
         var name: String
-        var kind: Guess.Kind
+        var kind: Kind
         var season: Int?
         var episode: Int?
         var provider: String?

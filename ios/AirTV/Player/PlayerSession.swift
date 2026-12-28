@@ -496,7 +496,9 @@ final class PlayerSession: Identifiable {
         let titles = TitleStore.shared
         // A video added from an add-on keeps where it came from, so that the TV can find its skip times and next episode.
         let source = StremioStore.shared.source(of: video.id).map {
-            Message.StreamSource(id: $0.id, name: $0.name, kind: $0.kind, season: $0.season, episode: $0.episode, provider: $0.provider)
+            Message.StreamSource(
+                id: $0.id, name: $0.name, kind: $0.kind == .show ? .show : .movie, season: $0.season, episode: $0.episode, provider: $0.provider
+            )
         }
         return Message.Handoff(
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
