@@ -170,7 +170,7 @@ final class YouTubeRemote {
 
     private func take(_ events: [YouTubeEvent]) {
         for event in events {
-            session?.last = max(session?.last ?? 0, event.number)
+            if let last = session?.last { session?.last = max(last, event.number) }
             let before = state.status
             state.take(event)
             if ["nowPlaying", "onStateChange"].contains(event.name) { read = .now }
