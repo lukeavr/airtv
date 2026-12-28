@@ -109,7 +109,7 @@ struct SettingsPageView: View {
             case .background: BackgroundPage()
             case .dailyWallpaper: DailyWallpaperPage()
             case .playing: PlayingPage()
-            case .tv: CardForm { TVSettings() }
+            case .tv: TVSettings()
             case .library: LibraryPage()
             case .about: AboutPage()
             }

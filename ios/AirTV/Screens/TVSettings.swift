@@ -13,7 +13,7 @@ struct TVSettings: View {
     private let tv = TVModel.shared
 
     var body: some View {
-        Group {
+        CardForm {
             if tv.allPaired.count > 1 { choices }
             if let paired = tv.paired {
                 connected(paired)

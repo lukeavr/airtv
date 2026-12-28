@@ -1,5 +1,27 @@
 # Changelog
 
+## Apple TV app and a main TV (0.22, Apple TV 0.1)
+
+### What changed
+
+- **Apple TV app**, for an Apple TV 4K with tvOS 26 or later. It has the features of the LG TV app: library, Continue Watching, filters, Explore with Providers, search, Stremio addons, Trakt, skip buttons, next episode, subtitles from the web, and handoff in step with the iPad or iPhone. It takes the accent and wallpaper chosen there.
+- It plays with the same player as the iPad, so DTS, TrueHD and picture subtitles work too.
+- **Several TVs.** An iPad or iPhone can be paired with an LG TV and an Apple TV at the same time.
+- **Main TV** in Settings, TV. Each iPad and iPhone has its own. It connects to that one by itself. Another TV that was chosen by hand is used until AirTV has been away from the screen for an hour, or for four hours when a video was playing there.
+- **Watch history and Continue Watching** are kept in step with the main TV only. The exception is a video that was sent from this device to another TV: its place comes back here.
+- **TV button** at the top right of the Library and Explore, for changing the connected TV. It shows once two TVs are paired. The same menu is on the TV's name in the remote, and the player's Play on list has every TV.
+- **Switch on and open** for an Apple TV, in Settings, TV. It uses Apple's own remote control protocol, which Apple does not publish.
+
+### Files
+
+- New: `ios/AppleTV`, `Core/AppleRemoteCoding.swift`, `Core/MatchesForTV.swift`, `Core/SelfSigned.swift`, `Core/TVChoice.swift`, `TV/AppleRemote.swift`, `TV/ApplePairing.swift`, `Screens/TVMenu.swift`
+- `TVModel.swift`, `PairedTV.swift`, `TVFinder.swift`, `TVSettings.swift`, `PlayOnMenu.swift`, `RemoteView.swift`, `PlayerSession.swift`
+- `shared/protocol.ts` names the new optional fields. The LG TV app has not changed.
+
+### What has not run on a device
+
+All of it. The connection between the two apps was tested on a Mac, and the remote control protocol against a simulated Apple TV.
+
 ## Providers in Explore (0.21, TV 0.9.0)
 
 ### What changed

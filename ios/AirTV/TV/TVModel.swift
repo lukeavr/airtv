@@ -442,6 +442,8 @@ final class TVModel {
                 if Task.isCancelled || isRecognised { break }
                 if (try? await recognise()) != nil { break }
             }
+            // Whoever cancelled this goes on by itself, perhaps with another TV.
+            if Task.isCancelled { return }
             reconnecting = nil
             isReconnecting = false
             if !isRecognised {
