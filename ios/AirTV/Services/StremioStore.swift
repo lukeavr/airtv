@@ -63,9 +63,22 @@ final class StremioStore {
         var episode: Int?
         /// The addon's own name, as it was when the stream was chosen.
         var provider: String
+
+        var showPlace: ShowPlace? {
+            guard let id = TitleID(id), id.kind == .show, let season, let episode else { return nil }
+            return ShowPlace(show: id.number, season: season, episodes: [episode])
+        }
     }
 
     func source(of file: FileID) -> Source? { sources[file.description] }
+
+    /// The addon that the show's last video from an addon came from, so that its next episode can come from there too.
+    func provider(for show: TitleID) -> String? {
+        let positions = AppModel.shared.positions
+        return sources.filter { $0.value.id == show.description }.max {
+            (positions.records[$0.key]?.changed ?? 0, $0.key) < (positions.records[$1.key]?.changed ?? 0, $1.key)
+        }?.value.provider
+    }
 
     /// Remembers where a video came from, once it is in the library.
     private func remember(_ source: Source?, for file: FileID) {

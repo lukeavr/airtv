@@ -47,6 +47,8 @@ enum Route: Hashable {
     case files(String, TitleCard.Place?)
     case section(LibrarySection)
     case explore(ExploreList)
+    /// What Trakt answered for Up Next.
+    case upNext
 
     /// For the problem report, without any names.
     var kind: String {
@@ -57,6 +59,7 @@ enum Route: Hashable {
         case .files: "files"
         case .section: "section"
         case .explore: "explore"
+        case .upNext: "up next"
         }
     }
 }
@@ -228,6 +231,7 @@ struct RootView: View {
                     case .files(let id, let place): FilesView(id: id, place: place)
                     case .section(let section): page(section)
                     case .explore(let list): ExploreListView(list: list)
+                    case .upNext: UpNextView()
                     }
                 }
         }

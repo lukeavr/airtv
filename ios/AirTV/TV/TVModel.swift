@@ -199,6 +199,7 @@ final class TVModel {
         read(welcome.state)
         remember { ($0.name, $0.trakt) = (welcome.tvName, welcome.trakt) }
         sendPositions()
+        sendUpNext()
         if !welcome.hasKey { sendKey() }
         // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
         if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
@@ -223,6 +224,12 @@ final class TVModel {
     func sendAllPositions() {
         remember { $0.synced = nil }
         sendPositions()
+    }
+
+    /// Sends Trakt's Up Next, so that the TV shows the same Continue Watching.
+    func sendUpNext() {
+        guard isRecognised, app.upNext.read > 0 else { return }
+        connection.send("upnext", app.upNext)
     }
 
     /// Sends the library when the TV has another one. The TV keeps it, and then works by itself.
@@ -731,6 +738,9 @@ final class TVModel {
         case "positions":
             guard let records = TVConnection.body(Message.Positions.self, data)?.records else { return }
             if app.merge(records), !isPlaying { TraktStore.shared.sync(after: 10) }
+        case "upnext":
+            // From another iPad or iPhone, or a show removed from Continue Watching on the TV.
+            if let list = TVConnection.body(UpNextList.self, data) { app.merge(list) }
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }

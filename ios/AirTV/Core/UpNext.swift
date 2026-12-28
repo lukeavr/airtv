@@ -1,0 +1,124 @@
+import Foundation
+
+/// The next episode of a show that Trakt lists in Up Next, which is also what its own Continue Watching shelf uses.
+struct UpNextEpisode: Codable, Equatable, Hashable, Identifiable, Sendable {
+    /// The show's number in The Movie Database.
+    var show: Int
+    var name: String
+    var season: Int
+    var episode: Int
+    /// When an episode of the show was last watched, in milliseconds since 1970.
+    var time: Double
+    /// The path of a wide picture, for a show that is not in the library.
+    var backdrop: String?
+
+    var id: Int { show }
+    var title: TitleID { TitleID(.show, show) }
+    var place: TitleCard.Place { .init(season: season, episode: episode) }
+}
+
+/// Trakt's Up Next as it was last read. The TV keeps the same list, and the newest reading wins.
+struct UpNextList: Codable, Equatable, Sendable {
+    /// Nil until Trakt has answered once. AirTV then works out the next episodes itself.
+    var episodes: [UpNextEpisode]?
+    /// Milliseconds since 1970.
+    var read = 0.0
+    /// Shows removed from Continue Watching, with the time their entry had. A later play brings the show back.
+    var hidden: [String: Double] = [:]
+
+    /// The episodes to show, without the ones removed by hand. Nil when nothing is known.
+    var shown: [UpNextEpisode]? { episodes?.filter { $0.time > hidden["\($0.show)"] ?? -1 } }
+
+    mutating func hide(_ show: Int) {
+        guard let entry = episodes?.first(where: { $0.show == show }) else { return }
+        hidden["\(show)"] = max(entry.time, hidden["\(show)"] ?? 0)
+    }
+
+    /// Takes in a reading, or what another device knows. Returns whether anything changed.
+    @discardableResult
+    mutating func merge(_ other: UpNextList) -> Bool {
+        let before = self
+        if other.read > read { (episodes, read) = (other.episodes, other.read) }
+        hidden.merge(other.hidden) { max($0, $1) }
+        let shows = Set((episodes ?? []).map { "\($0.show)" })
+        hidden = hidden.filter { shows.contains($0.key) }
+        return self != before
+    }
+}
+
+/// One card of Continue Watching.
+enum ShelfItem: Equatable, Identifiable, Sendable {
+    /// A video in the library: one that was started, or the next episode of a show.
+    case video(Video, isNext: Bool)
+    /// The next episode of a show, when the library does not have it.
+    case missing(UpNextEpisode)
+
+    var id: String {
+        switch self {
+        case .video(let video, _): video.id.description
+        case .missing(let episode): "next:\(episode.show)"
+        }
+    }
+
+    var video: Video? { if case .video(let video, _) = self { video } else { nil } }
+}
+
+/// The episodes that a file holds.
+struct ShowPlace: Equatable, Sendable {
+    var show: Int
+    var season: Int
+    var episodes: [Int]
+}
+
+extension Catalogue {
+    func showPlace(of file: FileID) -> ShowPlace? {
+        guard let card = card(for: file), !card.isCollection, let id = card.summary?.id, id.kind == .show,
+              let entry = entry(for: file), let season = entry.season, !entry.episodes.isEmpty else { return nil }
+        return ShowPlace(show: id.number, season: season, episodes: entry.episodes)
+    }
+
+    /// Continue Watching: what was started, and the next episode of each show from Trakt's Up Next. Each show has one card, for
+    /// whatever happened last. `source` knows videos from addons that the library could not match. The TV has the same rules in titles.ts.
+    func shelf(
+        _ positions: Positions, _ upNext: UpNextList, videos: [FileID: Video], source: (FileID) -> ShowPlace? = { _ in nil }
+    ) -> [ShelfItem] {
+        let find = { (records: [PositionRecord]) in
+            continuing(records.compactMap { FileID($0.file).flatMap { videos[$0] } }, positions)
+        }
+        guard let episodes = upNext.shown else {
+            // Without Trakt's list, AirTV's own next episodes count.
+            return find(positions.continueWatching).map { .video($0, isNext: positions[$0.id]?.next == true) }
+        }
+        func place(_ file: FileID) -> ShowPlace? { showPlace(of: file) ?? source(file) }
+        let wanted = Dictionary(episodes.map { ($0.show, $0) }) { first, _ in first }
+
+        // Trakt hears of an episode a moment after it was finished here.
+        var finished: Set<Int> = []
+        for record in positions.records.values where record.watched {
+            guard let file = FileID(record.file), let known = place(file), let next = wanted[known.show], record.changed > next.time else { continue }
+            if known.season == next.season, known.episodes.contains(next.episode) { finished.insert(known.show) }
+        }
+
+        var found: [(item: ShelfItem, time: Double)] = []
+        var started: Set<Int> = []
+        for video in find(positions.started) {
+            let time = positions[video.id]?.changed ?? 0
+            if let known = place(video.id) {
+                if started.contains(known.show) { continue }
+                if let next = wanted[known.show], !finished.contains(known.show), next.time > time,
+                   known.season != next.season || !known.episodes.contains(next.episode) { continue }
+                started.insert(known.show)
+            }
+            found.append((.video(video, isNext: false), time))
+        }
+        var cards: [Int: [TitleCard]] = [:]
+        for card in self.cards where !card.isCollection {
+            if let id = card.summary?.id, id.kind == .show, wanted[id.number] != nil { cards[id.number, default: []].append(card) }
+        }
+        for next in wanted.values where !started.contains(next.show) && !finished.contains(next.show) {
+            let video = cards[next.show]?.lazy.compactMap { $0.version(season: next.season, episode: next.episode, positions) }.first
+            found.append((video.map { .video($0, isNext: true) } ?? .missing(next), next.time))
+        }
+        return found.sorted { ($0.time, $1.item.id) > ($1.time, $0.item.id) }.prefix(Positions.continueLimit).map(\.item)
+    }
+}

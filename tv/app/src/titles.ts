@@ -1,10 +1,15 @@
-import type { Card, Watched } from '../../../shared/internal';
+import type { Card, NextCard, Watched } from '../../../shared/internal';
 import type { FileRef, Title, TitleFile } from '../../../shared/protocol';
 
 export interface Place {
   season: number;
   episode: number;
 }
+
+/** One card of Continue Watching: a video that was started, or the next episode of a show, with its file when the library has it. */
+export type ShelfItem = { card: Card } | { next: NextCard; known?: { title: Title; file: TitleFile } };
+
+const SHELF = 20;
 
 /** What a mark as watched is meant for: an episode, everything up to it, a season or everything. */
 export type Range = { place: Place } | { upTo: Place } | { season: number } | 'all';
@@ -192,6 +197,52 @@ export class Titles {
       if (seen.length) last.push({ title, time: Math.max(...seen.map(({ changed }) => changed)) });
     }
     return last.sort((a, b) => b.time - a.time).slice(0, count).map(({ title }) => title);
+  }
+
+  /** The show's number in The Movie Database. A year can follow it, on a card of its own. */
+  private show(title: Title): number | undefined {
+    return title.kind === 'show' ? Number(/^show:(\d+)(?:@\d+)?$/.exec(title.id)?.[1]) || undefined : undefined;
+  }
+
+  /**
+   * Continue Watching: what was started, and the next episode of each show from Trakt's Up Next. Each show has one card, for
+   * whatever happened last. The iPad app has the same rules in UpNext.swift.
+   */
+  shelf(cards: Card[], upNext?: NextCard[]): ShelfItem[] {
+    const started = this.continuing(cards);
+    if (!upNext) return started.map((card) => ({ card }));
+    const shows = new Map<number, Title[]>();
+    for (const title of this.list) {
+      const number = this.show(title);
+      if (number) shows.set(number, [...(shows.get(number) ?? []), title]);
+    }
+    const wanted = new Map<number, NextCard>();
+    for (const next of upNext) {
+      // Trakt hears of an episode a moment after it was finished here.
+      const isFinished = shows.get(next.show)?.some((title) =>
+        this.versions(title, next).some(({ file }) => this.watched[file]?.watched && this.watched[file].changed > next.time));
+      if (!isFinished) wanted.set(next.show, next);
+    }
+    const all: { item: ShelfItem; time: number }[] = [];
+    const seen = new Set<number>();
+    for (const card of started) {
+      const known = this.of(card.file);
+      const number = known && this.show(known.title);
+      if (known && number) {
+        if (seen.has(number)) continue;
+        const next = wanted.get(number);
+        const isSame = next && known.file.season === next.season && known.file.episodes?.includes(next.episode);
+        if (next && !isSame && next.time > card.changed) continue;
+        seen.add(number);
+      }
+      all.push({ item: { card }, time: card.changed });
+    }
+    wanted.forEach((next, number) => {
+      if (seen.has(number)) return;
+      const title = shows.get(number)?.find((other) => this.versions(other, next).length);
+      all.push({ item: { next, known: title && { title, file: this.version(title, next) } }, time: next.time });
+    });
+    return all.sort((a, b) => b.time - a.time).slice(0, SHELF).map(({ item }) => item);
   }
 
   /** Each movie or show once. A file that was started is left out once another version of it was watched later. */

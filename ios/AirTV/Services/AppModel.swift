@@ -34,6 +34,8 @@ final class AppModel {
     // MARK: Watching
 
     private(set) var positions = SavedFile<Positions>("positions").load() ?? Positions()
+    /// Trakt's Up Next, which decides the next episodes in Continue Watching.
+    private(set) var upNext = SavedFile<UpNextList>("up-next").load() ?? UpNextList()
     private(set) var folderTracks = SavedFile<[String: FolderTracks]>("tracks").load() ?? [:]
     private var links: [FileID: (link: String, time: Date)] = [:]
     private static let linkLife: TimeInterval = (2 * 60 + 45) * 60
@@ -93,6 +95,8 @@ final class AppModel {
         searchIndex = nil
         positions = Positions()
         SavedFile<Positions>("positions").delete()
+        upNext = UpNextList()
+        SavedFile<UpNextList>("up-next").delete()
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
         TitleStore.shared.clear()
@@ -219,9 +223,11 @@ final class AppModel {
 
     // MARK: Positions
 
-    var continueWatching: [Video] {
-        TitleStore.shared.catalogue.continuing(positions.continueWatching.compactMap { FileID($0.file).flatMap { library.videos[$0] } }, positions)
+    var continueWatching: [ShelfItem] {
+        TitleStore.shared.catalogue.shelf(positions, upNext, videos: library.videos) { StremioStore.shared.source(of: $0)?.showPlace }
     }
+
+    func isContinuing(_ video: Video) -> Bool { continueWatching.contains { $0.video == video } }
 
     func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
         positions.put(PositionRecord(
@@ -249,10 +255,34 @@ final class AppModel {
     }
 
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
+    /// A next episode that has been watched before keeps its mark.
     func removeFromContinueWatching(_ video: Video) {
+        if let show = TitleStore.shared.catalogue.showPlace(of: video.id)?.show ?? StremioStore.shared.source(of: video.id)?.showPlace?.show { hideNext(show) }
         let card = TitleStore.shared.catalogue.card(for: video.id)
         let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
         mark(all.filter { video in positions[video.id].map { !$0.watched && ($0.position > 0 || $0.next == true) } ?? false }, watched: false)
+    }
+
+    /// Leaves a show out of Continue Watching until another episode of it is played. Nothing changes on Trakt.
+    func hideNext(_ show: Int) {
+        var new = upNext
+        new.hide(show)
+        if merge(new) { TVModel.shared.sendUpNext() }
+    }
+
+    /// Takes in Trakt's Up Next, or the list that the TV has. Returns whether any of it was new.
+    @discardableResult
+    func merge(_ list: UpNextList) -> Bool {
+        guard upNext.merge(list) else { return false }
+        SavedFile<UpNextList>("up-next").save(upNext)
+        return true
+    }
+
+    /// The account on this device has changed. The TV forgets the list too.
+    func forgetUpNext() {
+        guard upNext != UpNextList() else { return }
+        merge(UpNextList(read: Self.now))
+        TVModel.shared.sendUpNext()
     }
 
     /// Takes in what the TV, another device or Trakt knows. Returns whether any of it was new.

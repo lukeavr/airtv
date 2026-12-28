@@ -1,17 +1,25 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Title } from './protocol';
+import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Title, UpNextEpisode } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[] }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[]; upNext?: NextCard[] }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff }
   | { event: 'control'; control: Control };
+
+/** The next episode of a show, for Continue Watching. */
+export interface NextCard extends UpNextEpisode {
+  /** The addon that the show's last video from an addon came from. */
+  provider?: string;
+}
 
 /** One Continue Watching card. */
 export interface Card extends FileRef {
   folder: string;
   position: number;
   duration: number;
+  /** Milliseconds since 1970. */
+  changed: number;
   /** The next episode after a play added on another device, not watched here yet. */
   next?: boolean;
 }

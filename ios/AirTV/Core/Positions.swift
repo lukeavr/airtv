@@ -27,7 +27,7 @@ struct Positions: Codable, Equatable, Sendable {
 
     static let watchedShare = 0.9
     private static let continueAfter = 60.0
-    private static let continueLimit = 20
+    static let continueLimit = 20
     private static let keepMissingFor = 90 * 24 * 60 * 60 * 1000.0
 
     subscript(id: FileID) -> PositionRecord? { records[id.description] }
@@ -44,6 +44,11 @@ struct Positions: Codable, Equatable, Sendable {
         if let old = records[record.file], old.changed >= record.changed { return false }
         records[record.file] = record
         return true
+    }
+
+    /// What was started and not finished, the newest first, without the next episodes that AirTV worked out itself.
+    var started: [PositionRecord] {
+        records.values.filter { !$0.watched && $0.position >= Self.continueAfter }.sorted { $0.changed > $1.changed }
     }
 
     var continueWatching: [PositionRecord] {

@@ -174,8 +174,14 @@ struct TraktClient: Sendable {
             var paused_at: String?
         }
 
+        struct Shows: Decodable {
+            var hidden_at: String?
+            var dropped_at: String?
+        }
+
         var movies: Times
         var episodes: Times
+        var shows: Shows?
     }
 
     private struct Numbers: Decodable { var tmdb: Int? }
@@ -226,6 +232,7 @@ struct TraktClient: Sendable {
         let now = try await get(Activities.self, "sync/last_activities", token: token)
         let plays = "\(now.movies.watched_at ?? "") \(now.episodes.watched_at ?? "")"
         let paused = "\(now.movies.paused_at ?? "") \(now.episodes.paused_at ?? "")"
+        state.showsChanged = "\(now.shows?.hidden_at ?? "") \(now.shows?.dropped_at ?? "")"
         let hasNewPlays = everything || plays != state.playsChanged
         if hasNewPlays {
             var new = everything ? [:] : state.plays
@@ -257,6 +264,45 @@ struct TraktClient: Sendable {
             }
             if entries.isEmpty || !everything && !isNew { return }
         }
+    }
+
+    private struct Next: Decodable {
+        struct Show: Decodable {
+            var title: String?
+            var ids: Numbers
+        }
+
+        struct Progress: Decodable {
+            var last_watched_at: String?
+            var next_episode: Episode?
+        }
+
+        var show: Show
+        var progress: Progress
+
+        var episode: UpNextEpisode? {
+            guard let number = show.ids.tmdb, let next = progress.next_episode else { return nil }
+            return UpNextEpisode(
+                show: number, name: show.title ?? "", season: next.season, episode: next.number, time: TraktClient.time(progress.last_watched_at) ?? 0
+            )
+        }
+    }
+
+    private static let upNextPage = 100
+    private static let upNextPages = 10
+
+    /// The next episode of every show being watched. Trakt's own apps ask the same question for their Continue Watching shelf.
+    func upNext(_ token: String) async throws -> [UpNextEpisode] {
+        var (all, shows): ([UpNextEpisode], Set<Int>) = ([], [])
+        // Trakt does not say how many pages there are, so reading stops at an empty one.
+        for page in 1...Self.upNextPages {
+            let entries = try await get(
+                [Lossy<Next>].self, "sync/progress/up_next_nitro", ["intent": "continue", "page": "\(page)", "limit": "\(Self.upNextPage)"], token: token
+            )
+            if entries.isEmpty { break }
+            for next in entries.compactMap({ $0.value?.episode }) where shows.insert(next.show).inserted { all.append(next) }
+        }
+        return all
     }
 
     // MARK: Telling Trakt

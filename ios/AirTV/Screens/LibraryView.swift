@@ -136,7 +136,7 @@ struct LibraryView: View {
                 ContentUnavailableView("Nothing to continue yet", systemImage: "clock")
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 20, alignment: .top)], spacing: 24) {
-                    ForEach(watching) { ContinueCard(video: $0) }
+                    ForEach(watching) { ShelfCard(item: $0) }
                 }
             }
         case .recent:
@@ -154,7 +154,7 @@ struct LibraryView: View {
                 Text("Continue Watching").font(.title2.bold())
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(watching) { ContinueCard(video: $0).frame(width: width == .regular ? 280 : 240) }
+                        ForEach(watching) { ShelfCard(item: $0).frame(width: width == .regular ? 280 : 240) }
                     }
                 }
                 .scrollIndicators(.hidden)
@@ -362,7 +362,7 @@ private struct VideoMenu: ViewModifier {
                 } else {
                     Button("Mark as watched", systemImage: "checkmark.circle") { app.mark(video, watched: true) }
                 }
-                if app.continueWatching.contains(video) {
+                if app.isContinuing(video) {
                     Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }
                 Button("Show original file name", systemImage: "doc") { showsFileName = true }

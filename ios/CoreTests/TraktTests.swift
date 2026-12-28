@@ -18,6 +18,9 @@ private actor StandIn {
     private var changes = 0
     var clock = 0.0
     var refusal: TraktReply?
+    /// What Up Next answers: the show, its season, its episode and when it was last watched.
+    private var upNext: [(show: Int, season: Int, episode: Int, time: Double)] = []
+    private var dropped = 0
 
     func set(clock: Double) { self.clock = clock }
     func refuse(_ reply: TraktReply?) { refusal = reply }
@@ -31,6 +34,8 @@ private actor StandIn {
         (next, changes) = (next + 1, changes + 1)
     }
     func forgetAsked() { asked = [] }
+    func setUpNext(_ list: [(show: Int, season: Int, episode: Int, time: Double)]) { upNext = list }
+    func drop() { dropped += 1 }
 
     private func reply(_ value: Any, _ status: Int = 200) -> TraktReply {
         TraktReply(status: status, data: try! JSONSerialization.data(withJSONObject: value))
@@ -54,7 +59,7 @@ private actor StandIn {
         switch request.path {
         case "sync/last_activities":
             let time = ["watched_at": "\(changes)", "paused_at": "\(changes)"]
-            return reply(["movies": time, "episodes": time])
+            return reply(["movies": time, "episodes": time, "shows": ["hidden_at": NSNull(), "dropped_at": "\(dropped)"] as [String: Any]])
         case "sync/history/movies", "sync/history/episodes":
             let isMovies = request.path.hasSuffix("movies")
             let page = Int(request.query["page"]!)!
@@ -62,6 +67,18 @@ private actor StandIn {
             // Pages are shorter than asked for, which Trakt allows itself.
             let some = all.dropFirst((page - 1) * 2).prefix(2)
             return reply(some.map { describe($0.item).merging(["id": $0.id, "watched_at": TraktClient.text($0.time)]) { a, _ in a } })
+        case "sync/progress/up_next_nitro":
+            guard request.query["intent"] == "continue" else { return TraktReply(status: 400) }
+            // Two to a page. A finished show has no next episode, and some shows have no number in The Movie Database.
+            let odd: [[String: Any]] = [
+                ["show": ["title": "Done", "ids": ["tmdb": 70]], "progress": ["last_watched_at": TraktClient.text(1), "next_episode": NSNull()] as [String: Any]],
+                ["show": ["title": "No number", "ids": ["trakt": 5]], "progress": ["next_episode": ["season": 1, "number": 1]]],
+            ]
+            let all = odd + upNext.map { next in
+                ["show": ["title": "Show \(next.show)", "ids": ["tmdb": next.show]],
+                 "progress": ["last_watched_at": TraktClient.text(next.time), "next_episode": ["season": next.season, "number": next.episode, "title": "A"] as [String: Any]] as [String: Any]]
+            }
+            return reply(Array(all.dropFirst((Int(request.query["page"]!)! - 1) * 2).prefix(2)))
         case "sync/playback":
             return reply(paused.map { describe($0.key).merging(["id": $0.value.id, "progress": $0.value.progress, "paused_at": TraktClient.text($0.value.time)]) { a, _ in a } })
         case "sync/history":
@@ -138,12 +155,9 @@ private struct Device {
     private static let start = 1_700_000_000_000.0
     private static func at(_ hours: Double) -> Double { start + hours * hour }
 
-    private static let catalogue: Catalogue = {
+    private static let library: Library = {
         func file(_ id: Int, _ name: String, _ size: Int64 = 1_000_000_000) -> Download.File { .init(id: id, path: name, size: size) }
-        func summary(_ id: TitleID, _ name: String) -> TitleSummary {
-            .init(id: id, name: name, originalName: name, overview: "", genres: [], popularity: 1)
-        }
-        let library = Library([
+        return Library([
             Download(kind: .torrent, id: 1, name: "Sea.Life.S01", added: .now, ready: true, files: [
                 file(1, "Sea.Life.S01/Sea.Life.S01E01.mkv"), file(2, "Sea.Life.S01/Sea.Life.S01E02.mkv"), file(3, "Sea.Life.S01/Sea.Life.S01E03E04.mkv"),
             ]),
@@ -151,6 +165,12 @@ private struct Device {
             Download(kind: .torrent, id: 3, name: "Garden.Route.2019.2160p.mkv", added: .now, ready: true, files: [file(1, "Garden.Route.2019.2160p.mkv", 9_000_000_000)]),
             Download(kind: .torrent, id: 4, name: "Party.mkv", added: .now, ready: true, files: [file(1, "Party.mkv")]),
         ])
+    }()
+
+    private static let catalogue: Catalogue = {
+        func summary(_ id: TitleID, _ name: String) -> TitleSummary {
+            .init(id: id, name: name, originalName: name, overview: "", genres: [], popularity: 1)
+        }
         var matches = Matches()
         for (key, id, name) in [("show:sea life:", TitleID(.show, 7), "Sea Life"), ("movie:garden route:2019", TitleID(.movie, 5), "Garden Route")] {
             matches.titles[id] = summary(id, name)
@@ -323,6 +343,112 @@ private struct Device {
         await trakt.add("show:7/1/2", Self.at(3))
         try await ipad.sync(everything: true)
         #expect(ipad.positions.continueWatching.isEmpty)
+    }
+
+    @Test func readsUpNext() async throws {
+        await trakt.setUpNext([(7, 1, 2, Self.at(1)), (8, 2, 5, Self.at(2)), (9, 1, 1, Self.at(3))])
+        let ipad = device()
+        let found = try await ipad.client.upNext("good")
+        #expect(found.map(\.show) == [7, 8, 9] && found[1] == UpNextEpisode(show: 8, name: "Show 8", season: 2, episode: 5, time: Self.at(2)))
+        // Reading goes on until an empty page.
+        #expect(await trakt.asked.count == 4)
+        await #expect(throws: TraktFailure.signedOut) { try await ipad.client.upNext("old") }
+    }
+
+    @Test func droppingAShowChangesUpNext() async throws {
+        var ipad = device()
+        try await ipad.sync()
+        let before = ipad.state.changes
+        try await ipad.sync()
+        #expect(ipad.state.changes == before)
+        await trakt.drop()
+        try await ipad.sync()
+        #expect(ipad.state.changes != before)
+    }
+
+    @Test func upNextReplacesTheOwnNextEpisode() async throws {
+        await trakt.add("show:7/1/1", Self.at(1))
+        let ipad = device()
+        var state = ipad.state
+        try await ipad.client.update(&state, "good", everything: true)
+        #expect(ipad.merge.fromTrakt(state, ipad.positions, knowsNext: true).map(\.file) == ["torrent:1:1"])
+    }
+
+    private func shelf(_ ipad: Device, _ list: UpNextList) -> [String] {
+        Self.catalogue.shelf(ipad.positions, list, videos: Self.library.videos).map { item in
+            switch item {
+            case .video(let video, let isNext): video.id.description + (isNext ? " next" : "")
+            case .missing(let next): "missing \(next.show)/\(next.season)/\(next.episode)"
+            }
+        }
+    }
+
+    private func next(_ show: Int, _ season: Int, _ episode: Int, _ time: Double) -> UpNextEpisode {
+        UpNextEpisode(show: show, name: "", season: season, episode: episode, time: time)
+    }
+
+    @Test func theShelfFollowsUpNext() {
+        var ipad = device()
+        // A rewatch: everything was watched long ago, and the next episode keeps its mark.
+        for file in ["torrent:1:1", "torrent:1:2", "torrent:1:3"] { ipad.put(file, 6000, true, Self.at(1)) }
+        var list = UpNextList(episodes: [next(7, 1, 2, Self.at(10)), next(8, 2, 5, Self.at(9))], read: Self.at(10))
+        #expect(shelf(ipad, list) == ["torrent:1:2 next", "missing 8/2/5"] && ipad.watched("torrent:1:2") == true)
+        // A file with two episodes, and an episode that the library lacks.
+        list.episodes![0] = next(7, 1, 4, Self.at(10))
+        #expect(shelf(ipad, list).first == "torrent:1:3 next")
+        list.episodes![0] = next(7, 1, 5, Self.at(10))
+        #expect(shelf(ipad, list).first == "missing 7/1/5")
+        // Finished here a moment ago, so Trakt's answer is old.
+        list.episodes![0] = next(7, 1, 2, Self.at(10))
+        ipad.put("torrent:1:2", 6000, true, Self.at(11))
+        #expect(shelf(ipad, list) == ["missing 8/2/5"])
+        // Movies that were started take their place among them.
+        ipad.put("torrent:2:1", 3000, false, Self.at(9.5))
+        #expect(shelf(ipad, list) == ["torrent:2:1", "missing 8/2/5"])
+    }
+
+    @Test func eachShowHasOneCard() {
+        var ipad = device()
+        let list = UpNextList(episodes: [next(7, 1, 2, Self.at(10))], read: Self.at(10))
+        // Left partway before the last play elsewhere: the next episode wins.
+        ipad.put("torrent:1:1", 3000, false, Self.at(5))
+        #expect(shelf(ipad, list) == ["torrent:1:2 next"])
+        // Left partway after it.
+        ipad.put("torrent:1:1", 3000, false, Self.at(11))
+        #expect(shelf(ipad, list) == ["torrent:1:1"])
+        // The next episode itself was started, so it carries on from its place.
+        ipad.put("torrent:1:2", 2000, false, Self.at(12))
+        #expect(shelf(ipad, list) == ["torrent:1:2"])
+        var other = device()
+        other.put("torrent:1:2", 2000, false, Self.at(5))
+        #expect(shelf(other, list) == ["torrent:1:2"])
+    }
+
+    @Test func withoutUpNextTheOwnNextEpisodeStays() {
+        var ipad = device()
+        ipad.positions.put(.init(file: "torrent:1:2", title: "", folder: "", position: 0, duration: 0, watched: false, next: true, changed: Self.at(1), device: "Trakt"))
+        #expect(shelf(ipad, UpNextList()) == ["torrent:1:2 next"])
+        #expect(shelf(ipad, UpNextList(episodes: [], read: 1)) == [])
+    }
+
+    @Test func removedShowsReturnAfterALaterPlay() {
+        let ipad = device()
+        var list = UpNextList(episodes: [next(7, 1, 2, Self.at(10)), next(8, 1, 1, Self.at(9))], read: 100)
+        list.hide(7)
+        #expect(shelf(ipad, list) == ["missing 8/1/1"])
+        // Another device has the older list and hid the other show.
+        var other = UpNextList(episodes: [next(8, 1, 1, Self.at(9))], read: 50)
+        other.hide(8)
+        var changed = [list.merge(other)]
+        #expect(list.read == 100 && shelf(ipad, list) == [])
+        changed.append(list.merge(other))
+        #expect(changed == [true, false])
+        let later = UpNextList(episodes: [next(7, 1, 3, Self.at(12)), next(8, 1, 1, Self.at(9))], read: 200)
+        list.merge(later)
+        #expect(shelf(ipad, list) == ["torrent:1:3 next"])
+        // Signing out forgets everything.
+        list.merge(UpNextList(read: 300))
+        #expect(list.episodes == nil && list.hidden.isEmpty)
     }
 
     @Test func almostAtTheEndIsNotAPlay() async throws {

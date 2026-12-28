@@ -153,11 +153,97 @@ struct VersionButtons: View {
     }
 }
 
+/// One card of Continue Watching.
+struct ShelfCard: View {
+    var item: ShelfItem
+
+    var body: some View {
+        switch item {
+        case .video(let video, let isNext): ContinueCard(video: video, isNext: isNext)
+        case .missing(let next): NextEpisodeCard(next: next)
+        }
+    }
+}
+
+/// The next episode of a show, when the library does not have it. It is found in the same way as by the player's Next episode button.
+private struct NextEpisodeCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigation.self) private var navigation
+    var next: UpNextEpisode
+    @State private var choice: StremioChoice?
+    @State private var showsProblem = false
+
+    var body: some View {
+        let titles = TitleStore.shared
+        let card = titles.catalogue.cards.first { !$0.isCollection && $0.summary?.id == next.title }
+        let name = card?.name ?? next.name
+        Button {
+            if StremioStore.shared.isReady { choice = streams(name) } else { showsProblem = true }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Picture(url: (card?.summary?.backdrop ?? next.backdrop).flatMap { MovieDatabase.picture($0, .wide) }) {
+                    Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay(alignment: .bottom) { ShelfLine { Text("Next episode") } }
+                .clipShape(.rect(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text("S\(next.season) E\(next.episode), not in TorBox").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Go to show", systemImage: "tv") {
+                Task {
+                    if card == nil { await titles.learn(next.title) }
+                    navigation.path.append(.title(card?.id ?? next.title.description))
+                }
+            }
+            StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
+            Button("Remove from Continue Watching", systemImage: "minus.circle") { app.hideNext(next.show) }
+        }
+        .stremioChoice($choice)
+        .alert("Next episode", isPresented: $showsProblem) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The next episode is not in your library, and no Stremio addons are set up.")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func streams(_ name: String) -> StremioChoice {
+        StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode, provider: StremioStore.shared.provider(for: next.title))
+    }
+}
+
+/// The line over the bottom of a picture in Continue Watching.
+private struct ShelfLine<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "play.fill")
+            content
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.white)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
 /// Something to continue, with its picture.
-struct ContinueCard: View {
+private struct ContinueCard: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     var video: Video
+    /// The next episode of a show, rather than a video that was started.
+    var isNext: Bool
 
     var body: some View {
         let titles = TitleStore.shared.catalogue
@@ -172,20 +258,13 @@ struct ContinueCard: View {
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(alignment: .bottom) {
-                    if let record = app.positions[video.id] {
-                        HStack(spacing: 10) {
-                            Image(systemName: "play.fill")
-                            if record.next == true {
-                                Text("Next episode")
-                            } else {
-                                ProgressLine(share: record.share)
-                                Text(timeLeft(record.timeLeft))
-                            }
+                    if isNext {
+                        ShelfLine { Text("Next episode") }
+                    } else if let record = app.positions[video.id] {
+                        ShelfLine {
+                            ProgressLine(share: record.share)
+                            Text(timeLeft(record.timeLeft))
                         }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(12)
-                        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
                     }
                 }
                 .clipShape(.rect(cornerRadius: 14))

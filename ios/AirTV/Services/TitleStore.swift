@@ -352,6 +352,15 @@ final class TitleStore {
         }
     }
 
+    /// Looks up a show that is not in the library, so that its page can open and its picture shows.
+    @discardableResult
+    func learn(_ id: TitleID) async -> TitleSummary? {
+        if let known = catalogue.card(id.description)?.summary ?? seen[id] { return known }
+        guard let found = await details(id)?.summary else { return nil }
+        seen[id] = found
+        return found
+    }
+
     // MARK: Details
 
     private static let folder = URL.applicationSupportDirectory.appending(path: "titles")

@@ -1,5 +1,28 @@
 # Changelog
 
+## Up Next in Continue Watching (version 12.6)
+
+### What changed
+
+- Trakt’s Up Next list now decides the next episode of each show in Continue Watching, on the iPad, iPhone and TV. A show you are rewatching gets its next episode too, if Trakt lists it, and watched episodes keep their mark.
+- A next episode that is not in TorBox has a card as well. Choosing it goes the same way as the player’s Next episode button, which itself is unchanged.
+- Remove from Continue Watching leaves a show out on every device until another episode of it is played. Nothing changes on Trakt.
+- Settings, Trakt, **Up Next** lists what Trakt returned, to compare with Trakt’s own app.
+- Places in videos you started work as before. Until Up Next has been read once, the rule of version 12.5 applies.
+
+### Test steps
+
+1. Open Settings, tap **Sync now**, then **Up Next**. Compare it with Continue Watching in Trakt’s app, and look for a show you are rewatching.
+2. That show is in Continue Watching with **Next episode**. Its episodes keep their watched marks.
+3. Choose a card that says **not in TorBox**, on the iPad and on the TV: it opens like the player’s Next episode button.
+4. Remove a next episode on the TV. It goes from the iPad and iPhone too, and returns after you play another episode of the show.
+
+Install both apps. With the older TV app, the TV keeps its own list.
+
+### What has not run on a device
+
+The rules tests (Swift) and the TV tests pass against stand-ins. Nothing here has run on a device or against the real Trakt.
+
 ## Continue Watching after a Trakt play (version 12.5)
 
 ### What changed

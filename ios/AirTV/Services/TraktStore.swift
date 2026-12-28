@@ -32,6 +32,8 @@ final class TraktStore {
     private static let readAllAfter: TimeInterval = 7 * 24 * 60 * 60
     private static let returnAfter: TimeInterval = 5 * 60
     private static let renewBefore: TimeInterval = 60 * 60
+    /// New episodes come out without anything changing in the account.
+    private static let upNextLife: Double = 60 * 60 * 1000
     private static let lookEvery: TimeInterval = 2
     /// After Trakt could not be told what plays.
     private static let lookAgainAfter: TimeInterval = 30
@@ -56,7 +58,10 @@ final class TraktStore {
             keep(tokens)
             let user = (try? await client.userName(tokens.access)) ?? ""
             // The same account carries on with what it was told before.
-            if user.isEmpty || user != name { state = TraktState() }
+            if user.isEmpty || user != name {
+                state = TraktState()
+                AppModel.shared.forgetUpNext()
+            }
             (name, problem) = (user, nil)
             UserDefaults.standard.set(user, forKey: "traktName")
             log("Trakt: signed in")
@@ -117,6 +122,7 @@ final class TraktStore {
         (name, synced, state) = ("", nil, TraktState())
         UserDefaults.standard.removeObject(forKey: "traktName")
         SavedFile<TraktState>("trakt").delete()
+        AppModel.shared.forgetUpNext()
     }
 
     func clear() {
@@ -250,9 +256,11 @@ final class TraktStore {
         try Task.checkCancellation()
         remember(new)
 
+        defer { if isSignedIn { remember(new) } }
+        try await readUpNext(client, &new, token)
         let catalogue = TitleStore.shared.catalogue
         let merge = await Task.detached(priority: .utility) { TraktMerge(catalogue) }.value
-        let records = merge.fromTrakt(new, AppModel.shared.positions)
+        let records = merge.fromTrakt(new, AppModel.shared.positions, knowsNext: AppModel.shared.upNext.episodes != nil)
         if AppModel.shared.merge(records) { TVModel.shared.sendAllPositions() }
 
         let busy = [session?.video.id.description, TVModel.shared.isPlaying ? TVModel.shared.state?.file : nil].compactMap(\.self)
@@ -263,11 +271,39 @@ final class TraktStore {
         let news = merge.toTrakt(new, AppModel.shared.positions, playing: Set(busy), now: Date.now.timeIntervalSince1970 * 1000) { device in
             device != own && (device != tv?.name || tv?.trakt == true)
         }
-        defer { if isSignedIn { remember(new) } }
         try await client.tell(news, &new, token)
+        // A play from here moves its show on.
+        if !news.plays.isEmpty { try await readUpNext(client, &new, token, always: true) }
         waits = news.isWaiting
         if !records.isEmpty || !news.isEmpty {
             log("Trakt: \(records.count) records taken in. Sent \(news.plays.count) plays and \(news.progress.count) places, removed \(news.removed.count) places")
+        }
+    }
+
+    /// Reads Up Next when it can have changed. Without an answer, the last list stays, and everything else goes on.
+    private func readUpNext(_ client: TraktClient, _ state: inout TraktState, _ token: String, always: Bool = false) async throws {
+        let (app, titles, now) = (AppModel.shared, TitleStore.shared, (Date.now.timeIntervalSince1970 * 1000).rounded())
+        let isOld = app.upNext.episodes == nil || now - app.upNext.read > Self.upNextLife
+        guard always || isOld || state.upNextFor != state.changes else { return }
+        do {
+            var episodes = try await client.upNext(token)
+            let known = Set(titles.catalogue.cards.compactMap { $0.summary?.id })
+            // Only the newest ones fit on the shelf.
+            let missing = episodes.indices.filter { !known.contains(episodes[$0].title) }.sorted { episodes[$0].time > episodes[$1].time }
+            for index in missing.prefix(Positions.continueLimit) { episodes[index].backdrop = await titles.learn(episodes[index].title)?.backdrop }
+            try Task.checkCancellation()
+            guard isSignedIn else { throw CancellationError() }
+            if app.merge(UpNextList(episodes: episodes, read: now)) { TVModel.shared.sendUpNext() }
+            state.upNextFor = state.changes
+            let again = episodes.filter { next in
+                titles.catalogue.cards.contains { $0.summary?.id == next.title && $0.record(season: next.season, episode: next.episode, app.positions)?.watched == true }
+            }
+            log("Trakt: Up Next has \(episodes.count) shows, \(missing.count) not in the library, \(again.count) with a next episode watched before")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            log("Trakt: Up Next could not be read, \((error as? TraktFailure).map { "\($0)" } ?? "error")")
         }
     }
 
