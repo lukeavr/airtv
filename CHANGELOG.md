@@ -1,5 +1,9 @@
 # Changelog
 
+## For the next build
+
+- **iPhone and iPad:** the Twitch test no longer has a button for Twitch's own app. A stream that is handed over plays in AirTV on the LG TV and the Apple TV, which do not change.
+
 ## Twitch streams that did not start (0.27, Apple TV 0.3)
 
 ### What changed

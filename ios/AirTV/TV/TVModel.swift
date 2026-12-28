@@ -746,29 +746,6 @@ final class TVModel {
         }
     }
 
-    // MARK: Twitch test
-
-    /// Opens Twitch's own app on the TV. Returns what went wrong, or nil. The TV has to be on.
-    func openTwitchApp(_ channel: TwitchChannel) async -> String? {
-        do {
-            try await openRemote()
-            if isAppleTV {
-                try await appleRemote.wake()
-                try await appleRemote.openLink("twitch://stream/\(channel.name)")
-            } else {
-                try await remote.launchTwitch(channel.name)
-            }
-            log("opened Twitch")
-            return nil
-        } catch {
-            let reason = (error as? TVError)?.summary ?? "pairing"
-            log("could not open Twitch, \(reason)")
-            if case TVError.refused("noTwitch") = error { return "Twitch is not installed on \(name)." }
-            if case TVError.refused("notOpen") = error { return "Set up “Switch on and open from here” first, in Settings, under TV." }
-            return "That did not work: \(reason)."
-        }
-    }
-
     // MARK: YouTube test
 
     enum YouTubeWay: String { case first = "way 1", second = "way 2", appOnly = "app only" }

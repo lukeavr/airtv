@@ -132,9 +132,6 @@ struct LivePlayerView: View {
 struct TwitchTestPage: View {
     @Environment(Navigation.self) private var navigation
     @AppStorage("twitchChannel") private var text = ""
-    @State private var opened: String?
-    @State private var isOpening = false
-    private let tv = TVModel.shared
 
     var body: some View {
         CardForm {
@@ -146,33 +143,12 @@ struct TwitchTestPage: View {
                 PasteButton(payloadType: String.self) { if let first = $0.first { text = first } }
                 Button("Play") { if let channel { navigation.watching = .live(LiveSession(channel)) } }.disabled(channel == nil)
             } header: {
-                Text("1. Play in AirTV")
+                Text("Channel")
             } footer: {
                 Text("Choose a channel that is live now. To hand it to your TV, tap the TV icon over the video. AirTV asks Twitch for the stream without signing in, and adverts stay in it.")
-            }
-            Section {
-                if tv.paired != nil {
-                    Button("Open the Twitch app on \(tv.name)") { open() }.disabled(channel == nil || isOpening)
-                    if let opened { Text(opened) }
-                } else {
-                    Text("Add a TV in Settings, under TV.")
-                }
-            } header: {
-                Text("2. Twitch's own app")
-            } footer: {
-                Text("Install Twitch on the TV and switch the TV on first. This shows whether the app opens at the channel. To try your other TV, choose it with the TV button in the Library.")
             }
         }
     }
 
     private var channel: TwitchChannel? { TwitchChannel(text) }
-
-    private func open() {
-        guard let channel else { return }
-        (isOpening, opened) = (true, nil)
-        Task {
-            opened = await tv.openTwitchApp(channel) ?? "The TV accepted it. Check what it shows."
-            isOpening = false
-        }
-    }
 }
