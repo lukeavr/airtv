@@ -230,11 +230,28 @@ struct RemoteView: View {
     private var subtitlesMenu: some View {
         let text = tv.state?.tracks.text ?? []
         let files = tv.video.map { AppModel.shared.library.subtitles(for: $0) } ?? []
+        let now = tv.state?.subtitle ?? "off"
+        let web = WebSubtitle(now)
         return Menu {
             Picker("Subtitles", selection: Binding(get: { tv.state?.subtitle ?? "off" }, set: { tv.control("subtitle", .text($0)) })) {
                 Text("Off").tag("off")
                 ForEach(text.indices, id: \.self) { Text(name(text[$0], $0)).tag("text:\($0)") }
                 ForEach(files, id: \.id) { Text($0.name).tag("srt:\($0.id)") }
+                if now == WebSubtitle.auto {
+                    Text("Finding English subtitles…").tag(now)
+                } else if web != nil {
+                    Text("English, found online").tag(now)
+                }
+            }
+            if let web {
+                // The menu stays open, so that the words can be moved a few steps while they are read.
+                Group {
+                    Button("Show subtitles earlier", systemImage: "minus") { move(web, by: -WebSubtitle.step) }
+                    Button("Show subtitles later", systemImage: "plus") { move(web, by: WebSubtitle.step) }
+                }
+                .menuActionDismissBehavior(.disabled)
+            } else if now != WebSubtitle.auto {
+                Button("Find English subtitles", systemImage: "magnifyingglass") { tv.control("subtitle", .text(WebSubtitle.auto)) }
             }
         } label: {
             Label("Subtitles", systemImage: "captions.bubble")
@@ -242,6 +259,12 @@ struct RemoteView: View {
         .accessibilityLabel("Subtitles")
         .frame(width: 48, height: 48)
         .contentShape(.rect)
+    }
+
+    private func move(_ subtitle: WebSubtitle, by seconds: Double) {
+        var moved = subtitle
+        moved.shift += seconds
+        tv.control("subtitle", .text(moved.text))
     }
 
     private func name(_ track: Message.Track, _ place: Int) -> String {

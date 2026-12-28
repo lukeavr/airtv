@@ -101,6 +101,7 @@ final class AppModel {
         SavedFile<[String: FolderTracks]>("tracks").delete()
         TitleStore.shared.clear()
         StremioStore.shared.clear()
+        SubtitleFinder.shared.clear()
         TraktStore.shared.clear()
         TVModel.shared.forget()
         settings.reset()
@@ -227,6 +228,10 @@ final class AppModel {
         TitleStore.shared.catalogue.shelf(positions, upNext, videos: library.videos) { StremioStore.shared.source(of: $0)?.showPlace }
     }
 
+    var startedShows: [Int: [ShowPlay]] {
+        TitleStore.shared.catalogue.startedShows(positions) { StremioStore.shared.source(of: $0)?.showPlace }
+    }
+
     func isContinuing(_ video: Video) -> Bool { continueWatching.contains { $0.video == video } }
 
     func save(_ video: Video, position: Double, duration: Double, watched: Bool) {
@@ -261,6 +266,14 @@ final class AppModel {
         let card = TitleStore.shared.catalogue.card(for: video.id)
         let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
         mark(all.filter { video in positions[video.id].map { !$0.watched && ($0.position > 0 || $0.next == true) } ?? false }, watched: false)
+    }
+
+    /// The same for a next episode that is not in the library.
+    func removeFromContinueWatching(_ next: UpNextEpisode) {
+        hideNext(next.show)
+        let all = TitleStore.shared.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }.flatMap(\.entries).map(\.video)
+        let started = all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }
+        if !started.isEmpty { mark(started, watched: false) }
     }
 
     /// Leaves a show out of Continue Watching until another episode of it is played. Nothing changes on Trakt.

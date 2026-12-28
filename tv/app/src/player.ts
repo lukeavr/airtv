@@ -1,4 +1,6 @@
 import { type FailReason, type Handoff, IDLE, type PlaybackState, type Status, type Subtitle } from '../../../shared/protocol';
+import type { FoundSubtitle } from '../../../shared/internal';
+import { AUTO_SUBTITLE, readWebSubtitle } from '../../../shared/subtitles';
 import { call, SERVICE } from './luna';
 import { type Cue, cueAt, parseSrt } from './srt';
 
@@ -31,6 +33,8 @@ export interface PlayerEvents {
   failed(reason: FailReason): void;
   ended(): void;
   cue(text: string): void;
+  /** The search for English subtitles has ended. Undefined when it did not work. */
+  searched(found: FoundSubtitle[] | undefined): void;
 }
 
 type VideoWithTracks = HTMLVideoElement & {
@@ -64,6 +68,8 @@ export class Player {
   private lastTime = 0;
   private lastMoved = 0;
   private cues: Cue[] = [];
+  /** The subtitle found online that was read last, before it is lined up. */
+  private webCues?: { file: string; cues: Cue[] };
   private cueText = '';
   /** Changes with each new load, so that late answers for an old one are ignored. */
   private turn = 0;
@@ -381,6 +387,7 @@ export class Player {
     const { video, subtitle, turn } = this;
     this.cues = [];
     this.showCue();
+    if (subtitle === AUTO_SUBTITLE) void this.findSubtitles();
     const embedded = /^text:(\d+)$/.exec(subtitle);
     const mediaId = video?.mediaId;
     if (mediaId) await call('luna://com.webos.media/setSubtitleEnable', { mediaId, enable: !!embedded });
@@ -391,6 +398,31 @@ export class Player {
       const reply = await call(`${SERVICE}/subtitles`, { file: subtitle.slice(4) });
       if (subtitle === this.subtitle && reply.returnValue) this.cues = parseSrt(reply.text);
     }
+    const web = readWebSubtitle(subtitle);
+    if (web && subtitle === this.subtitle) {
+      if (this.webCues?.file !== web.file) {
+        const reply = await call(`${SERVICE}/subtitles`, { file: subtitle });
+        if (subtitle !== this.subtitle) return;
+        if (!reply.returnValue) {
+          this.setSubtitle('off');
+          return this.events.searched(undefined);
+        }
+        this.webCues = { file: web.file, cues: parseSrt(reply.text) };
+      }
+      this.cues = this.webCues!.cues.map((cue) => ({ ...cue, start: cue.start * web.speed + web.shift, end: cue.end * web.speed + web.shift }));
+    }
+  }
+
+  /** Looks for English subtitles online and switches the best one on. */
+  private async findSubtitles(): Promise<void> {
+    const job = this.job;
+    if (!job) return;
+    const reply = await call(`${SERVICE}/findSubtitles`, { file: job.file, link: job.link, folder: job.folder, duration: this.duration });
+    // Something else was chosen, or another video opened, in the meantime.
+    if (this.job?.file !== job.file || this.subtitle !== AUTO_SUBTITLE) return;
+    const found: FoundSubtitle[] | undefined = reply.returnValue ? reply.found : undefined;
+    this.setSubtitle(found?.[0]?.subtitle ?? 'off');
+    this.events.searched(found);
   }
 
   private showCue(): void {

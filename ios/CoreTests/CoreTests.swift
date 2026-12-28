@@ -45,7 +45,9 @@ import Testing
         let plan = try HandoffPlan(picture: "h264", audio: [track("aac", "en", true)], subtitles: [track("hdmv_pgs_subtitle"), track("subrip", "en", true)])
         #expect(plan.subtitle == 0 && plan.notices.isEmpty)
         let image = try HandoffPlan(picture: "h264", audio: [], subtitles: [track("hdmv_pgs_subtitle", "en", true), track("subrip")])
-        #expect(image.subtitle == nil && image.notices.count == 1)
+        #expect(image.subtitle == nil && image.notices.count == 1 && image.findsSubtitles)
+        let french = try HandoffPlan(picture: "h264", audio: [], subtitles: [track("hdmv_pgs_subtitle", "fr", true)])
+        #expect(french.notices.count == 1 && !french.findsSubtitles)
     }
 
     @Test func leadFollowsRecentLoadTimes() {

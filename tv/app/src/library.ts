@@ -4,7 +4,7 @@ import { languageLine } from '../../../shared/streams';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { call, SERVICE } from './luna';
-import { type Place, type Range, type ShelfItem, Titles } from './titles';
+import { type Place, type Range, releaseText, type ShelfItem, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
 
 /** What a page of the library can hold. */
@@ -870,8 +870,10 @@ export class LibraryScreens {
   private nextCard({ next, known }: Extract<ShelfItem, { next: NextCard }>): HTMLElement {
     const place = { season: next.season, episode: next.episode };
     const title = known?.title ?? this.showOf(next);
+    const release = known ? undefined : releaseText(next.release);
     const press = () => {
       if (known) return this.start(title, known.file, undefined, place);
+      if (release) return this.openShow(title);
       if (this.canAddon(title)) return this.findStreams(title, place, undefined, { prefer: next.provider });
       this.note = 'The next episode is not in your library, and no Stremio addons are set up.';
       this.draw();
@@ -881,7 +883,7 @@ export class LibraryScreens {
       press,
       el('span', 'picture', el('span', 'tile', title.name), title.backdrop && picture(title.backdrop, 'w780')),
       el('span', 'name', title.name),
-      el('span', 'left', `S${next.season} E${next.episode}, Next episode${known ? '' : ', not in TorBox'}`),
+      el('span', 'left', `S${next.season} E${next.episode}, ${release ?? `Next episode${known ? '' : ', not in TorBox'}`}`),
     );
     first(this.focusable(`next:${next.show}`, node));
     return this.withMenu(node, () => (known ? this.showContinueMenu(title, known.file, place) : this.showNextMenu(title, next)));
@@ -893,19 +895,23 @@ export class LibraryScreens {
     return this.titles.list.find((title) => title.id === id || title.id.startsWith(`${id}@`)) ?? this.explore.seen.get(id) ?? { id, kind: 'show', name, backdrop, added: 0, files: [] };
   }
 
+  private openShow(title: Title): void {
+    if (!this.titles.get(title.id)) this.explore.seen.set(title.id, title);
+    this.open({ name: 'title', id: title.id });
+  }
+
   /** What can be done with a next episode that is not in TorBox. */
-  private showNextMenu(title: Title, { show, season, episode }: NextCard): void {
+  private showNextMenu(title: Title, { season, episode }: NextCard): void {
     this.show(`${title.name}, S${season} E${episode}`, () => [
       this.item('Go to show', () => {
         this.choosing = undefined;
-        if (!this.titles.get(title.id)) this.explore.seen.set(title.id, title);
-        this.open({ name: 'title', id: title.id });
+        this.openShow(title);
       }),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, { season, episode })),
       this.item('Remove from Continue Watching', () => {
         this.choosing = undefined;
         this.draw();
-        void call(`${SERVICE}/hideNext`, { show });
+        this.stopContinuing(title);
       }),
     ].filter(Boolean) as HTMLElement[]);
   }

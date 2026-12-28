@@ -24,6 +24,8 @@ struct HandoffPlan: Equatable, Sendable {
     var audio: Int
     /// The place among text subtitles, or nil when they are off.
     var subtitle: Int?
+    /// The chosen subtitles are English pictures, so the TV looks for English ones online that it can show.
+    var findsSubtitles = false
     /// What will be different on the TV.
     var notices: [String] = []
 
@@ -48,8 +50,9 @@ struct HandoffPlan: Equatable, Sendable {
 
         let text = subtitles.filter { !Self.imageSubtitles.contains($0.codec) }
         subtitle = text.firstIndex(where: \.selected)
-        if subtitle == nil, subtitles.contains(where: \.selected) {
-            notices.append("These subtitles are pictures, which the TV app cannot show.")
+        if subtitle == nil, let image = subtitles.first(where: \.selected) {
+            findsSubtitles = TrackChoice.isEnglish(image.language)
+            notices.append("These subtitles are pictures, which the TV app cannot show." + (findsSubtitles ? " It looks for others online." : ""))
         }
     }
 }

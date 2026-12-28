@@ -1,5 +1,166 @@
 # Changelog
 
+## Episodes that are not out yet (version 12.11)
+
+### What changed
+
+- When you have watched everything of a show that is out, Continue Watching has its next episode with **Releasing on 2027/01/05 at 21:00**, on the iPad, iPhone and TV. The time is in the device’s time zone.
+- The moment comes from Trakt. When it has none, the day comes from The Movie Database. Without either, the card says **Release date not known**.
+- Choosing such a card opens the show.
+
+### Test steps
+
+1. Install both apps, because the TV app has changed too.
+2. Mark the latest episode of a running show as watched and pull down in the library. Its next episode appears with its date.
+3. Compare the date and time with Trakt’s site, and check that the TV has the same card.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
+## Shows that Up Next lacks (version 12.10)
+
+### What changed
+
+- An episode left partway no longer holds its show’s card after you watch an earlier one. With S3 E12 left partway and S3 E8 watched last, the card shows S3 E9. S3 E12 keeps its place.
+- A finished show that you start again gets a card, for up to 90 days after its last play. Dropping it on Trakt removes it.
+- Settings, Trakt, **Up Next** marks these shows with **added by AirTV**.
+- Removing a next episode that is not in TorBox also forgets where the show’s other episodes were left, so that none takes its place. This is the only change in the TV app.
+
+### Test steps
+
+1. Leave a later episode of a show partway, then mark an earlier one as watched on Trakt. After **Sync now**, the card shows the one after it.
+2. Mark an early episode of a show you have finished as watched. Its next episode appears in Continue Watching.
+3. Check that the TV shows the same cards.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
+## Questions that open in the wrong place on the iPad
+
+### What changed
+
+- **Clear saved data** in Settings opens its question beside its own row. It was attached to the whole page, so the iPad opened it elsewhere. The same is done for removing the TorBox key, forgetting the TV and removing a Stremio addon.
+
+### Files
+
+`ios/AirTV/Screens/SettingsView.swift`, `ios/AirTV/Screens/TVSettings.swift`, `ios/AirTV/Screens/StremioSettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. On the iPad, choose Clear saved data, Remove under TorBox, Forget this TV, and Remove on a Stremio addon. Each question opens beside what was tapped. Tap outside it to cancel.
+2. With two addons, choose Remove on the second one: the question is beside that one.
+
+### What has not run on a device
+
+None of this has run on a device.
+
+## Sharing a problem report
+
+### What changed
+
+- **Share a problem report** in Settings opens iOS’s share options itself, from the row that was tapped, and shares the report as a text file. It used SwiftUI’s own share button, which stopped showing the options after Settings moved from a sheet to the bottom bar.
+
+### Files
+
+`ios/AirTV/Screens/ReportShare.swift` (new), `ios/AirTV/Screens/SettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. In Settings, choose Share a problem report on the iPad and iPhone. The usual share options open, and nothing appears over the Settings title. Save the report to Files and open it.
+2. On the iPad, do the same in portrait and landscape, and after closing the options once.
+
+### What has not run on a device
+
+A screenshot from the iPad (build 47) shows the share options squeezed into the gap above the page, pointing at the whole page instead of the row. The new button has not run on a device.
+
+## Crash when switching from a show to Explore
+
+### What changed
+
+- Each place in the bottom bar now has its own stack of pages. Before, all places shared one, so choosing Explore from a show’s page replaced the first page and closed the show in the same moment.
+- The rows on the Explore page are no longer a lazy list that holds other lazy lists. The Library page had the same change in 0.11, after a freeze when going back from a show. All rows are now fetched when Explore opens, instead of while scrolling.
+
+### Files
+
+`ios/AirTV/Screens/RootView.swift`, `ios/AirTV/Screens/ExploreView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Open a show in the Library, then choose Explore in the bottom bar. Do this ten times, with different shows, on the iPad and iPhone.
+2. Do the same from a movie, a folder and a show opened in Explore, and with each of the other places.
+3. In Explore, open a show and go back. Scroll to the last row: every row loads.
+
+### What has not run on a device
+
+The cause is inferred from the code. The crash was not reproduced, and there was no crash report to confirm it.
+
+## More skip times (version 12.9)
+
+### What changed
+
+- The skip buttons also use the names of the video’s own chapters, SkipDB and IntroDB. TheIntroDB stays, and each part comes from the best source that has it.
+- The search still starts only once the video plays. A source that is slow or down does not hold back the others for more than 6 seconds.
+- The problem report says where each part came from.
+
+This branch starts from `subtitles`, because the TV reads chapters with the MKV reader made there.
+
+### Files
+
+- New: `tv/test/skips.test.mjs`.
+- Changed: `ios/AirTV/Core/SkipPart.swift`, `ios/AirTV/Services/SkipTimes.swift`, `ios/AirTV/Player/MPVCore.swift`, `ios/AirTV/Player/PlayerSession.swift`, `ios/AirTV/Screens/SettingsView.swift`, `ios/CoreTests/SkipTests.swift`, `tv/service/src/skips.ts`, `tv/service/src/mkv.ts`, `tv/service/src/main.ts`, `tv/app/src/main.ts`, the TV test helpers and tests, and the spec and design document.
+
+### Test steps
+
+A78 to A80 in the functional spec.
+
+### What has not run on a device
+
+Nothing in this version has run on an iPad, iPhone or TV yet. The TV checks ran against a simulated TV.
+
+## English subtitles found online (version 12.8)
+
+### What changed
+
+- **Find English subtitles** in the subtitles menu of the player, the remote and the TV finds free subtitles for a movie or episode by its IMDb ID, through Stremio’s OpenSubtitles service. No key or account is needed.
+- With English as the subtitle language, the iPad and iPhone look for them by themselves when the video has none.
+- They are lined up with the video by themselves when its index says when its own subtitles appear, which most MKV files do. Subtitles for another cut or title are left out. **Earlier** and **Later** move them by hand.
+- Subtitles that the TV can show always come first. The chosen one and its timing move along to the TV and back.
+
+### Files
+
+- New: `ios/AirTV/Core/SubtitleIndex.swift`, `ios/AirTV/Core/WebSubtitles.swift`, `ios/AirTV/Services/SubtitleFinder.swift`, `ios/CoreTests/SubtitleTests.swift`, `shared/subtitles.ts`, `tv/service/src/mkv.ts`, `tv/service/src/subtitles.ts`, `tv/test/subtitles.test.mjs`.
+- Changed: the player, its menu, the remote, Settings and the handoff on the iPad and iPhone; the player, its menu and the service on the TV; `docs/AirTV functional spec.md`.
+
+### Test steps
+
+A73 to A77 in the functional spec.
+
+### What has not run on a device
+
+Nothing in this version has run on an iPad, iPhone or TV yet. The rules were tried on a computer with real subtitles from the service. The TV checks ran against a simulated TV.
+
+## An earlier episode overrides Up Next (version 12.7)
+
+### What changed
+
+- When the last play of a show in Trakt’s history is an earlier episode than the one Up Next has, Continue Watching shows the episode after that play. With S1 E11 watched last, that is S1 E12, or S2 E1 after the end of the season, instead of S3 E4. Marks by hand count too.
+- It uses Trakt’s history rather than each device’s own, so the iPad, iPhone and TV agree.
+- Settings, Trakt, **Up Next** also says which episode Trakt has, when it is another one.
+
+### Test steps
+
+1. Pick a show that is well along in Up Next, and mark an early episode as watched. After a few seconds its card shows the episode after it.
+2. Mark the last episode of a season: the card shows the first one of the next season.
+3. Play or mark the furthest episode again: the card follows Trakt again.
+
+The TV app is the same as in version 12.6. The TV gets the result from the iPad or iPhone.
+
+### What has not run on a device
+
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
+
 ## Up Next in Continue Watching (version 12.6)
 
 ### What changed
@@ -21,7 +182,7 @@ Install both apps. With the older TV app, the TV keeps its own list.
 
 ### What has not run on a device
 
-The rules tests (Swift) and the TV tests pass against stand-ins. Nothing here has run on a device or against the real Trakt.
+You tested this version. The build that joins it with the other changes of that day has not run on a device.
 
 ## Continue Watching after a Trakt play (version 12.5)
 

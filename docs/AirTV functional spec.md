@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.6 (1.0 approved)**
+**Version 12.11 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -338,19 +338,34 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 | Swipe up or down on the left half | Raises or lowers the screen’s brightness in the same way. Closing the player restores the earlier brightness. |
 | Drag the scrub bar | Shows the time while dragging, and moves on release |
 | Audio button | Lists audio tracks by language, then name and format |
-| Subtitles button | Lists Off, tracks in the video, and separate SRT files |
+| Subtitles button | Lists Off, tracks in the video, separate SRT files, and English subtitles found online |
 | TV icon | Opens **Play on**, described below |
 | Close | Saves the position and returns to where you were |
 
 - **Tracks at the start.** Audio uses your default language, then the video’s own default, then the first track. Subtitles use your default language, or stay off if you chose Off, which is the initial setting. A track you choose by hand is remembered for that folder.
 - **Separate SRT files** are offered when they are in the same folder and start with the video’s file name. If the folder has only one video, every SRT file in it is offered.
+- **English subtitles found online.** See English subtitles, below.
 - **Buffering** shows a small spinner after half a second. After 20 seconds it adds “Slow connection” and **Try again**.
 - **At the end,** Play next appears if there is another episode, or another video in the same folder in name order. Nothing starts by itself. Without one, the player closes after 5 seconds.
 - **Locking the device or a phone call** pauses and saves, also in the small window. The video stays paused when you return. The one exception is when AirTV itself opens Shortcuts to wake the TV. When you press play again, in the app or in the small window, AirTV first takes back the video chip that iOS removed on locking, so that HDR colours stay right.
 - **Headphones unplugged** pauses the video.
 - **Mobile data.** The iPhone asks once: **Stream over mobile data?** Your answer is saved and can be changed in Settings. If you decline, videos do not start without Wi-Fi.
 
-**Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. The times come from [TheIntroDB](https://theintrodb.org), a free database that people fill in, so not every title has them. AirTV sends it only the title’s number at The Movie Database, the season and episode, and the video’s length.
+**Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. Not every title has them. The times come from four places, best first:
+
+| Source | What it is | What AirTV sends |
+| --- | --- | --- |
+| Chapters in the video | Names such as “Intro” or “End Credits” in the file itself. For a movie only the credits count, because its first scene is often called “Opening”. The TV reads them from MKV files only. | Nothing |
+| [TheIntroDB](https://theintrodb.org) | A free database that people fill in | The title’s number at The Movie Database, the season and episode, and the video’s length |
+| [SkipDB](https://skipdb.tv) | The same. It leaves out or moves times when the length differs. | The IMDb ID, the season and episode, and the length |
+| [IntroDB](https://introdb.app) | The same, without comparing lengths. It has no specials. | The IMDb ID, and the season and episode |
+
+- **Choosing.** Each kind of part comes from the first place that has it. A part that mostly covers the same moment as one from a better source is left out, and so are times that end after the video.
+- **When.** The search starts once the video plays, so starting takes no longer. After 6 seconds, whatever has been found is used. If nothing has been found by then, AirTV waits for the rest.
+- **IMDb ID.** The last two need the key for The Movie Database, which gives the ID.
+- **Remote.** For a video that has not played on the iPad or iPhone since AirTV was opened, the remote does not know the chapters. The TV’s own button does.
+- **Credit.** Settings names the sources. SkipDB and IntroDB share their data under the Open Database License.
+
 
 - **Skip recap, Skip intro, Skip preview and Skip credits** go to the end of that part.
 - **Next episode** takes the place of Skip credits during an episode’s credits when The Movie Database lists an episode after this one. A tap plays it and marks the current one as watched, even before 90%. Scenes after the credits are then left out. Without a next episode in The Movie Database, the button says **Skip credits**, even on the last episode; an episode’s credits button is never hidden.
@@ -374,6 +389,19 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 - A picture-in-picture button in the player starts it by hand, and you can then browse the library while it plays.
 
 The player starts mpv with `vo=avfoundation`, `avfoundation-composite-osd=yes`, `hwdec=videotoolbox`, `keep-open=yes`, `start=<position>` and a 150 MB forward cache. A saved place opens at the whole picture before it, usually a few seconds earlier, because an exact start first has to download and decode everything in between. When a video moves back from the TV, the start is exact. mpv draws into one Apple video layer. The small window takes over that same layer, so moving in or out does not touch the video or its sound, and iOS shows HDR itself. Subtitles are drawn into the picture, so they stay inside it and not in black bars below. mpv does not know which certificates iOS trusts, so Mozilla’s list comes with the app and links are checked against it.
+
+### English subtitles
+
+The iPad, the iPhone and the TV can each find English subtitles for a movie or episode that The Movie Database knows.
+
+- **Where they come from.** The OpenSubtitles service that Stremio runs for its own app. It needs no key or account, and makes no promise to other apps, so it can change or stop. The title’s IMDb ID is sent, with the season and episode. Nothing else is. Only subtitles marked as English are used.
+- **When.** **Find English subtitles** in the subtitles menu of the player, the remote and the TV looks for them. On the iPad and iPhone it also happens by itself when the subtitle language is English, the video has no English track, its folder has no SRT file, and nothing was chosen by hand for that folder. The next episode looks for its own when they were on.
+- **Which one.** Names of the same release come first: the same group, then the same kind of source. Up to 6 are downloaded at a time, and up to 18 when none of them fit the video. The menu lists the best 5.
+- **The TV comes first.** Subtitles that the TV can show, which are SRT files, are always used first. Styled ones are offered on the iPad and iPhone only when there is nothing else, and are marked “not on the TV”.
+- **Lining them up.** The index of an MKV usually says when each of its own subtitles appears, also for pictures and other languages. AirTV reads only that index, compares those times with the lines of each download, and works out one shift of up to 2 minutes and one speed. This is done once, before they show. A subtitle fits when 40% of its lines start within 0.2 seconds. Those that do not fit are for another cut or title and are left out. The ones that fit are marked “synced”.
+- **When that is not possible,** as with MP4 files and videos without subtitles of their own, the best name is used as it is, and a message says that it may not be in time.
+- **Moving them.** **Earlier** and **Later** move the words by a quarter of a second.
+- **Between devices.** The chosen subtitle and its timing go along to the TV and back, and are remembered for the video. When picture subtitles in English are on, the TV looks for text ones, because it cannot show pictures.
 
 ### Play on
 
@@ -415,7 +443,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 | TV | Name, status, **Update TorBox key on TV**, **Forget this TV** |
 | Wake shortcut | Setup steps, the shortcut’s exact name for the backup method, and **Test**. See Waking the TV. |
 | Audio language | English to start with |
-| Subtitle language | Off to start with |
+| Subtitle language | Off to start with. With English, a video without English subtitles gets them online. |
 | Mobile data | iPhone only: Ask, Allow or Never |
 | Show hidden files | Off to start with |
 | Problem report | Opens the share sheet with a text file. See Security. |
@@ -538,14 +566,14 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | tv.rename | iPad | The new TV name |
 | device.forget | iPad | Nothing; the TV removes the device that sent it |
 | `error` | Both | `code` |
-| `upnext` | Both | `episodes`, `read` and `hidden`: Trakt’s Up Next, when it was read, and the shows removed by hand. The newest reading wins. |
+| `upnext` | Both | `episodes`, `read` and `hidden`: Trakt’s Up Next, with a `release` for episodes that are not out yet, when it was read, and the shows removed by hand. The newest reading wins. |
 | library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
 | `stremio.set` | iPad | addons: each one’s address and name |
 | `refresh` | TV | Nothing. Asks a paired iPad or iPhone to refresh its TorBox lists and Trakt history. Each refreshes once at a time. |
 
 - **`file`** is the permanent file ID, such as `torrent:123:4`.
 - **`audio`** is the track’s place among audio tracks, counting from 0.
-- **`subtitle`** is `off`, `text:<place among text tracks>` or `srt:<file ID>`.
+- **`subtitle`** is `off`, `text:<place among text tracks>`, `srt:<file ID>`, `web:auto` to let the TV find English subtitles, or `web:<file number>:<shift in milliseconds>:<speed>` for one that was found.
 - **`next`** lists up to 50 videos that come next, each with its file ID and title, so that Play next works without the iPad.
 - **`status`** is `idle`, `loading`, `playing`, `paused`, `buffering`, `ended` or `error`.
 - **`state`** is sent to every connected device once a second while playing, and at once after any change.
@@ -606,6 +634,7 @@ The same link recovery applies if playback stops midway, for example after a lon
 - **Audio** is switched with the video element’s `audioTracks` list, [as LG’s forum describes](https://forum.webostv.developer.lge.com/t/video-multi-audio/24156). If that does not work in T7, the TV’s media service (`selectTrack`, type `audio`) is used. If neither works, the TV plays the file’s default audio and hides the audio button.
 - **Embedded text subtitles** are switched with the TV’s media service: `setSubtitleEnable`, then `selectTrack` with type `text`. This worked in the second TV test. If a file mixes image and text subtitles and the wrong one appears in T7, tracks are counted across all subtitles instead of text ones only.
 - **Separate SRT files** are downloaded by the service, up to 5 MB, and drawn by the TV app: white text with a dark outline, centred near the bottom. Files are read as UTF-8, then as Windows-1252 if that fails.
+- **English subtitles found online** are looked for by the service with the rules under English subtitles, and drawn in the same way as separate files.
 - **Track names** come from the iPad’s handoff. When the TV starts a video by itself, it uses the tracks saved from last time, or shows “Track 1”, “Track 2”.
 
 ### Background service
@@ -654,6 +683,9 @@ The Client ID and the sign-in are kept in the Keychain of that device, and each 
 - **The newest action wins** for each movie and episode, whichever file it was.
 - **Rewatching.** A video you start again after finishing it is in Continue Watching, because AirTV decides this by itself. Trakt gets the place and later the new play. Its own page shows a finished show as finished, because rewatch progress there is for paying members.
 - **Up Next** is the list that Trakt’s own web app uses for its shelf. Each show has one card: the video you started, when that happened after the last play in Up Next or is the next episode itself, and otherwise the next episode. An episode finished in AirTV leaves at once, before Trakt has answered again. Continue Watching holds the 20 newest cards.
+- **An earlier episode overrides Up Next.** Trakt counts on from the furthest episode. If the show’s last play in Trakt’s history is an earlier one, its card shows the episode after that play: with S1 E11 watched last, S1 E12 or the first of season 2 instead of S3 E4. Marks by hand count, because they are plays on Trakt too. Specials do not count, and of episodes marked at the same moment the furthest does. The episode after comes from The Movie Database, as for the Next episode button. Until it answers, Trakt’s own next episode stays. Playing a later episode ends the override.
+- **Shows that Up Next lacks follow the same rule.** AirTV adds one when its last play in Trakt’s history is of an earlier episode than one you watched or left partway before. An episode left partway keeps its place, and gives way until you reach it or play it again. A finished show that you start again leaves the shelf 90 days after its last play, or when you hide or drop it on Trakt after that play. AirTV adds only episodes up to the furthest one you had reached, because later ones may not be out yet.
+- **A next episode that is not out yet** stands in Continue Watching when you have watched everything before it. The place of the play icon and **Next episode** has **Releasing on 2027/01/05 at 21:00**, in the time zone of the device. The episode comes from The Movie Database and its moment from Trakt. When Trakt has no moment, The Movie Database gives only the day, and without either the card says **Release date not known**. Choosing the card opens the show. Once the episode is out, the card is a usual next episode. An episode that neither site lists has no card, and one that is already in TorBox can be played as usual. AirTV looks at the 40 shows watched last, and reads each date again after a day.
 - **A next episode that is not in TorBox** says so on its card. Choosing it does what the player’s Next episode button does: the stream of the addon that the show’s last addon video came from is taken at once, and otherwise the streams are listed. Without addons, AirTV says that the episode is not in the library.
 - **Remove from Continue Watching** leaves the show out on every device until another episode of it is played. Nothing changes on Trakt.
 - **Until Up Next has been read once,** AirTV works out the next episode itself: the first one in the library after the last play. If a later reading fails, the last list stays.
@@ -706,6 +738,9 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 | Only DTS or TrueHD audio | This video’s sound only works on this device, not on the TV. | OK |
 | Picture format not supported | The TV cannot play this type of video. | OK |
 | Image subtitles | This video’s subtitles cannot be shown on the TV. | None; hides after 5 seconds |
+| No English subtitles exist | No English subtitles were found. | None; hides after 5 seconds |
+| The subtitle service does not answer | English subtitles could not be loaded. | None; hides after 5 seconds |
+| Subtitles could not be lined up | These subtitles may not be in time. Move them in the subtitles menu. | None; hides after 5 seconds |
 | Dolby Vision | Colours may look wrong on the TV. | Play anyway, Keep playing here |
 | TV did not wake | The TV did not switch on. | Try again, Keep watching here |
 | No wake shortcut | Switch the TV on to continue. | Set up waking, Cancel |
@@ -830,6 +865,17 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A70 | Compare Settings, Trakt, Up Next with the shelf in Trakt’s app, with a show that you are rewatching | Both have the same shows and next episodes. The rewatched one is in Continue Watching on the iPad, iPhone and TV, and its episodes keep their watched marks |
 | A71 | Choose a next episode in Continue Watching that is not in TorBox, on the iPad and on the TV | The addon that the show’s last addon video came from is used at once, or its streams are listed, as with the player’s Next episode button |
 | A72 | Remove a next episode from Continue Watching on the TV, then play another episode of the show | It leaves on every device, and the show returns with the episode after that play |
+| A73 | Play an MKV that has subtitles in pictures or another language, then choose Find English subtitles | English words appear within a few seconds, marked as synced, and match the speech at the start, middle and end |
+| A74 | Move that video to the TV, then back | The same subtitles are on, and still in time, on each |
+| A75 | Do the same with a video that has no subtitles of its own | English words appear with a message that they may not be in time; Earlier and Later move them |
+| A76 | With English as subtitle language, play a video without English subtitles, then the next episode | Both find subtitles by themselves; after choosing Off, the video stays without |
+| A77 | Start a video from the TV’s own library and choose Find English subtitles there | The same as A73, without the iPad |
+| A78 | Play an episode that had no skip times before, on the iPad and on the TV | If one of the databases has it, the skip button appears at the right time on both. The problem report names the source, such as “intro (SkipDB)” |
+| A79 | Play an MKV with chapters named Intro or Credits, on the iPad and on the TV | The buttons follow those chapters exactly |
+| A80 | Compare how fast a video starts with the version before | No slower on either device |
+| A81 | Mark an early episode as watched, of a show that Up Next has further on, on the iPad, the TV and Trakt’s site in turn | After a sync, Continue Watching shows the episode after it on every device. Settings, Trakt, Up Next also says which episode Trakt has |
+| A82 | For a show that Up Next lacks, watch an earlier episode on Trakt: once with a later episode left partway in AirTV, once with a show you have finished | After a sync, Continue Watching shows the episode after it on every device. The one left partway still resumes from its place. Settings, Trakt, Up Next says **added by AirTV** |
+| A83 | Mark the latest episode of a running show as watched | After a sync, its next episode is in Continue Watching on the iPad, iPhone and TV, with its release date and time. Choosing it opens the show |
 
 ## Version history
 
@@ -837,6 +883,11 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.11 | 28 Dec 2026 | Next episodes that are not out yet stand in Continue Watching with their release date. `release` in the `upnext` message. A83 added. | You asked for it after testing version 12.10 |
+| 12.10 | 28 Dec 2026 | The last play also decides for shows that Up Next lacks: finished ones started again, and ones with a later episode left partway. A82 added. | You asked for it after testing version 12.7 |
+| 12.9 | 28 Dec 2026 | Skip times also come from chapter names in the video, SkipDB and IntroDB. A78 to A80 added. | You approved it after the investigation of skip times |
+| 12.8 | 28 Dec 2026 | English subtitles found online for movies and episodes, lined up with the video from its index, on the iPad, iPhone and TV. A73 to A77 added. | Your request for free English subtitles that stay in time |
+| 12.7 | 28 Dec 2026 | The show’s last play in Trakt’s history overrides Up Next when it is an earlier episode. A81 added. | Your notes after testing Up Next |
 | 12.6 | 28 Dec 2026 | Trakt’s Up Next decides the next episodes in Continue Watching, also while rewatching and for episodes that are not in TorBox. Up Next in Settings. The `upnext` message. A70 to A72 added. | You approved it after comparing AirTV with Trakt’s own shelf |
 | 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does. A69 added. | Your question about the next episode not showing after a Trakt play |
 | 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it. A Next episode button shows for an episode whenever The Movie Database lists a later episode, even with no skip times, and hides with the player controls. A67 and A68 added. | Your notes after testing the Stremio build |

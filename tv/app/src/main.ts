@@ -1,5 +1,6 @@
-import type { AppEvent, AppReport, Card, SkipPart } from '../../../shared/internal';
+import type { AppEvent, AppReport, Card, FoundSubtitle, SkipPart } from '../../../shared/internal';
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
+import { AUTO_SUBTITLE, moveSubtitle, readWebSubtitle } from '../../../shared/subtitles';
 import { languageName } from './filters';
 import { LibraryScreens, type PlayRequest, type StreamRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
@@ -14,6 +15,10 @@ const LONG_SKIP = 30;
 const PANEL_TIME = 5000;
 /** Seconds. The skip button goes away just before the part ends by itself. */
 const OFFER_TAIL = 2;
+/** How long a message about subtitles stays. */
+const NOTE_TIME = 5000;
+/** How far one press moves subtitles found online, in seconds. */
+const SUBTITLE_STEP = 0.25;
 const NEXT_TIME = 5 * 60 * 1000;
 /** How long OK is held before it means something else than a press. */
 const HOLD_TIME = 700;
@@ -59,6 +64,11 @@ let nextTimer = 0;
 /** Where a held skip has got to. The video moves there when the button is let go. */
 let skipTarget: number | null = null;
 let skipTimer = 0;
+
+/** English subtitles found online for a video. */
+let foundSubtitles: { file: string; list: FoundSubtitle[] } | undefined;
+let note = '';
+let noteTimer = 0;
 
 /** The intro, recap and credits of this video. */
 let parts: SkipPart[] = [];
@@ -130,6 +140,10 @@ const player = new Player(document.getElementById('video')!, {
   cue(text) {
     cueLine.textContent = text;
   },
+  searched(found) {
+    if (found?.length && player.job) foundSubtitles = { file: player.job.file, list: found };
+    showNote(!found ? 'English subtitles could not be loaded.' : !found.length ? 'No English subtitles were found.' : found[0].isSynced ? '' : 'These subtitles may not be in time. Move them in the subtitles menu.');
+  },
 });
 
 setInterval(() => {
@@ -166,6 +180,14 @@ async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> 
   show('error');
 }
 
+/** Says something over the video for a moment. */
+function showNote(text: string): void {
+  clearTimeout(noteTimer);
+  note = text;
+  if (text) noteTimer = window.setTimeout(() => showNote(''), NOTE_TIME);
+  if (screen === 'player') drawPlayer();
+}
+
 function playNext(): void {
   const [following, ...rest] = player.job?.next ?? [];
   // Credits can start before the part of the video from which it counts as watched.
@@ -173,9 +195,13 @@ function playNext(): void {
   if (following) void openFile({ ...following, next: rest, ...carriedTracks() });
 }
 
-/** The tracks chosen for this video, which the next episode carries on with. A separate subtitle file belongs to this video only. */
+/**
+ * The tracks chosen for this video, which the next episode carries on with. A separate subtitle file belongs to this video only,
+ * and one found online is looked for again.
+ */
 function carriedTracks(): { audio: number; subtitle?: string } {
-  return { audio: player.audio, subtitle: player.subtitle.startsWith('srt:') ? undefined : player.subtitle };
+  const { audio, subtitle } = player;
+  return { audio, subtitle: subtitle.startsWith('srt:') ? undefined : subtitle.startsWith('web:') ? AUTO_SUBTITLE : subtitle };
 }
 
 /**
@@ -282,7 +308,7 @@ async function askForParts(): Promise<void> {
   const duration = player.duration;
   if (!file || file === partsAskedFor || !(duration > 0)) return;
   partsAskedFor = file;
-  const reply = await call(`${SERVICE}/skips`, { file, duration });
+  const reply = await call(`${SERVICE}/skips`, { file, link: player.job?.link, duration });
   if (player.job?.file !== file || partsAskedFor !== file) return;
   parts = reply.parts ?? [];
   updateOffer();
@@ -500,6 +526,7 @@ function drawPlayer(): void {
     // A pause in the middle of a video keeps its picture, so only the start shows the icon.
     nodes.push(el('div', loading ? 'waiting start' : 'waiting', loading ? bigIcon() : el('span', 'spinner'), loading && el('span', 'name', job?.title ?? '')));
   }
+  if (note) nodes.push(el('div', 'note', note));
   if (panelOpen && job && !(player.status === 'loading')) nodes.push(drawPanel(job));
   offerShown = isOffering() || isOfferingNext();
   if (offerShown) {
@@ -601,8 +628,35 @@ function drawMenu(job: Handoff, kind: 'audio' | 'subtitles' | 'skiptimes'): HTML
     add('off', 'Off');
     job.tracks.text.forEach((track, index) => add(`text:${index}`, trackName(track, index)));
     job.srt.forEach(({ file, title }) => add(`srt:${file}`, title));
+    drawWebSubtitles(job, item, list);
   }
   return el('div', 'menu', ...list);
+}
+
+/** The English subtitles found online, or a way to find them, with buttons to move the one that is on. */
+function drawWebSubtitles(job: Handoff, item: (id: string, label: string, chosen: boolean, choose: () => void) => HTMLElement, list: HTMLElement[]): void {
+  const { subtitle } = player;
+  const now = readWebSubtitle(subtitle);
+  if (now) {
+    // The menu stays open, so that the words can be moved a few steps while they are read.
+    const move = (id: string, label: string, seconds: number) => {
+      const node = button('item', () => {
+        player.setSubtitle(moveSubtitle(player.subtitle, seconds));
+        hidePanelSoon();
+      }, label);
+      node.dataset.id = id;
+      return node;
+    };
+    list.push(move('subtitles-earlier', 'Show subtitles earlier', -SUBTITLE_STEP), move('subtitles-later', 'Show subtitles later', SUBTITLE_STEP));
+  }
+  const found = foundSubtitles?.file === job.file ? foundSubtitles.list : [];
+  for (const { subtitle: other, release, isSynced } of found) {
+    const isOn = readWebSubtitle(other)?.file === now?.file;
+    list.push(item(other, ['English', isSynced && 'synced', release].filter(Boolean).join(', '), isOn, () => !isOn && player.setSubtitle(other)));
+  }
+  if (now && !found.some(({ subtitle: other }) => readWebSubtitle(other)?.file === now.file)) list.push(item('web', 'English, found online', true, () => {}));
+  if (subtitle === AUTO_SUBTITLE) list.push(item(AUTO_SUBTITLE, 'Finding English subtitles…', true, () => {}));
+  else if (!found.length) list.push(item(AUTO_SUBTITLE, now ? 'Find other English subtitles' : 'Find English subtitles', false, () => player.setSubtitle(AUTO_SUBTITLE)));
 }
 
 function showPanel(focus = true): void {

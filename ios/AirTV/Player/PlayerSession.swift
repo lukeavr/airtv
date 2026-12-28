@@ -24,9 +24,11 @@ final class PlayerSession: Identifiable {
         var subtitleFile: Library.Subtitle?
         /// What the subtitle file's name adds to the video's own name, such as "en", to find the next episode's file.
         var subtitleTag: String?
+        /// Subtitles found online were on, so the next video looks for its own.
+        var findsSubtitles = false
 
         /// Nothing about the tracks was known, so the next video uses the folder's choices instead.
-        var isEmpty: Bool { audio == nil && subtitles == nil && subtitleFile == nil }
+        var isEmpty: Bool { audio == nil && subtitles == nil && subtitleFile == nil && !findsSubtitles }
     }
 
     /// The addon stream list to show for the next episode.
@@ -44,10 +46,17 @@ final class PlayerSession: Identifiable {
     private(set) var isSlow = false
     /// A separate SRT file that has been switched on.
     private(set) var subtitleFile: Library.Subtitle?
+    /// The English subtitle found online that is on.
+    private(set) var webSubtitle: FoundSubtitle?
+    /// Every English subtitle found online for this video.
+    private(set) var foundSubtitles: [FoundSubtitle] = []
+    private(set) var isFindingSubtitles = false
+    /// Says for a moment how the search went, when that needs saying.
+    private(set) var subtitleNote: String?
 
     /// The intro, recap or credits playing now, when it can be skipped.
     private(set) var skippable: SkipPart?
-    /// The parts of the video that can be skipped, once TheIntroDB has answered.
+    /// The parts of the video that can be skipped, once they have been looked up.
     private(set) var skipParts: [SkipPart] = []
     /// The skip times are still being looked up.
     private(set) var isCheckingSkips = true
@@ -66,6 +75,8 @@ final class PlayerSession: Identifiable {
     @ObservationIgnored private var skipsAsked: FileID?
     /// The video whose next episode has been asked about.
     @ObservationIgnored private var nextAsked: String?
+    @ObservationIgnored private var subtitleWork: Task<Void, Never>?
+    @ObservationIgnored private var noteWork: Task<Void, Never>?
     @ObservationIgnored private var nextWork: Task<Void, Never>?
     /// The sound and subtitles chosen for this video, to carry on to the next one.
     @ObservationIgnored private var carried: CarriedTracks?
@@ -204,6 +215,8 @@ final class PlayerSession: Identifiable {
         logResult()
         work?.cancel()
         nextWork?.cancel()
+        subtitleWork?.cancel()
+        noteWork?.cancel()
         watcher?.cancel()
         nowPlaying.stop()
         player.pictureInPicture.stop()
@@ -278,6 +291,8 @@ final class PlayerSession: Identifiable {
         video = next
         TraktStore.shared.sync(after: 1)
         subtitleFile = nil
+        leaveWebSubtitles()
+        foundSubtitles = []
         viewing = Self.viewing(next)
         skipParts = []
         skippable = nil
@@ -348,7 +363,9 @@ final class PlayerSession: Identifiable {
         if let file = subtitleFile {
             tag = Self.subtitleTag(of: file.name, for: video.fileName)
         }
-        return CarriedTracks(audio: audio, subtitles: subtitles, subtitleFile: subtitleFile, subtitleTag: tag)
+        return CarriedTracks(
+            audio: audio, subtitles: subtitles, subtitleFile: subtitleFile, subtitleTag: tag, findsSubtitles: webSubtitle != nil || isFindingSubtitles
+        )
     }
 
     /// Remembers the tracks on now, for trying the same video again.
@@ -502,13 +519,21 @@ final class PlayerSession: Identifiable {
         }
         return Message.Handoff(
             file: video.id.description, link: link, title: titles.name(of: video), folder: video.folderName, position: place, duration: duration,
-            audio: plan.audio, subtitle: subtitleFile.map { "srt:\($0.id)" } ?? plan.subtitle.map { "text:\($0)" } ?? "off",
+            audio: plan.audio, subtitle: subtitleForTV(plan),
             srt: subtitleFiles.map { Message.FileRef(file: $0.id.description, title: $0.name) },
             next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
             tracks: Message.Tracks(audio: audioTracks.map(track), text: subtitleTracks.filter { !$0.isImage }.map(track)),
             deviceName: UIDevice.current.name,
             source: source
         )
+    }
+
+    /// The TV looks for a subtitle itself when the one chosen here cannot be shown there, or is still being looked for.
+    private func subtitleForTV(_ plan: HandoffPlan) -> String {
+        if let webSubtitle { return webSubtitle.worksOnTV ? webSubtitle.subtitle.text : WebSubtitle.auto }
+        if isFindingSubtitles { return WebSubtitle.auto }
+        if let subtitleFile { return "srt:\(subtitleFile.id)" }
+        return plan.subtitle.map { "text:\($0)" } ?? (plan.findsSubtitles ? WebSubtitle.auto : "off")
     }
 
     func movedToTV() {
@@ -531,10 +556,12 @@ final class PlayerSession: Identifiable {
     func chooseSubtitles(_ track: PlayerTrack?) {
         player.select(.sub, number: track?.number)
         subtitleFile = nil
+        leaveWebSubtitles(forget: true)
         app.remember(in: video.folder) { $0.subtitles = track.map { FolderTracks.Subtitles.track($0.memory) } ?? .off }
     }
 
     func chooseSubtitles(_ file: Library.Subtitle) {
+        leaveWebSubtitles(forget: true)
         subtitleFile = file
         let video = video
         Task {
@@ -549,6 +576,92 @@ final class PlayerSession: Identifiable {
         }
     }
 
+    // MARK: Subtitles found online
+
+    /// Looks for English subtitles and switches the best one on.
+    func findSubtitles() {
+        leaveWebSubtitles()
+        isFindingSubtitles = true
+        let video = video
+        let duration = duration
+        subtitleWork = Task {
+            let link = try? await app.link(to: video.id)
+            var found: [FoundSubtitle]?
+            if let link { found = await SubtitleFinder.shared.find(for: video, link: link, duration: duration) }
+            guard !Task.isCancelled, self.video == video else { return }
+            isFindingSubtitles = false
+            foundSubtitles = found ?? []
+            guard let best = found?.first else {
+                return say(found == nil ? "English subtitles could not be loaded." : "No English subtitles were found.")
+            }
+            chooseSubtitles(best)
+            if !best.worksOnTV {
+                say("These subtitles only work on this device.")
+            } else if !best.isSynced {
+                say("These subtitles may not be in time. Move them in the subtitles menu.")
+            }
+        }
+    }
+
+    func chooseSubtitles(_ found: FoundSubtitle) {
+        leaveWebSubtitles()
+        subtitleFile = nil
+        webSubtitle = found
+        // One that only works here is looked for again, because what is kept does not say so.
+        SubtitleFinder.shared.keep(found.worksOnTV ? found.subtitle : nil, for: video.id)
+        let video = video
+        subtitleWork = Task {
+            let file = try? await SubtitleFinder.shared.file(found.subtitle)
+            // It can have been moved while it was on its way.
+            guard !Task.isCancelled, self.video == video, let now = webSubtitle?.subtitle, now.file == found.subtitle.file else { return }
+            guard let file else {
+                webSubtitle = nil
+                return say("English subtitles could not be loaded.")
+            }
+            player.addSubtitle(file, title: "English", shift: now.shift, speed: now.speed)
+        }
+    }
+
+    /// Shows the subtitles found online later, or earlier when `seconds` is below zero.
+    func moveSubtitles(by seconds: Double) {
+        guard var found = webSubtitle else { return }
+        found.subtitle.shift += seconds
+        webSubtitle = found
+        if found.worksOnTV { SubtitleFinder.shared.keep(found.subtitle, for: video.id) }
+        player.shiftSubtitles(to: found.subtitle.shift)
+    }
+
+    private func leaveWebSubtitles(forget: Bool = false) {
+        subtitleWork?.cancel()
+        isFindingSubtitles = false
+        webSubtitle = nil
+        if forget { SubtitleFinder.shared.keep(nil, for: video.id) }
+    }
+
+    private func say(_ text: String) {
+        subtitleNote = text
+        noteWork?.cancel()
+        noteWork = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { subtitleNote = nil }
+        }
+    }
+
+    /// Switches the subtitle on that this video had before, or looks for one. Returns whether there was one.
+    private func chooseKeptSubtitle() -> Bool {
+        guard let kept = SubtitleFinder.shared.kept(for: video.id) else { return false }
+        chooseSubtitles(foundSubtitles.first { $0.subtitle.file == kept.file }.map {
+            FoundSubtitle(subtitle: kept, release: $0.release, isSynced: $0.isSynced)
+        } ?? FoundSubtitle(subtitle: kept, release: "", isSynced: false))
+        return true
+    }
+
+    /// English subtitles are wanted, and neither the video nor its folder has any.
+    private var needsSubtitles: Bool {
+        TrackChoice.same(app.settings.subtitleLanguage, "en") && app.folderTracks[video.folder]?.subtitles == nil
+            && subtitleFiles.isEmpty && !subtitleTracks.contains { TrackChoice.isEnglish($0.language) }
+    }
+
     /// The languages were given when the video was opened. This also matches the names, once they are known.
     private func chooseRememberedTracks() {
         let tracks = app.folderTracks[video.folder]
@@ -556,21 +669,28 @@ final class PlayerSession: Identifiable {
             let chosenAudio = carried.audio.map { choose($0, from: audioTracks, .audio) } ?? false
             // A track that the next file does not have falls back to the folder's choice.
             if !chosenAudio, let wanted = tracks?.audio { choose(wanted, from: audioTracks, .audio) }
-            if let old = carried.subtitleFile {
+            if carried.findsSubtitles {
+                if !chooseKeptSubtitle() { findSubtitles() }
+            } else if let old = carried.subtitleFile {
                 if let file = nextSubtitleFile(matching: old, tag: carried.subtitleTag) {
                     chooseSubtitles(file)
                 } else if case .track(let wanted) = tracks?.subtitles {
                     choose(wanted, from: subtitleTracks, .sub)
                 }
             } else if let wanted = carried.subtitles {
-                // The next file does not have the subtitle track that was on, so it stays off.
-                if !choose(wanted, from: subtitleTracks, .sub) { player.select(.sub, number: nil) }
+                // The next file does not have the subtitle track that was on, so it stays off. English is looked for online.
+                if !choose(wanted, from: subtitleTracks, .sub) {
+                    player.select(.sub, number: nil)
+                    if !wanted.language.isEmpty, TrackChoice.isEnglish(wanted.language) { findSubtitles() }
+                }
             }
             self.carried = nil
             return
         }
         if let wanted = tracks?.audio { choose(wanted, from: audioTracks, .audio) }
+        if chooseKeptSubtitle() { return }
         if case .track(let wanted) = tracks?.subtitles { choose(wanted, from: subtitleTracks, .sub) }
+        if needsSubtitles { findSubtitles() }
     }
 
     /// The next episode's subtitle file with the same language tag as the one that was on, or the only one.
@@ -671,7 +791,7 @@ final class PlayerSession: Identifiable {
             (skipsAsked, skipParts, isCheckingSkips) = (video.id, [], true)
             let video = video
             Task { [video] in
-                let parts = await SkipTimes.shared.parts(of: video, duration: state.duration)
+                let parts = await SkipTimes.shared.parts(of: video, duration: state.duration, chapters: state.chapters)
                 guard !Task.isCancelled, self.video == video else { return }
                 skipParts = parts
                 isCheckingSkips = false
