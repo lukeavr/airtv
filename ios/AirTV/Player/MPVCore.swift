@@ -28,6 +28,7 @@ struct PlayerSnapshot: Equatable {
     var decoder = ""
     var engine = ""
     var tracks: [PlayerTrack] = []
+    var chapters: [VideoChapter] = []
     /// Seconds from asking for the video until it played.
     var startTime: Double?
     /// When each step of opening the video happened, in seconds.
@@ -341,6 +342,7 @@ final class MPVCore {
                 note("open")
                 snapshot.loaded = true
                 snapshot.tracks = readTracks()
+                snapshot.chapters = readChapters()
             case MPV_EVENT_PLAYBACK_RESTART:
                 if snapshot.startTime == nil { snapshot.startTime = Self.now - loadedAt }
                 lastSample = nil
@@ -374,6 +376,13 @@ final class MPVCore {
                 isExternal: string("\(base)/external") == "yes",
                 selected: string("\(base)/selected") == "yes"
             )
+        }
+    }
+
+    private func readChapters() -> [VideoChapter] {
+        let count = Int(number("chapter-list/count") ?? 0)
+        return (0..<count).compactMap { index in
+            number("chapter-list/\(index)/time").map { VideoChapter(start: $0, title: string("chapter-list/\(index)/title") ?? "") }
         }
     }
 

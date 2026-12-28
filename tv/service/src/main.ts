@@ -9,6 +9,7 @@ import { Discovery } from './discovery';
 import { Hub } from './hub';
 import { itemOf, Library } from './library';
 import { errorName, log, recentEvents } from './log';
+import { chapters } from './mkv';
 import { MovieDatabase } from './moviedb';
 import { Positions } from './positions';
 import { Skips } from './skips';
@@ -20,7 +21,7 @@ import { Trakt } from './trakt';
 
 const service = new Service('app.airtv.tv.service');
 const torbox = new TorBox(process.env.AIRTV_TORBOX);
-const skips = new Skips(process.env.AIRTV_SKIPS);
+const skips = new Skips(process.env.AIRTV_SKIPS, process.env.AIRTV_SKIPDB, process.env.AIRTV_INTRODB);
 const subtitles = new Subtitles(process.env.AIRTV_SUBTITLES, process.env.AIRTV_SUBTITLES);
 const movies = new MovieDatabase(process.env.AIRTV_TMDB);
 
@@ -169,9 +170,18 @@ method('watched', ({ positions }) => ({ watched: positions.all() }));
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 
 /** The parts of a video that can be skipped. A video that came from an addon has its title in the saved sources. */
-method('skips', async ({ library, config }, { file, duration }) => {
-  const item = library.item(String(file)) ?? itemOf(config.sources?.[String(file)]);
-  return { parts: await skips.parts(item, Number(duration)) };
+method('skips', async ({ library, config }, { file, link, duration }) => {
+  const id = String(file);
+  const item = library.item(id) ?? itemOf(config.sources?.[id]);
+  return {
+    parts: await skips.parts({
+      file: id,
+      item,
+      duration: Number(duration),
+      imdb: async () => item && movies.imdb(`${item.kind}:${item.number}`, library.movieKey),
+      chapters: async () => (link ? chapters(String(link)) : []),
+    }),
+  };
 });
 
 /** The episode after the one playing, when The Movie Database knows it. */

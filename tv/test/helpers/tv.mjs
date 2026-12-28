@@ -244,14 +244,16 @@ export function startMovieDatabase() {
   return movies;
 }
 
-/** TheIntroDB. Videos in the tests are 300 seconds long. */
+/** TheIntroDB, SkipDB and IntroDB. Videos in the tests are 300 seconds long. */
 export function startSkips() {
-  const skips = { asked: [], reply: null };
+  const skips = { asked: [], reply: null, others: [], skipDB: null, introDB: null };
   skips.server = http
     .createServer((request, response) => {
-      skips.asked.push(request.url);
-      response.writeHead(skips.reply ? 200 : 404);
-      response.end(JSON.stringify(skips.reply ?? { error: 'Not found' }));
+      const isMain = request.url.startsWith('/v4/');
+      const reply = isMain ? skips.reply : request.url.startsWith('/skipdb/') ? skips.skipDB : skips.introDB;
+      (isMain ? skips.asked : skips.others).push(request.url);
+      response.writeHead(reply ? 200 : 404);
+      response.end(JSON.stringify(reply ?? { error: 'Not found' }));
     })
     .listen(SKIP_PORT);
   return skips;
@@ -343,6 +345,8 @@ export class SimulatedTV {
         AIRTV_TORBOX: torbox,
         AIRTV_TRAKT: `http://localhost:${TRAKT_PORT}`,
         AIRTV_SKIPS: `http://localhost:${SKIP_PORT}`,
+        AIRTV_SKIPDB: `http://localhost:${SKIP_PORT}/skipdb`,
+        AIRTV_INTRODB: `http://localhost:${SKIP_PORT}/introdb`,
         AIRTV_SUBTITLES: `http://localhost:${SUBTITLE_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },

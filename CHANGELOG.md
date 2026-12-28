@@ -59,6 +59,29 @@ A screenshot from the iPad (build 47) shows the share options squeezed into the 
 
 The cause is inferred from the code. The crash was not reproduced, and there was no crash report to confirm it.
 
+## More skip times (version 12.9)
+
+### What changed
+
+- The skip buttons also use the names of the video’s own chapters, SkipDB and IntroDB. TheIntroDB stays, and each part comes from the best source that has it.
+- The search still starts only once the video plays. A source that is slow or down does not hold back the others for more than 6 seconds.
+- The problem report says where each part came from.
+
+This branch starts from `subtitles`, because the TV reads chapters with the MKV reader made there.
+
+### Files
+
+- New: `tv/test/skips.test.mjs`.
+- Changed: `ios/AirTV/Core/SkipPart.swift`, `ios/AirTV/Services/SkipTimes.swift`, `ios/AirTV/Player/MPVCore.swift`, `ios/AirTV/Player/PlayerSession.swift`, `ios/AirTV/Screens/SettingsView.swift`, `ios/CoreTests/SkipTests.swift`, `tv/service/src/skips.ts`, `tv/service/src/mkv.ts`, `tv/service/src/main.ts`, `tv/app/src/main.ts`, the TV test helpers and tests, and the spec and design document.
+
+### Test steps
+
+A78 to A80 in the functional spec.
+
+### What has not run on a device
+
+Nothing in this version has run on an iPad, iPhone or TV yet. The TV checks ran against a simulated TV.
+
 ## English subtitles found online (version 12.8)
 
 ### What changed
