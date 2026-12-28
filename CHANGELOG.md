@@ -1,5 +1,32 @@
 # Changelog
 
+## The Liquid Glass design (0.17, TV 0.8.0)
+
+### What changed
+
+- **Background.** Settings, Appearance, Background offers Plain or Wallpaper, from a photo or from the new Shortcuts action **Set AirTV Background**. The five library places have a light frosting, Settings more, and opened pages and sheets the most. Light, Standard and Strong change all three. The wallpaper stays on the device, apart from a small blurred copy for your own TV.
+- **Accent and app icon.** Eight colours, or Match background. The icon follows.
+- **Bottom bar.** It has a sliding disc that can be dragged, and grows a little under a finger.
+- **Top bar.** The title stays on the same line as the buttons at the top right. Over the wallpaper the bar has the frosting that Habiti uses for a completed day.
+- **Lists and filters** are frosted cards and capsules. Glass is only for controls.
+- **Streams and TorBox** open as half sheets with one design.
+- **Titles and the remote** continue the title’s picture as a frosted background. A setting makes them black again.
+- **Settings** is a short list that opens pages.
+- **The TV** takes over the accent and a still of the wallpaper from the device whose look was changed last. A title’s page lies over a frosted copy of its picture.
+
+### Test steps
+
+1. Install the iPad and iPhone app and the TV app.
+2. Choose a wallpaper in Settings, Appearance, Background. Open every place, a folder, a movie and a show, in light and in dark mode, and swipe back from each.
+3. Add **Set AirTV Background** to your daily automation, after Get Wallpaper, and run it.
+4. Pick another accent, and look at the bottom bar, the icon and the TV.
+5. Touch and hold a poster and open **TorBox** and **Stremio Addons**, from the Library and from a title’s page.
+6. Use the player and the remote with a video on the TV.
+
+### What has not run on a device
+
+Nothing in this change has run on an iPad, iPhone or TV. The rules tests pass on Linux, and the TV app passes its tests in a browser.
+
 ## One card for titles linked by hand
 
 ### What changed

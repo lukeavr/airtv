@@ -3,6 +3,7 @@ import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile
 import { languageLine } from '../../../shared/streams';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
+import { frostedArt } from './look';
 import { call, SERVICE } from './luna';
 import { type Place, type Range, releaseText, type ShelfItem, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
@@ -83,6 +84,8 @@ export class LibraryScreens {
   addonNote = '';
   /** One line above the library, such as that there is no device to ask for a refresh. */
   note = '';
+  /** Behind the page of a title: its own picture, frosted. */
+  private art?: HTMLElement;
   /** What is being typed into the addon address field. */
   private addonAddress = '';
   private version = '';
@@ -198,6 +201,7 @@ export class LibraryScreens {
     // Drawing the search again would close the TV's keyboard.
     if (page.name === 'search' && document.activeElement?.classList.contains('search')) return;
     this.more = undefined;
+    this.art = undefined;
     if (this.stage.querySelector('.library') && !this.choosing && !this.streams) this.keepFocus();
     let content: HTMLElement;
     if (page.name === 'title') {
@@ -213,7 +217,10 @@ export class LibraryScreens {
     else if (page.name === 'search') content = this.drawSearch(page);
     else content = page.name === 'all' ? this.drawAll(page) : this.drawHome();
     content.classList.add('library');
+    // The page of a title lies over a frosted copy of it.
+    content.classList.toggle('titled', !!this.art);
     this.stage.replaceChildren(
+      ...(this.art ? [this.art] : []),
       content,
       ...(this.choosing ? [this.drawChoice(this.choosing)] : []),
       ...(this.streams ? [this.drawStreams(this.streams)] : []),
@@ -742,6 +749,8 @@ export class LibraryScreens {
       ...(title.kind === 'folder' ? this.drawFiles(title) : []),
     );
     if (title.backdrop) screen.prepend(el('div', 'backdrop', picture(title.backdrop, 'w1280')));
+    const art = title.backdrop && frostedArt(`${PICTURES}/w300${title.backdrop}`);
+    if (art) this.art = art;
     return screen;
   }
 

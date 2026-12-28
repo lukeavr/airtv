@@ -191,6 +191,20 @@ export interface TitleFile {
   srt?: FileRef[];
 }
 
+/** The accent and wallpaper of an iPad or iPhone. The newest one is used. */
+export interface Appearance {
+  /** Such as `#FFB020`. */
+  accent: string;
+  /** Text on the accent. */
+  onAccent: string;
+  /** A small frosted JPEG as Base64, or empty for the plain background. */
+  picture: string;
+  /** Whether a title's page continues its picture as a frosted background. */
+  art: boolean;
+  /** Milliseconds since 1970. */
+  changed: number;
+}
+
 /** The library is sent in parts, because one message can hold 1 MB. */
 export interface LibraryPart {
   /** Changes when anything in the library changes. */

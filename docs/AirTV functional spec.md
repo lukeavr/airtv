@@ -1,10 +1,10 @@
 # AirTV functional spec
 
-25 Dec 2026 · @Luke
+28 Dec 2026 · @Luke
 
-**Version 12.11 (1.0 approved)**
+**Version 13.0 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -173,6 +173,7 @@ A position record holds the file ID, title, folder, position, length, watched ma
 | --- | --- |
 | TorBox key, key for The Movie Database, TV pairing secrets, Stremio addon addresses and their names | iOS Keychain, on this device only |
 | File list, positions, settings | Files in the app’s own storage |
+| Wallpaper and its frosted copies | Files in the app’s own storage. Choosing Plain deletes them. The TV gets one small blurred copy |
 | Links | Memory only |
 
 **Movies and shows.** Matches are kept in one file, and the details of each title in a file of its own, so they never slow down the file list.
@@ -249,6 +250,8 @@ Six titles are looked up at a time, and the library updates after every 40. Each
 | About | Tagline, original title, release date, status, genres, studio or network, languages, country, and the number and size of your files |
 
 **A show opens at the episode you watched last.** If you finished it, the page opens at the next one you have, even in the next season.
+
+**Background.** The page is always dark. The large picture fades into a copy of itself, 780 pixels wide, blurred by 14% of its shorter side and darkened until white text reaches a contrast of 4.5. Without a picture, with **Artwork on title pages** off or with Reduce Transparency on, the page is black.
 
 Details are kept on the device for 7 days before they are fetched again. Up to 500 MB of pictures are kept.
 
@@ -444,7 +447,20 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 
 **Control Centre and volume buttons.** While the TV plays, Control Centre and the lock screen show the TV’s video and control it, with the same title, series and poster as for a video on the iPad. While the TV is paused, a pause from Control Centre resumes it, because iOS sends pause again there. The iPad’s volume buttons change the TV’s volume on every screen of AirTV, in other apps and while the iPad is locked. They change the iPad’s own volume while a video is open on the iPad, or when other sound was already playing there. If the TV has ended the connection for the volume, AirTV opens it again and sends the change. For this, AirTV plays silence in the background, which stops 30 minutes after a pause. If the volume buttons do not work while locked (T12), they work only with AirTV on the screen.
 
+### Look
+
+- **Background.** Plain follows iOS. Wallpaper uses a photo, or the image that the Shortcuts action **Set AirTV Background** receives. It is drawn 13% larger than the screen, from the middle, as iOS draws it on the Home Screen.
+- **Frosting.** Light, Standard or Strong set the blur and the least tint. The six places use the clear copy, Settings the blurred one, and opened pages and sheets the blurred one with a stronger tint. The tint and the cards become stronger until text reaches a contrast of 4.5.
+- **Accent.** Match background groups the wallpaper’s colours, takes the most common strong one, and makes it lighter or darker until it stands out from the cards by 3 to 1. An almost grey wallpaper gives graphite. Picking a preset stops the matching.
+- **App icon.** One for each preset. With Match background it is the one closest in hue. It changes when AirTV is open, because iOS shows a notice.
+- **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
+- **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. The bar grows by 4% while it is held, except with Reduce Motion.
+- **Lists of files and streams** open as half sheets that can be pulled up, and as a form in the middle of the iPad.
+- **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
+
 ### Settings
+
+The first page has three groups: TorBox, Movie and show details, Trakt and Stremio addons; Appearance, Playing, TV and Library; and the problem report, Clear saved data and About. Each opens a page, apart from the report and Clear saved data.
 
 | Setting | Details |
 | --- | --- |
@@ -455,6 +471,7 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 | Subtitle language | Off to start with. With English, a video without English subtitles gets them online. |
 | Mobile data | iPhone only: Ask, Allow or Never |
 | Show hidden files | Off to start with |
+| Appearance | Accent colour, app icon, background with its photo, frosting and daily update, and Artwork on title pages |
 | Problem report | Opens the share sheet with a text file. See Security. |
 | Clear saved data | Asks first |
 | About | App version, MPVKit version and the credit that The Movie Database asks for |
@@ -564,7 +581,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | `pair.code` | iPad | `code` |
 | `pair.done` | TV | `tvId`, `tvName`, `secret` |
 | `hello` | iPad | `deviceId`, `secret`, `time`, `lastSync` |
-| `welcome` | TV | `tvName`, `appVersion`, `time`, `state`, appOpen, `hasKey`, `stremio` |
+| `welcome` | TV | `tvName`, `appVersion`, `time`, `state`, appOpen, `hasKey`, `stremio`, `look`: when the look it has was changed |
 | `key.set` | iPad | `torboxKey` |
 | `handoff` | iPad | `file`, `link`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `srt`, `next`, tracks, `deviceName`, playAt, source |
 | `started` | TV | `file`, `position`, `loadTime` |
@@ -578,6 +595,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | `upnext` | Both | `episodes`, `read` and `hidden`: Trakt’s Up Next, with a `release` for episodes that are not out yet, when it was read, and the shows removed by hand. The newest reading wins. |
 | library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
 | `stremio.set` | iPad | addons: each one’s address and name |
+| `look.set` | iPad | `accent` and `onAccent` such as `#FFB020`, `picture`: a frosted JPEG of 640 by 360 as Base64, or empty, `art`: whether titles use their own picture, and `changed`. The TV keeps the look that was changed last on any device. It is sent only to a TV whose `welcome` has `look`. |
 | `refresh` | TV | Nothing. Asks a paired iPad or iPhone to refresh its TorBox lists and Trakt history. Each refreshes once at a time. |
 
 - **`file`** is the permanent file ID, such as `torrent:123:4`.
@@ -656,7 +674,7 @@ The same link recovery applies if playback stops midway, for example after a lon
 
 ### Look
 
-Colours, sizes and focus rings follow the approved mockups, at 1920 by 1080. The app icon is the amber play symbol on a dark background, as on the iPad and iPhone in dark mode. In light mode their background is light. While AirTV opens and while a video loads, the same symbol shows large in the middle of a dark screen. A watched video’s picture is darkened, with the amber tick. Panels are plain and translucent with no live blur. Text is at least 28 pixels tall.
+Colours, sizes and focus rings follow the approved mockups, at 1920 by 1080. The app icon is the amber play symbol on a dark background, as on the iPad and iPhone in dark mode. In light mode their background is light. While AirTV opens and while a video loads, the same symbol shows large in the middle of a dark screen. The accent and wallpaper come from the iPad or iPhone, in their dark version. A title’s page lies over its own picture, shrunk to 14 pixels across, stretched and darkened, so nothing is blurred live. A watched video’s picture is darkened, with an amber tick. Panels are plain and translucent with no live blur. Text is at least 28 pixels tall.
 
 ## Trakt
 
@@ -886,6 +904,12 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A82 | For a show that Up Next lacks, watch an earlier episode on Trakt: once with a later episode left partway in AirTV, once with a show you have finished | After a sync, Continue Watching shows the episode after it on every device. The one left partway still resumes from its place. Settings, Trakt, Up Next says **added by AirTV** |
 | A83 | Mark the latest episode of a running show as watched | After a sync, its next episode is in Continue Watching on the iPad, iPhone and TV, with its release date and time. Choosing it opens the show |
 | A84 | Open every place and a folder, a show and a list in Explore, on the iPhone and iPad | Each title is on the same line as the buttons at the top right. On the iPhone, search is there on every page except Settings, and searches the library, or The Movie Database in Explore |
+| A85 | Choose a photo in Settings, Appearance, Background, in light and in dark mode | Every place, page and sheet shows it with its own frosting. All text is easy to read, and nothing flashes white when a page opens, closes or is swiped back |
+| A86 | Run Set AirTV Background from Shortcuts with AirTV closed, then open AirTV | The wallpaper, the accent and the icon have changed |
+| A87 | Pick each accent, then Match background | Buttons, marks, the bottom bar and the TV follow. The icon changes once |
+| A88 | Open a movie, a show and the remote, with Artwork on title pages on and then off | The picture fades into its frosted copy, or into black |
+| A89 | Turn on Reduce Transparency, then Increase Contrast, then Reduce Motion | The plain background; almost solid cards; the bottom bar does not grow |
+| A90 | Change the accent and wallpaper while the TV is connected, and restart AirTV on the TV | The TV follows within a few seconds and keeps the look. Moving through a page is as smooth as before |
 
 ## Version history
 
@@ -893,6 +917,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 13.0 | 28 Dec 2026 | The Liquid Glass design on the iPad, iPhone and TV, from build 0.17 and TV app 0.8.0. Look added, Settings in pages, `look.set` message, A85 to A90 added. | You accepted the proposal and asked for the TV in the same update |
 | 12.11 | 28 Dec 2026 | Next episodes that are not out yet stand in Continue Watching with their release date. `release` in the `upnext` message. A83 added. | You asked for it after testing version 12.10 |
 | 12.10 | 28 Dec 2026 | The last play also decides for shows that Up Next lacks: finished ones started again, and ones with a later episode left partway. A82 added. | You asked for it after testing version 12.7 |
 | 12.9 | 28 Dec 2026 | Skip times also come from chapter names in the video, SkipDB and IntroDB. A78 to A80 added. | You approved it after the investigation of skip times |

@@ -79,6 +79,23 @@ test('pairing works, and the database holds no plain secret', async () => {
   assert.ok(!readFileSync(tv.database, 'utf8').includes(ipad.secret));
 });
 
+test('the TV takes over the newest accent and wallpaper', async () => {
+  assert.equal((await ipad.hello()).body.look, 0);
+  const accent = () => tv.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  const look = { accent: '#33AAFF', onAccent: '#1D1400', picture: Buffer.from('picture').toString('base64'), art: true, changed: 2000 };
+  ipad.send('look.set', look);
+  await until('the accent', async () => (await accent()) === '#33AAFF');
+  assert.ok(await tv.page.evaluate(() => document.documentElement.classList.contains('frosted')));
+  // An older look, and one that is not a colour or a picture, change nothing.
+  ipad.send('look.set', { ...look, accent: '#000000', changed: 1000 });
+  ipad.send('look.set', { ...look, accent: 'red; }', changed: 3000 });
+  assert.equal((await ipad.hello()).body.look, 2000);
+  assert.equal(await accent(), '#33AAFF');
+  ipad.send('look.set', { ...look, accent: '#FFB020', picture: '");}', changed: 4000 });
+  await until('the plain background', () => tv.page.evaluate(() => !document.documentElement.classList.contains('frosted')));
+  assert.equal(await accent(), '#FFB020');
+});
+
 test('a handoff waits for the iPad, then starts at the same place', async () => {
   const playAt = Date.now() + 4000;
   ipad.send('handoff', video({ playAt }));

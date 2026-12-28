@@ -1,8 +1,8 @@
 # AirTV design document
 
-25 Dec 2026 · @Luke
+28 Dec 2026 · @Luke
 
-**Version 12.11**
+**Version 13.0**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
 
@@ -181,18 +181,21 @@ The [AirTV screen mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) sh
 AirTV uses Apple’s standard controls wherever possible, so it picks up the system look and any later refinements.
 
 - **Glass is for controls only.** The bottom bar, search field, toolbars, player controls and TV picker use glass. File lists and video do not, which follows [Apple’s split between controls and content](https://liquidglassdesign.com/blog/ios-27-liquid-glass-changes).
-- **No custom bar backgrounds.** The system’s own top bar keeps titles readable as lists scroll beneath it.
-- **Custom glass in one place.** The floating player controls are the only custom glass, grouped so that they move and merge as one. They use clear glass, so the video shows through, with the edges of the picture slightly darkened.
-- **Colour is rare.** The accent marks progress and the active TV, nothing else.
+- **Lists and filters are frosted cards and capsules.** They sit on the background, so they are not glass.
+- **The background is plain or your wallpaper**, frosted a little behind the places, more behind Settings, and most behind opened pages and sheets. Over a dark wallpaper, text on the background is white. Cards are made just solid enough to read.
+- **The top bar has the system’s own title and buttons.** Over the wallpaper it gets one frosted background, with a little of the accent over it, as Habiti’s completed days have. There is no glow behind headings.
+- **Custom glass in two places.** The player’s controls use clear glass, grouped so that they move and merge as one. The bottom bar has a sliding disc that follows a finger and grows a little under it.
+- **One accent everywhere.** It can match the wallpaper, or be amber, teal, blue, indigo, purple, pink, green or graphite. The app icon follows.
+- **A title brings its own background.** Its page is dark, and its picture fades into a frosted copy of itself. The remote uses the same picture. A setting turns this off.
 - **Your settings win.** Layouts must stay readable across the iOS 27 glass slider, and with Reduce Transparency, Increase Contrast, Reduce Motion and larger text.
 
 ### The same feel on the TV
 
-The TV app borrows the rounded shapes, spacing and restraint, but uses plain translucent panels. Live glass blur over video would risk stutter on the TV’s processor.
+The TV app borrows the rounded shapes, spacing and restraint, but uses plain translucent panels. Live glass blur over video would risk stutter on the TV’s processor. The iPad or iPhone sends its accent and one small still of its frosted wallpaper, so the TV only stretches a finished picture. A title’s page lies over a frosted copy of its own picture, which is made once by shrinking it.
 
 ## iPad and iPhone app
 
-The app has six places, reached from a Liquid Glass bar along the bottom on both the iPad and the iPhone: Library, Explore, Continue Watching, Recently added, Folders and Settings. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears its stack; tapping the place already on screen returns to its first page. On the iPhone the search field sits just above the bottom bar. The TV bar stays above the bottom bar while the paired TV plays.
+The app has six places, reached from a Liquid Glass bar along the bottom on both the iPad and the iPhone: Library, Explore, Continue Watching, Recently added, Folders and Settings. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears its stack; tapping the place already on screen returns to its first page. The bottom bar and its places do not swipe. The TV bar stays above the bottom bar while the paired TV plays.
 
 | Screen | What it does |
 | --- | --- |
@@ -200,7 +203,7 @@ The app has six places, reached from a Liquid Glass bar along the bottom on both
 | Folder | Video files as they are in TorBox, with the title, season and episode from The Movie Database where known, or else a tidy name, and their quality, size and progress. The original file name is one tap away. |
 | Player | Full-screen video with play/pause, 10-second skips, a scrub bar, audio and subtitle menus, and the TV icon. |
 | TV remote | Replaces the player after handoff: title, live position, play/pause, skip, scrub, tracks, volume, Play here and Stop. Swipe down to close it; the video plays on. |
-| Settings | A place of its own in the bottom bar: TorBox key, paired TV, key for The Movie Database, Stremio addons, name of your wake shortcut, default audio and subtitle languages, clear saved data, share a problem report. |
+| Settings | A place of its own in the bottom bar: TorBox key, paired TV, key for The Movie Database, Stremio addons, name of your wake shortcut, default audio and subtitle languages, clear saved data, share a problem report. A short list opens a page for each, with Appearance for the accent, icon, background and artwork. |
 
 **Title page.** This screen follows the layout of Apple’s TV app: a large picture, the genres, year, age rating, score and a short description, with a Play or Resume button. A show opens at the season and episode you watched last; every season and episode from TorBox and The Movie Database is listed, and an episode not in TorBox opens the stream list. A separate Specials section sits below the episodes, with a length filter beside the season menu, and Specials remain in the season menu too. Each episode shows its first release date below its runtime. The Trailer button is an icon only, with a spoken label, on both the iPhone and the iPad, so it is never clipped. Below are the cast and crew and further details. Touch and hold a play button, episode, season or title card, or hold OK on the TV, to open **TorBox** (the file list, in the same look as the stream list), **Stremio Addons** (the stream list) and the other options: Play from the beginning, watched marks, and everything up to it as watched. A show’s TorBox list starts at the last-watched episode, or the next one when the last was marked watched. For a card, **Play** is at the top, then TorBox, Stremio Addons and the rest; an Explore card keeps the same choices only when the title is in TorBox, and otherwise shows only Stremio Addons. **Change this title** stays in Library cards and the title page only. An episode in Continue Watching also offers **Play from the beginning** first and **Go to show** next.
 
@@ -384,6 +387,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 13.0 | 28 Dec 2026 | The Liquid Glass design: wallpaper with three depths of frosting, an accent that can match it, an icon in each colour, Set AirTV Background in Shortcuts, titles over their own frosted picture, Settings in pages, and the same look on the TV. | You accepted the proposal, asked for the TV in the same update, and chose the top bar in Habiti | None |
 | 12.11 | 28 Dec 2026 | Continue Watching also has next episodes that are not out yet, with their release date. | You asked for it after testing version 12.10 | None |
 | 12.10 | 28 Dec 2026 | The override also covers shows that are not in Up Next. | You asked for it after testing version 12.7 | None |
 | 12.7 | 28 Dec 2026 | An earlier episode that was watched or marked last overrides Up Next, from Trakt’s watch history, so that every device agrees. | Your notes after testing Up Next | None |

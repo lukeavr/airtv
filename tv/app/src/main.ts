@@ -2,6 +2,7 @@ import type { AppEvent, AppReport, Card, FoundSubtitle, SkipPart } from '../../.
 import type { Control, FailReason, FileRef, Handoff, Subtitle, Track } from '../../../shared/protocol';
 import { AUTO_SUBTITLE, moveSubtitle, readWebSubtitle } from '../../../shared/subtitles';
 import { languageName } from './filters';
+import { showLook } from './look';
 import { LibraryScreens, type PlayRequest, type StreamRequest } from './library';
 import { call, SERVICE, subscribe } from './luna';
 import { Player } from './player';
@@ -864,6 +865,11 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
       library.setAddons(message.stremio ?? []);
       if (screen === 'ready' && !code) draw();
       void library.refresh(message.library);
+      break;
+    case 'look':
+      showLook(message.look);
+      // The page of a title gains or loses its frosted picture.
+      if (screen === 'ready' && !code) draw();
       break;
     case 'pairing':
       code = message.code;

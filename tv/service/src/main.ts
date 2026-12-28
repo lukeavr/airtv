@@ -78,6 +78,8 @@ async function start(): Promise<Running> {
   );
   const stand = process.env.AIRTV_TRAKT;
   hub.trakt = new Trakt(store, saved, () => hub.look(), () => hub.traktChanged(), stand, stand);
+  hub.appearance = saved.get('appearance');
+  hub.saveAppearance = (appearance) => void store.save('appearance', appearance);
   await hub.listen();
   discovery = new Discovery(settings.tvId, settings.tvName, hub.port);
   discovery.start();

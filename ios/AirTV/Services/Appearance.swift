@@ -207,7 +207,12 @@ final class Appearance {
     var showsWallpaper: Bool { usesWallpaper && !reduceTransparency && frosted != nil }
 
     /// The page of a movie or show, and the remote, continue the title's picture as a frosted background.
-    var showsTitleArt: Bool { didSet { store.set(showsTitleArt, forKey: Keys.art) } }
+    var showsTitleArt: Bool {
+        didSet {
+            store.set(showsTitleArt, forKey: Keys.art)
+            lookChanged()
+        }
+    }
 
     private struct WallpaperKey: Hashable {
         var depth: FrostDepth
@@ -373,7 +378,7 @@ final class Appearance {
     /// The accent and a small still of the wallpaper as pages have it in dark mode. The TV draws no blur of its own.
     var forTV: Message.Look {
         let fill = RGBColor(accent, dark: true)
-        return Message.Look(accent: fill.hex, onAccent: fill.textOnTop.hex, picture: tvPicture?.base64EncodedString() ?? "", changed: changed)
+        return Message.Look(accent: fill.hex, onAccent: fill.textOnTop.hex, picture: tvPicture?.base64EncodedString() ?? "", art: showsTitleArt, changed: changed)
     }
 
     private var tvPicture: Data? {

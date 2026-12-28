@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport, NextCard } from '../../../shared/internal';
-import { type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
+import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { itemOf, type Library } from './library';
 import { log } from './log';
@@ -51,6 +51,9 @@ export class Hub {
   /** The iPad or iPhone has taken this video back, or its play has been told. */
   private isTold = false;
   trakt?: Trakt;
+  /** The accent and wallpaper that a device sent last. */
+  appearance?: Appearance;
+  saveAppearance: (appearance: Appearance) => void = () => {};
 
   constructor(
     private config: Config,
@@ -160,6 +163,8 @@ export class Hub {
         return this.trakt?.signIn(body);
       case 'stremio.set':
         return this.setStremio(body.addons);
+      case 'look.set':
+        return this.setAppearance(body);
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
@@ -197,11 +202,27 @@ export class Hub {
         library: this.library.version,
         trakt: this.trakt?.isSignedIn ?? false,
         stremio: this.config.stremio ?? [],
+        look: this.appearance?.changed ?? 0,
       },
       id,
     );
     this.sendPositions(link, this.positions.receivedSince(Number(body.lastSync) || 0));
     if (this.upNext.list.read) this.send(link, 'upnext', this.upNext.list);
+  }
+
+  /** Takes the look of a device, unless another device's look was changed later. */
+  private setAppearance({ accent, onAccent, picture, art, changed }: any): void {
+    const isColour = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+    if (!isColour(accent) || !isColour(onAccent) || !Number.isFinite(changed) || changed <= (this.appearance?.changed ?? 0)) return;
+    // It ends up in the app's styles, so nothing but Base64 is taken.
+    const isPicture = typeof picture === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(picture);
+    this.appearance = { accent, onAccent, picture: isPicture ? picture : '', art: art !== false, changed };
+    this.saveAppearance(this.appearance);
+    this.sendAppearance();
+  }
+
+  private sendAppearance(): void {
+    if (this.appearance) this.app?.({ event: 'look', look: this.appearance });
   }
 
   private handOff(link: Link, body: Handoff, id: string): void {
@@ -430,6 +451,7 @@ export class Hub {
 
   attachApp(send: (event: AppEvent) => void): void {
     this.app = send;
+    this.sendAppearance();
     this.sendSnapshot();
     if (this.pairing) send({ event: 'pairing', code: this.pairing.code });
   }

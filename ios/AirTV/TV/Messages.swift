@@ -60,6 +60,8 @@ enum Message {
         var onAccent: String
         /// A small frosted JPEG as Base64, or empty for the plain background.
         var picture: String
+        /// Whether a title's page continues its picture as a frosted background.
+        var art: Bool
         /// Milliseconds since 1970.
         var changed: Double
     }
