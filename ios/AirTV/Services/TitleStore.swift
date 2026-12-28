@@ -7,6 +7,10 @@ final class TitleStore {
     static let shared = TitleStore()
 
     private(set) var catalogue = Catalogue()
+    /// The titles of the local library, with their files when TorBox has them.
+    private(set) var localCards: [TitleCard] = LocalStore.shared.library.cards(Catalogue())
+    /// What the Library shows. Everything that belongs to files, such as Continue Watching and Trakt, uses the whole catalogue instead.
+    var shown: [TitleCard] { LocalStore.shared.source == .local ? localCards : catalogue.cards }
     /// The files have been arranged at least once.
     private(set) var isReady = false
     /// How many titles still have to be looked up.
@@ -25,6 +29,7 @@ final class TitleStore {
     @ObservationIgnored private var seen: [TitleID: TitleSummary] = [:]
     @ObservationIgnored private var arranging: Task<Void, Never>?
     @ObservationIgnored private var looking: Task<Void, Never>?
+    @ObservationIgnored private var learning: Task<Void, Never>?
     @ObservationIgnored private var details: [TitleID: TitleDetails] = [:]
     /// Not ignored, so that names on the screen follow when an episode's name arrives.
     private var episodes: [String: [EpisodeDetails]] = [:]
@@ -53,6 +58,7 @@ final class TitleStore {
         Keychain.set(nil as String?, for: "tmdb")
         key = ""
         waiting = 0
+        learning?.cancel()
     }
 
     func clear() {
@@ -60,6 +66,8 @@ final class TitleStore {
         arranging?.cancel()
         (matches, library, catalogue, isReady) = (Matches(), Library(), Catalogue(), false)
         (details, episodes, seen, missingLanguages) = ([:], [:], [:], [])
+        learning?.cancel()
+        localCards = []
         SavedFile<Matches>("matches").delete()
         try? FileManager.default.removeItem(at: Self.folder)
         Pictures.clear()
@@ -82,6 +90,7 @@ final class TitleStore {
             let made = await Task.detached(priority: .userInitiated) { Catalogue(library, matches) }.value
             guard !Task.isCancelled else { return }
             catalogue = made
+            localCards = LocalStore.shared.library.cards(made)
             isReady = true
             if waiting == 0 {
                 TVModel.shared.libraryChanged()
@@ -92,10 +101,35 @@ final class TitleStore {
         await task.value
     }
 
+    /// The local library has changed, here or on another device.
+    func localChanged() {
+        localCards = LocalStore.shared.library.cards(catalogue)
+        learnThemes()
+    }
+
+    /// Asks once for each title of the local library what it is about, for the filters. Lists in Explore do not say.
+    private func learnThemes() {
+        guard learning == nil, !key.isEmpty else { return }
+        learning = Task {
+            let database = MovieDatabase(key: key)
+            while !Task.isCancelled, let entry = LocalStore.shared.library.titles.first(where: { $0.themes == nil }) {
+                if let known = matches.titles[entry.id], let themes = known.themes {
+                    LocalStore.shared.learn(entry.id, themes: themes, language: known.language)
+                } else {
+                    // Without an answer, it is asked again after the next change.
+                    guard let found = try? await database.themes(entry.id), !Task.isCancelled else { break }
+                    LocalStore.shared.learn(entry.id, themes: found.themes ?? [], language: found.language)
+                }
+            }
+            learning = nil
+        }
+    }
+
     /// Looks up every title that has not been looked up before, a few at a time.
     private func lookUp() {
         looking?.cancel()
         guard !key.isEmpty else { return }
+        learnThemes()
         let database = MovieDatabase(key: key)
         looking = Task {
             let wanted = catalogue.guesses.filter { matches.needsLookup($0.key) }.map(\.value)
@@ -390,9 +424,9 @@ final class TitleStore {
         return name
     }
 
-    /// The card in the library, or one without files for a title that was found in Explore.
+    /// The card in the library, or one without files for a title of the local library or of Explore.
     func card(_ id: String) -> TitleCard? {
-        catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] }.map { title in
+        catalogue.card(id) ?? TitleID(id).flatMap { seen[$0] ?? LocalStore.shared.library[$0]?.summary }.map { title in
             TitleCard(id: id, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         }
     }
@@ -400,7 +434,7 @@ final class TitleStore {
     /// Looks up a show that is not in the library, so that its page can open and its picture shows.
     @discardableResult
     func learn(_ id: TitleID) async -> TitleSummary? {
-        if let known = catalogue.card(id.description)?.summary ?? seen[id] { return known }
+        if let known = catalogue.card(id.description)?.summary ?? seen[id] ?? LocalStore.shared.library[id]?.summary { return known }
         guard let found = await details(id)?.summary else { return nil }
         seen[id] = found
         return found

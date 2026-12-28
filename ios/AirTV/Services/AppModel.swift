@@ -99,6 +99,7 @@ final class AppModel {
         SavedFile<UpNextList>("up-next").delete()
         folderTracks = [:]
         SavedFile<[String: FolderTracks]>("tracks").delete()
+        LocalStore.shared.clear()
         TitleStore.shared.clear()
         StremioStore.shared.clear()
         SubtitleFinder.shared.clear()

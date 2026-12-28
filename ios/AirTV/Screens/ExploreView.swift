@@ -248,7 +248,7 @@ private struct ExploreCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        // Explore cards have no Change this title. A title that is not in TorBox offers only the addons.
+        // Explore cards have no Change this title. A title that is not in TorBox offers only Add to Library and the addons.
         .modifier(CardMenu(card: card, showsMatch: false))
         .accessibilityElement(children: .combine)
     }

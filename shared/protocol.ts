@@ -129,6 +129,31 @@ export interface UpNextList {
   hidden: Record<string, number>;
 }
 
+/**
+ * A title that was added to the local library by hand, or removed from it. A `local` message has `entries`, 400 at most. The iPad or iPhone
+ * sends its whole list to its main TV when it connects, and the TV answers its `welcome` with the whole list of the TV. After that only
+ * changes are sent, and the TV passes them on. For each title, whatever was done last counts. LocalLibrary.swift has the same rules.
+ */
+export interface LocalEntry {
+  /** Such as `movie:603`, in The Movie Database. */
+  id: string;
+  /** When it was added or removed: milliseconds since 1970, on the clock of the iPad or iPhone, as with positions. */
+  changed: number;
+  /** Kept after removing a title, so that another device's copy does not bring it back. The rest is then left out. */
+  removed?: boolean;
+  name?: string;
+  /** When it is not the same as the name. */
+  originalName?: string;
+  year?: number;
+  genres?: string[];
+  rating?: number;
+  poster?: string;
+  backdrop?: string;
+  language?: string;
+  /** Looked up a moment after a title was added. */
+  themes?: string[];
+}
+
 export type ErrorCode =
   | 'version'
   | 'notPaired'

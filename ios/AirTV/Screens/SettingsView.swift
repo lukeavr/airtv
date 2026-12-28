@@ -54,7 +54,7 @@ struct SettingsView: View {
                     row(.tv, "tv", tv.main?.name ?? "None")
                     row(.devices, "ipad.and.iphone", app.settings.sharesPlayback ? "On" : "Off")
                     row(.online, "play.tv", onlineSites)
-                    row(.library, "square.stack")
+                    row(.library, "square.stack", LocalStore.shared.source.title)
                 }
                 Section {
                     ReportShareButton()
@@ -66,7 +66,7 @@ struct SettingsView: View {
                                 app.clearSavedData()
                             }
                         } message: {
-                            Text("This removes your keys, your Trakt sign-in, the paired TVs, watch positions, the wallpaper and settings from this device. Files in TorBox are not changed.")
+                            Text("This removes your keys, your Trakt sign-in, the paired TVs, the local library, watch positions, the wallpaper and settings from this device. Files in TorBox are not changed.")
                         }
                     row(.about, "info.circle", EventLog.App.version)
                 } footer: {
@@ -274,12 +274,22 @@ private struct LibraryPage: View {
 
     var body: some View {
         @Bindable var settings = app.settings
+        @Bindable var local = LocalStore.shared
         CardForm {
-            Toggle("Show hidden files", isOn: $settings.showHidden)
-                .onChange(of: settings.showHidden) {
-                    TVModel.shared.sendChoices()
-                    Task { await app.rebuild() }
+            Section {
+                Picker("Show", selection: $local.source) {
+                    ForEach(LibrarySource.allCases) { Text($0.title).tag($0) }
                 }
+            } footer: {
+                Text("The local library has the movies and shows that you add yourself. Your main TV and the devices linked to it share it. Adding or removing a title changes nothing in TorBox. The TorBox library has everything in your TorBox account.")
+            }
+            Section {
+                Toggle("Show hidden files", isOn: $settings.showHidden)
+                    .onChange(of: settings.showHidden) {
+                        TVModel.shared.sendChoices()
+                        Task { await app.rebuild() }
+                    }
+            }
         }
     }
 }

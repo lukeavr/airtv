@@ -42,7 +42,7 @@ struct TitleView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil) { menu(card) }
+                if !card.entries.isEmpty || card.summary != nil { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -123,7 +123,8 @@ struct TitleView: View {
                 Text(([card.kind == .show ? "TV show" : "Movie"] + genres.prefix(3)).joined(separator: " · ")).font(.subheadline.weight(.medium))
                 facts(card)
                 buttons(card).padding(.vertical, 4)
-                if let overview = card.summary?.overview, !overview.isEmpty {
+                // A title of the local library is saved without its description.
+                if let overview = [card.summary?.overview, details?.summary.overview].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                     Text(overview)
                         .lineLimit(showsAll ? nil : 3)
                         .frame(maxWidth: 640, alignment: .leading)
@@ -179,6 +180,7 @@ struct TitleView: View {
                 .foregroundStyle(Color.onAccent)
                 .tint(.accentFill)
                 .contextMenu {
+                    LibraryButton(card.summary)
                     TorBoxButton(card: card, place: menuPlace)
                     StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
                     Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
@@ -194,11 +196,13 @@ struct TitleView: View {
                     navigation.play(video)
                 }
                 .contextMenu {
+                    LibraryButton(card.summary)
                     StremioAddonsButton(choice: StremioChoice(title: id, name: card.name, season: addonSeason, episode: addonEpisode)) { choice = $0 }
                 }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
             }
+            LibraryButton(card.summary).labelStyle(.iconOnly).buttonStyle(.glass)
             if hasStarted, let video {
                 Button("From the beginning", systemImage: "backward.end.fill") { navigation.play(video, from: 0) }
                     .labelStyle(.iconOnly).buttonStyle(.glass)
@@ -218,6 +222,7 @@ struct TitleView: View {
 
     private func menu(_ card: TitleCard) -> some View {
         Menu("More", systemImage: "ellipsis") {
+            LibraryButton(card.summary)
             TorBoxButton(card: card, place: card.menuPlace(app.positions))
             StremioAddonsButton(choice: StremioChoice.of(card, place: card.menuPlace(app.positions))) { choice = $0 }
             if !card.entries.isEmpty { WatchedButtons(card: card, range: .all) }

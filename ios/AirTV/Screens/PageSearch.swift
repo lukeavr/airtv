@@ -148,7 +148,7 @@ private struct PlaceSearch: ViewModifier {
                 .overlay {
                     if isSearching {
                         Group {
-                            if isExplore { ExploreResults(text: text) } else { LibraryResults(text: text) }
+                            if isExplore { ExploreResults(text: text) } else { LibraryResults(text: text, isTorBox: navigation.section == .folders) }
                         }
                         .frostedTopBar(.page)
                         // Over the page, which would show through a clear background.

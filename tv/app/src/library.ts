@@ -1,10 +1,11 @@
-import type { About, Card, ExploreQuery, NextCard } from '../../../shared/internal';
+import type { About, Card, ExploreQuery, LibrarySource, NextCard } from '../../../shared/internal';
 import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { languageLine } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { frostedArt } from './look';
+import { localId, LocalTitles } from './local';
 import { call, SERVICE } from './luna';
 import { type Place, type Range, releaseText, type ShelfItem, Titles } from './titles';
 import { button, type Child, type Direction, el, icon, timeLeft } from './ui';
@@ -67,11 +68,13 @@ const ACROSS = 7;
 const AT_ONCE = ACROSS * 12;
 /** Typing pauses for this long before a search. */
 const TYPING = 600;
+const SOURCES: Record<LibrarySource, string> = { local: 'Local library', torbox: 'TorBox library' };
 const NAMES: Record<Group, string> = { any: 'All titles', recent: 'Recently added', show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
 
 /** The library's screens: rows of posters, everything of one kind, and the page of a title. */
 export class LibraryScreens {
   readonly titles = new Titles();
+  private readonly local = new LocalTitles(this.titles);
   private readonly explore = new Explore();
   private hasMovieKey = false;
   /** Adds more titles to the page, when it has any. */
@@ -117,15 +120,16 @@ export class LibraryScreens {
   ) {}
 
   get isEmpty(): boolean {
-    return !this.titles.list.length;
+    return !this.titles.list.length && !this.local.list.length;
   }
 
   /** Fetches what is new since the last time. */
-  async refresh(version: string): Promise<void> {
+  async refresh(version: string, local: number): Promise<void> {
     const { watched } = await call(`${SERVICE}/watched`);
     if (watched) this.titles.watched = watched;
     const addons = await call(`${SERVICE}/addons`);
     if (addons.returnValue) this.addons = addons.addons ?? [];
+    await this.local.refresh(local);
     if (version !== this.version || !version) {
       const list: Title[] = [];
       let arrived = version;
@@ -141,6 +145,7 @@ export class LibraryScreens {
       }
       this.version = arrived;
       this.titles.set(list);
+      this.local.arrange();
       this.about.clear();
     }
     this.changed();
@@ -148,7 +153,7 @@ export class LibraryScreens {
 
   /** Fetches the library, the watched positions and the addons again, and redraws. */
   async reload(): Promise<void> {
-    await this.refresh(this.version);
+    await this.refresh(this.version, this.local.version);
   }
 
   // Moving between pages
@@ -208,7 +213,7 @@ export class LibraryScreens {
     if (this.stage.querySelector('.library') && !this.choosing && !this.streams) this.keepFocus();
     let content: HTMLElement;
     if (page.name === 'title') {
-      const title = this.titles.get(page.id) ?? this.explore.seen.get(page.id);
+      const title = this.titles.get(page.id) ?? this.explore.seen.get(page.id) ?? this.local.get(page.id);
       if (!title) {
         this.pages = [{ name: 'home' }];
         return this.draw();
@@ -463,8 +468,29 @@ export class LibraryScreens {
     this.draw();
   }
 
+  /** The titles of the library that was chosen. Everything that belongs to files, such as Continue Watching, uses all of TorBox instead. */
+  private get shown(): Title[] {
+    return this.local.source === 'local' ? this.local.list : this.titles.list;
+  }
+
+  /** Chooses which library this TV shows. The iPad and iPhone have this in Settings. */
+  private chooseLibrary(): void {
+    this.show('Show', () =>
+      (['local', 'torbox'] as const).map((source) => {
+        const isCurrent = source === this.local.source;
+        const item = this.item(`${isCurrent ? '✓ ' : ''}${SOURCES[source]}`, () => {
+          this.choosing = undefined;
+          this.local.source = source;
+          this.draw();
+          void call(`${SERVICE}/showLibrary`, { source });
+        });
+        return isCurrent ? first(item) : item;
+      }),
+    );
+  }
+
   private drawHome(): HTMLElement {
-    const { list } = this.titles;
+    const list = this.shown;
     const recent = [...list].sort((a, b) => b.added - a.added).slice(0, ROW);
     const continuing = this.titles.shelf(this.cards, this.upNext);
     return this.screen(
@@ -474,11 +500,15 @@ export class LibraryScreens {
         this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
         this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
         this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
+        this.focusable('source', button('pill', () => this.chooseLibrary(), SOURCES[this.local.source])),
         this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
         this.showsYouTube && this.focusable('youtube', button('pill', () => void this.openYouTube(), 'YouTube')),
       ]),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((item) => ('card' in item ? this.continueCard(item.card) : this.nextCard(item)))),
-      this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),
+      !list.length && el('p', 'nothing quiet', this.local.source === 'local'
+        ? 'Your local library is empty. Hold OK on a movie or show, then choose Add to Library.'
+        : 'There are no videos in TorBox.'),
+      list.length > 0 && this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),
       ...(['show', 'movie', 'folder'] as const).map((kind) => {
         const all = list.filter((title) => title.kind === kind);
         if (!all.length) return false;
@@ -497,7 +527,7 @@ export class LibraryScreens {
 
   /** The titles of a page, without its filters. */
   private group(kind: Group): Title[] {
-    const { list } = this.titles;
+    const list = this.shown;
     if (kind === 'recent') return [...list].sort((a, b) => b.added - a.added);
     return kind === 'any' ? list : list.filter((title) => title.kind === kind);
   }
@@ -514,7 +544,7 @@ export class LibraryScreens {
     return this.screen(
       el('header', '', el('h1', 'small', NAMES[page.kind]), el('span', 'quiet', all.length < group.length ? `${all.length} of ${group.length}` : String(all.length))),
       filters,
-      ...(rows.length ? rows : [el('p', 'nothing quiet', 'Nothing matches these filters.')]),
+      ...(rows.length ? rows : [el('p', 'nothing quiet', group.length ? 'Nothing matches these filters.' : 'There is nothing here yet.')]),
     );
   }
 
@@ -746,10 +776,12 @@ export class LibraryScreens {
           canAddon
             ? first(this.withMenu(this.focusable('addon-play', button('pill', () => this.findStreams(title, current, season), el('span', 'label', icon('play'), 'Play'))), () => this.showPlayMenu(title, current)))
             : el('span', 'quiet', 'Not in TorBox'),
+          this.keepButton(title),
           this.focusable('back', button('pill', () => this.back(), 'Back')),
         ]
       : title.kind !== 'folder' && [
           first(this.playButton('play', 'pill', title, current, el('span', 'label', icon('play'), label), started && el('span', 'left', timeLeft(record!.duration - record!.position)))),
+          this.keepButton(title),
           started && this.focusable('beginning', button('pill', () => this.start(title, titles.version(title, current), 0), 'From the beginning')),
           titles.versions(title, current).length > 1 && this.focusable('files', button('pill', () => this.choose(title, current), 'Choose a file')),
         ];
@@ -760,7 +792,8 @@ export class LibraryScreens {
         el('h1', '', title.name),
         el('p', 'facts', facts.join('  ·  ')),
         actions && this.line(actions),
-        title.overview && el('p', 'overview', title.overview),
+        // A title of the local library is saved without its description.
+        (title.overview || root?.overview) && el('p', 'overview', title.overview || root!.overview!),
         about && about.cast.length > 0 && el('p', 'cast', `With ${about.cast.join(', ')}`),
       ),
       (seasons.length > 1 || (isInTorBox && seasons.length > 0) || hasSpecials) &&
@@ -917,9 +950,9 @@ export class LibraryScreens {
         this.page.name !== 'home' && this.page.name !== 'all' && el('span', 'left', [title.year, known && 'in TorBox'].filter(Boolean).join(', ')),
       ),
     );
-    // A card of a title in TorBox has what can be played and marked. One from Explore has only the addons, when they are set up.
+    // A card of a title in TorBox has what can be played and marked. Another one has Add to Library, and the addons when they are set up.
     if (known?.files.length) return this.withMenu(node, () => this.showCardMenu(known));
-    if (title.kind !== 'folder' && this.canAddon(title)) return this.withMenu(node, () => this.showCardMenu(title));
+    if (this.canKeep(title)) return this.withMenu(node, () => this.showCardMenu(title));
     return node;
   }
 
@@ -949,7 +982,7 @@ export class LibraryScreens {
   /** The show in the library or from Explore, or one made from what Trakt says about it. */
   private showOf({ show, name, backdrop }: NextCard): Title {
     const id = `show:${show}`;
-    return this.titles.list.find((title) => title.id === id || title.id.startsWith(`${id}@`)) ?? this.explore.seen.get(id) ?? { id, kind: 'show', name, backdrop, added: 0, files: [] };
+    return this.titles.list.find((title) => title.id === id || title.id.startsWith(`${id}@`)) ?? this.explore.seen.get(id) ?? this.local.get(id) ?? { id, kind: 'show', name, backdrop, added: 0, files: [] };
   }
 
   private openShow(title: Title): void {
@@ -960,6 +993,7 @@ export class LibraryScreens {
   /** What can be done with a next episode that is not in TorBox. */
   private showNextMenu(title: Title, { season, episode }: NextCard): void {
     this.show(`${title.name}, S${season} E${episode}`, () => [
+      this.keepItem(title),
       this.item('Go to show', () => {
         this.choosing = undefined;
         this.openShow(title);
@@ -1082,6 +1116,30 @@ export class LibraryScreens {
     ].filter(Boolean) as HTMLElement[];
   }
 
+  /** Only what The Movie Database knows can be in the local library. */
+  private canKeep(title: Title): boolean {
+    return !!localId(title.id);
+  }
+
+  private keep(title: Title): void {
+    this.choosing = undefined;
+    this.local.keep(title, !this.local.has(title.id));
+    this.draw();
+  }
+
+  /** Adds a title to the local library, or removes it. It comes directly below Play in the menus. */
+  private keepItem(title: Title): HTMLElement | false {
+    return this.canKeep(title) && this.item(this.keepName(title), () => this.keep(title));
+  }
+
+  private keepButton(title: Title): HTMLElement | false {
+    return this.canKeep(title) && this.focusable('keep', button('pill', () => this.keep(title), this.keepName(title)));
+  }
+
+  private keepName(title: Title): string {
+    return this.local.has(title.id) ? 'Remove from Library' : 'Add to Library';
+  }
+
   /** What can be done with a title card of the library or Explore. */
   private showCardMenu(title: Title): void {
     const isInTorBox = title.files.length > 0;
@@ -1089,6 +1147,7 @@ export class LibraryScreens {
     const file = isInTorBox && title.kind !== 'folder' ? this.titles.version(title, current) : undefined;
     this.show(title.name, () => [
       file && this.item(`Play${current ? ` S${current.season} E${current.episode}` : ''}`, () => this.start(title, file, undefined, current)),
+      this.keepItem(title),
       isInTorBox && this.item('TorBox', () => this.choose(title, current)),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, current)),
       ...(isInTorBox ? this.markItems(title, 'all') : []),
@@ -1101,6 +1160,7 @@ export class LibraryScreens {
     const heading = title.name + (place ? `, S${place.season} E${place.episode}` : '');
     this.show(heading, () => [
       this.item('Play from the beginning', () => this.start(title, file, 0, place)),
+      this.keepItem(title),
       title.kind === 'show' && place && this.item('Go to show', () => {
         this.choosing = undefined;
         this.open({ name: 'title', id: title.id });
@@ -1118,6 +1178,7 @@ export class LibraryScreens {
     const range: Range = place ? { place } : 'all';
     const heading = title.name + (place ? `, S${place.season} E${place.episode}` : '');
     this.show(heading, () => [
+      this.keepItem(title),
       usual && this.item('TorBox', () => this.choose(title, place)),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
       usual && this.item('Play from the beginning', () => this.start(title, usual, 0, place)),

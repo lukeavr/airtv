@@ -2,7 +2,7 @@ import type { Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, 
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean }
   | { event: 'look'; look: Appearance }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff }
@@ -35,8 +35,12 @@ export interface Watched {
   next?: boolean;
 }
 
+/** Which titles the library shows: the ones added by hand, or everything in TorBox. */
+export type LibrarySource = 'local' | 'torbox';
+
 /** What The Movie Database adds to a title's page. */
 export interface About {
+  overview?: string;
   minutes?: number;
   certificate?: string;
   cast: string[];

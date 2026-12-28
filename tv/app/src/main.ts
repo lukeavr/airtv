@@ -873,7 +873,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
       Object.assign(library, { cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false });
       library.setAddons(message.stremio ?? []);
       if (screen === 'ready' && !code) draw();
-      void library.refresh(message.library);
+      void library.refresh(message.library, message.local);
       break;
     case 'look':
       showLook(message.look);

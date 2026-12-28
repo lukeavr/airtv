@@ -10,7 +10,7 @@ struct HomeScreen: View {
     private static let most = 24
 
     var body: some View {
-        let cards = titles.catalogue.cards
+        let cards = titles.shown
         let newest = cards.sorted { $0.added > $1.added }
         let shelf = app.continueWatching
         TitledPage(title: "AirTV", detail: hub.name) {
@@ -22,6 +22,7 @@ struct HomeScreen: View {
                 Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
             }
             Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
+            SourceMenu()
             Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
             if hub.showsYouTube { Button("YouTube", systemImage: "play.tv") { openYouTube() } }
         } content: {
@@ -31,7 +32,12 @@ struct HomeScreen: View {
             row("Movies", newest.filter { $0.kind == .movie && !$0.isCollection }, .all(.movie))
             row("Other videos", newest.filter(\.isCollection), .others)
             if cards.isEmpty {
-                Text(titles.isReady ? "There are no videos in TorBox." : "Loading").font(.system(size: 38)).foregroundStyle(Color.quiet)
+                if LocalStore.shared.source == .local {
+                    Text("Your local library is empty. Hold the middle of the remote on a movie or show, then choose Add to Library.")
+                        .font(.system(size: 38)).foregroundStyle(Color.quiet)
+                } else {
+                    Text(titles.isReady ? "There are no videos in TorBox." : "Loading").font(.system(size: 38)).foregroundStyle(Color.quiet)
+                }
             }
         }
         .pageLook()
@@ -79,6 +85,17 @@ struct HomeScreen: View {
     }
 }
 
+/// Chooses which library this Apple TV shows. The iPad and iPhone have this in Settings.
+private struct SourceMenu: View {
+    var body: some View {
+        @Bindable var local = LocalStore.shared
+        Menu(local.source.title, systemImage: local.source == .local ? "bookmark" : "shippingbox") {
+            Picker("Show", selection: $local.source) { ForEach(LibrarySource.allCases) { Text($0.title).tag($0) } }
+        }
+        .menuStyle(.button)
+    }
+}
+
 /// Every title, narrowed down with filters.
 struct AllScreen: View {
     @Environment(AppModel.self) private var app
@@ -91,7 +108,7 @@ struct AllScreen: View {
     }
 
     var body: some View {
-        let all = TitleStore.shared.catalogue.cards.filter { !othersOnly || $0.isCollection }.sorted { $0.added > $1.added }
+        let all = TitleStore.shared.shown.filter { !othersOnly || $0.isCollection }.sorted { $0.added > $1.added }
         let shown = all.filter { filter.shows($0, app.positions) }
         TitledPage(
             title: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles",

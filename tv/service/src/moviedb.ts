@@ -40,6 +40,7 @@ export class MovieDatabase {
     const ratings = (details?.release_dates ?? details?.content_ratings)?.results ?? [];
     const american = ratings.find((place: any) => place.iso_3166_1 === 'US');
     return {
+      overview: details?.overview || undefined,
       minutes: details?.runtime || details?.episode_run_time?.[0] || undefined,
       certificate: american?.rating || american?.release_dates?.map((release: any) => release.certification).find(Boolean) || undefined,
       cast: (details?.credits?.cast ?? []).slice(0, CAST).map((person: any) => String(person.name)),
@@ -54,6 +55,24 @@ export class MovieDatabase {
         minutes: episode.runtime || undefined,
         aired: episode.air_date || undefined,
       })),
+    };
+  }
+
+  /** What the local library keeps of a title. Undefined when there is no answer. */
+  async title(id: string, key: string): Promise<Partial<Title> | undefined> {
+    const [, kind, number] = /^(movie|show):(\d+)$/.exec(id) ?? [];
+    if (!key || !kind) return undefined;
+    const details = await this.get(`${kind === 'movie' ? 'movie' : 'tv'}/${number}`, key, { append_to_response: 'keywords' });
+    if (!details) return undefined;
+    return {
+      name: details.title || details.name || undefined,
+      year: Number(String(details.release_date || details.first_air_date || '').slice(0, 4)) || undefined,
+      genres: (details.genres ?? []).map((genre: any) => String(genre.name)),
+      rating: details.vote_count ? details.vote_average : undefined,
+      poster: details.poster_path || undefined,
+      backdrop: details.backdrop_path || undefined,
+      language: details.original_language || undefined,
+      themes: (details.keywords?.keywords ?? details.keywords?.results ?? []).map((theme: any) => String(theme.name)),
     };
   }
 

@@ -212,8 +212,10 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     /// The guesses that led here. Usually one, but files can spell a name in different ways.
     var keys: Set<String> = []
     var entries: [Entry] = []
+    /// When the title was added to the local library, for a card of that library.
+    var saved: Date?
 
-    var added: Date { entries.map(\.video.added).max() ?? .distantPast }
+    var added: Date { saved ?? entries.map(\.video.added).max() ?? .distantPast }
     var size: Int64 { entries.reduce(0) { $0 + $1.video.size } }
 
     var seasons: [Int] {
@@ -576,7 +578,9 @@ struct Catalogue: Equatable, Sendable {
     }
 
     /// Titles whose name has every word typed.
-    func search(_ text: String) -> [TitleCard] {
+    func search(_ text: String) -> [TitleCard] { Self.search(text, in: cards) }
+
+    static func search(_ text: String, in cards: [TitleCard]) -> [TitleCard] {
         let words = Guess.plain(text).split(separator: " ")
         guard !words.isEmpty else { return [] }
         return cards.filter { card in
