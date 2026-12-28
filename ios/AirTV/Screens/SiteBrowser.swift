@@ -79,7 +79,12 @@ final class SiteWeb: NSObject {
         let settings = WKWebViewConfiguration()
         settings.allowsInlineMediaPlayback = true
         // A video that comes back from the TV starts without another tap.
-        if site == .youTube { settings.mediaTypesRequiringUserActionForPlayback = [] }
+        if site == .youTube {
+            settings.mediaTypesRequiringUserActionForPlayback = []
+            // Full screen is Apple's video player, not a page that fills the screen.
+            settings.preferences.isElementFullscreenEnabled = false
+            settings.userContentController.addUserScript(.init(source: YouTubePage.fullScreen, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if site == .twitch {
             // AirTV plays the streams, so the previews on the page stay still.
             settings.mediaTypesRequiringUserActionForPlayback = .all
