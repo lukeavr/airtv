@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport, NextCard } from '../../../shared/internal';
-import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
+import { type Appearance, type Envelope, type ErrorCode, type Handoff, IDLE, type Online, type PlaybackState, type PositionRecord, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { itemOf, type Library } from './library';
 import { log } from './log';
@@ -59,6 +59,9 @@ export class Hub {
   /** The accent and wallpaper that a device sent last. */
   appearance?: Appearance;
   saveAppearance: (appearance: Appearance) => void = () => {};
+  /** The online services that a device switched on or off last. */
+  online?: Online;
+  saveOnline: (online: Online) => void = () => {};
 
   constructor(
     private config: Config,
@@ -171,6 +174,8 @@ export class Hub {
         return this.setStremio(body.addons);
       case 'look.set':
         return this.setAppearance(body);
+      case 'online.set':
+        return this.setOnline(body);
       case 'library':
         if (this.library.receive(link, body)) this.sendSnapshot();
         return;
@@ -225,6 +230,14 @@ export class Hub {
     this.appearance = { accent, onAccent, picture: isPicture ? picture : '', art: art !== false, changed };
     this.saveAppearance(this.appearance);
     this.sendAppearance();
+  }
+
+  /** Shows or hides the YouTube button, unless another device chose later. */
+  private setOnline({ youTube, changed }: any): void {
+    if (typeof youTube !== 'boolean' || !Number.isFinite(changed) || changed <= (this.online?.changed ?? 0)) return;
+    this.online = { youTube, changed };
+    this.saveOnline(this.online);
+    this.sendSnapshot();
   }
 
   private sendAppearance(): void {
@@ -537,6 +550,7 @@ export class Hub {
       library: this.library.version,
       stremio: this.config.stremio ?? [],
       upNext,
+      youTube: this.online?.youTube ?? false,
     });
   }
 }

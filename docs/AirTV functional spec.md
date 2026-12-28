@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.2 (1.0 approved)**
+**Version 14.3 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.2 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.3 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -332,7 +332,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 
 ### Library and folders
 
-- **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
+- **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. Settings, YouTube and Twitch, has a switch for each service, off at first. A service that is on has its own place between Explore and More, and Watching then moves to the top of More. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
 - **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. The large ones are 30 points, always shown in full. All keep their size and place while the page scrolls.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
 - **The bars for other devices** stay above the bottom bar: one for the paired TV while it plays, and one for each other iPhone or iPad that plays. A tap opens its remote. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that its bar appears if it is playing.
@@ -462,7 +462,7 @@ An iPhone and an iPad with the same TorBox key see what plays on each other, con
 - **When it cannot.** “Open AirTV on [device], then try again”, or that a list or page has to be closed there first. The video goes on where it was.
 - **Positions.** While a video plays, its position goes to the connected devices once it is saved, so that Continue Watching is right on both. Trakt is told by the device that plays.
 - **Losing the connection.** The remote says “Reconnecting” for 10 seconds and then closes. The other device plays on.
-- **Not covered.** YouTube on the Online page. Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
+- **Not covered.** YouTube on its own page. Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
 
 **How it connects.** Each device announces `_airtv-device._tcp` while AirTV is on screen or plays, with a certificate of its own, and connects to every other one it finds. Both show that they have the TorBox key without sending it: each signs a random text of the other, together with the certificate, with HMAC-SHA256. A device with another key is left alone. The messages are those between the iPad and the TV: `state`, `control`, `handoff`, `started` and `failed`, and besides them `about` (name, volume, whether AirTV is on screen, and its TVs), `move`, `moved` and `position`.
 
@@ -473,7 +473,7 @@ An iPhone and an iPad with the same TorBox key see what plays on each other, con
 - **Accent.** Match background groups the wallpaper’s colours, takes the most common strong one, and makes it lighter or darker until it stands out from the cards by 3 to 1. An almost grey wallpaper gives graphite. Picking a preset stops the matching.
 - **App icon.** One for each preset. With Match background it is the one closest in hue. It changes when AirTV is open, because iOS shows a notice.
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
-- **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its three choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
+- **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings, with Continue Watching before them while YouTube or Twitch is on. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open at full height on the iPhone and iPad.
 - **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet is a plain frosted card at 70% of the strength of the others; the page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, are the same card with 30% of the accent over it. A filter that is on has the accent itself. Text under pictures has no shade behind it.
 - **Titles on the iPad.** In a wide window a title starts where the content below it does: 28 points from the edge, and 20 in Folders and Settings. The title and buttons of the system’s bar are drawn 4 points lower, while the bar itself and the frosting stay where they are, so that nothing is laid out again. The Library’s first heading follows after 16 points instead of 20, so that the frosting still ends half way.
@@ -969,6 +969,9 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A107 | With the remote for the iPad open on the iPhone, move the video to the iPhone, back to the iPad, and to the TV | Each time the video carries on from the same moment, and the remote follows it |
 | A108 | With the remote for the TV open on the iPhone, move the video to the iPad | The iPad plays it within 2 seconds of the TV’s position, and the TV stops |
 | A109 | Move a video to a device where AirTV is not on screen | The device cannot be chosen, and the video goes on |
+| A110 | On a new install, look at the bottom bar and More | Library, Explore, Watching and More; More has Recently added, Folders and Settings. Nothing about YouTube or Twitch shows |
+| A111 | In Settings, YouTube and Twitch, switch on one service, then the other, then both off | Each has its own place while it is on, with Continue Watching at the top of More. With both off, Watching is back in the bar |
+| A112 | Switch YouTube on, then off, with a TV connected | The YouTube button on the TV’s first page appears, then goes |
 
 ## Version history
 
@@ -976,6 +979,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 14.3 | 28 Dec 2026 | iPad and iPhone app 0.31, Apple TV app 0.6 and TV app 0.12.0. YouTube and Twitch as places in the bottom bar, each with a switch in Settings, and `online.set` for the TV’s YouTube button. A110 to A112 added. | You asked for it after testing build 0.29 |
 | 14.2 | 28 Dec 2026 | iPad and iPhone app 0.30 and Apple TV app 0.5. Other iPhones and iPads: their bar, remote, volume buttons and moving a video between the TV, iPad and iPhone. The remote’s Play here icon became the wide Play on button. A105 to A109 added. | You asked for it after testing control between the iPhone and iPad |
 | 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A frosted border around the watched tick on the iPad, iPhone and Apple TV. A104 added. | Your notes on build 0.22 |
 | 14.0 | 28 Dec 2026 | The Apple TV app 0.1 and iPad and iPhone app 0.22. Main TV and connected TV, history with the main TV only, `matches` and `choices` messages. The title frosting of 13.5 on the Apple TV too. A100 to A103 added. | You asked for the Apple TV app, for the main TV and its menu, and for the frosting on the Apple TV |

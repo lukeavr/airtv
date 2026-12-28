@@ -43,6 +43,11 @@ final class TVModel {
     /// Why no device can connect.
     private(set) var problem: String?
 
+    /// The online services that a device switched on or off last.
+    private var online = UserDefaults.standard.data(forKey: TVModel.onlineKey).flatMap { try? JSONDecoder().decode(Message.Online.self, from: $0) }
+    var showsYouTube: Bool { online?.youTube ?? false }
+    private static let onlineKey = "online"
+
     @ObservationIgnored private var listener: HubListener?
     @ObservationIgnored private var links: [HubLink] = []
     @ObservationIgnored private var pairing: Pairing?
@@ -215,6 +220,10 @@ final class TVModel {
             if let given = Self.body(Message.StremioSet.self, data) { StremioStore.shared.take(given.addons) }
         case "look.set":
             if let look = Self.body(Message.Look.self, data) { Appearance.shared.take(look) }
+        case "online.set":
+            guard let new = Self.body(Message.Online.self, data), new.changed > (online?.changed ?? 0) else { return }
+            online = new
+            UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: Self.onlineKey)
         case "matches":
             guard let part = Self.body(MatchesForTV.Part.self, data) else { return }
             then { [weak self] in await self?.take(part) }

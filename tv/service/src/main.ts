@@ -84,6 +84,8 @@ async function start(): Promise<Running> {
   hub.twitch = twitch;
   hub.appearance = saved.get('appearance');
   hub.saveAppearance = (appearance) => void store.save('appearance', appearance);
+  hub.online = saved.get('online');
+  hub.saveOnline = (online) => void store.save('online', online);
   await hub.listen();
   discovery = new Discovery(settings.tvId, settings.tvName, hub.port);
   discovery.start();

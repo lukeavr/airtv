@@ -29,7 +29,7 @@ struct AirTVApp: App {
                 Task { await model.refreshIfOld() }
                 TraktStore.shared.returned()
                 TVModel.shared.returned()
-                YouTubeOnTV.shared.returned()
+                if model.settings.youTube { YouTubeOnTV.shared.returned() }
                 OtherDevices.shared.returned()
                 TVControls.shared.returned()
                 Appearance.shared.updateIcon()

@@ -208,6 +208,14 @@ export interface Appearance {
   changed: number;
 }
 
+/** Which online services the TV shows. The newest choice is used, and without one there are none. */
+export interface Online {
+  /** The button that opens YouTube's own app. */
+  youTube: boolean;
+  /** Milliseconds since 1970. */
+  changed: number;
+}
+
 /**
  * The Apple TV app speaks the same protocol, from the Swift code in `ios/AppleTV`. Its `welcome` also has `kind: 'appletv'`,
  * `app` (its own ID, for opening it) and `isEmpty` (it lost its positions, and needs them all again). Instead of `library` it gets

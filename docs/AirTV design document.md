@@ -2,7 +2,7 @@
 
 28 Dec 2026 · @Luke
 
-**Version 14.2**
+**Version 14.3**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -203,7 +203,7 @@ The TV app borrows the rounded shapes, spacing and restraint, but uses plain tra
 
 ## iPad and iPhone app
 
-The app has six places. A Liquid Glass bar along the bottom, the same on the iPad and the iPhone, has four items: Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. One drag can take the disc onto More and up onto any of the three; the one the finger ends on opens. Settings is nearest to the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears its stack; tapping the place already on screen returns to its first page. The bottom bar and its places do not swipe. The TV bar stays above the bottom bar while the paired TV plays.
+The app has six places, and two more for YouTube and Twitch. A Liquid Glass bar along the bottom, the same on the iPad and the iPhone, has four items: Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. YouTube and Twitch are off until they are switched on in Settings; each one that is on stands between Explore and More, and Watching then moves to the top of More. One drag can take the disc onto More and up onto any of its choices; the one the finger ends on opens. Settings is nearest to the bar. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears its stack; tapping the place already on screen returns to its first page. The bottom bar and its places do not swipe. The TV bar stays above the bottom bar while the paired TV plays.
 
 | Screen | What it does |
 | --- | --- |
@@ -407,6 +407,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 14.3 | 28 Dec 2026 | YouTube and Twitch have their own places in the bottom bar, each with a switch in Settings that is off at first. While either is on, Watching is under More. The TVs show their YouTube button only while YouTube is on. | You asked for it after testing build 0.29 | None |
 | 14.2 | 28 Dec 2026 | The iPad and iPhone show, control and take over what plays on each other, and move videos between themselves and the TV. D19 added, D11 extended. | You asked for it after testing it in build 0.26 | See D19 |
 | 14.1 | 28 Dec 2026 | On the iPad, titles are in line with the content below them, and titles and buttons are lower in the top bar. The iPhone already had both. The watched tick has a frosted border on the iPad, iPhone and Apple TV. | Your notes on build 0.22 | None |
 | 14.0 | 28 Dec 2026 | An app for Apple TV 4K. Several paired TVs with one main TV, a TV button to change the connected one, and watch history only with the main TV. | You asked for the Apple TV app, and for the main TV and its menu | None |

@@ -65,6 +65,14 @@ enum Message {
         var showHidden: Bool
     }
 
+    /// Which online services the TV shows. The TV keeps the newest choice.
+    struct Online: Codable, Equatable {
+        /// The button that opens YouTube's own app.
+        var youTube: Bool
+        /// Milliseconds since 1970.
+        var changed: Double
+    }
+
     /// The accent and wallpaper of this device. The TV keeps the newest one.
     struct Look: Codable, Equatable {
         /// Such as `#FFB020`.

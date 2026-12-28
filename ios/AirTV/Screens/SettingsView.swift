@@ -4,7 +4,7 @@ import Translation
 /// The pages of Settings.
 enum SettingsPage: Hashable {
     case torBox, torBoxKey, details, detailsKey, trakt, traktSignIn, traktTVSignIn, stremio
-    case appearance, background, dailyWallpaper, playing, tv, devices, library, twitchTest
+    case appearance, background, dailyWallpaper, playing, tv, devices, online, library
     case about
 
     var title: String {
@@ -22,8 +22,8 @@ enum SettingsPage: Hashable {
         case .playing: "Playing"
         case .tv: "TV"
         case .devices: "Other devices"
+        case .online: "YouTube and Twitch"
         case .library: "Library"
-        case .twitchTest: "Twitch test"
         case .about: "About"
         }
     }
@@ -53,8 +53,8 @@ struct SettingsView: View {
                     row(.playing, "play.rectangle")
                     row(.tv, "tv", tv.main?.name ?? "None")
                     row(.devices, "ipad.and.iphone", app.settings.sharesPlayback ? "On" : "Off")
+                    row(.online, "play.tv", onlineSites)
                     row(.library, "square.stack")
-                    row(.twitchTest, "dot.radiowaves.left.and.right")
                 }
                 Section {
                     ReportShareButton()
@@ -77,6 +77,11 @@ struct SettingsView: View {
         }
         .listBackground()
         .placeTitle("Settings", depth: .list, isList: true)
+    }
+
+    private var onlineSites: String {
+        let sites = OnlineSite.allCases.filter { app.settings.isOn($0) }
+        return sites.isEmpty ? "Off" : sites.map(\.title).joined(separator: ", ")
     }
 
     private func row(_ page: SettingsPage, _ symbol: String, _ value: String = "") -> some View {
@@ -115,8 +120,8 @@ struct SettingsPageView: View {
             case .playing: PlayingPage()
             case .tv: TVSettings()
             case .devices: DevicesPage()
+            case .online: OnlinePage()
             case .library: LibraryPage()
-            case .twitchTest: TwitchTestPage()
             case .about: AboutPage()
             }
         }
@@ -243,6 +248,22 @@ private struct DevicesPage: View {
                 }
             } footer: {
                 Text("Your iPhones and iPads with the same TorBox key can see and control what plays on each other, and move videos between them. They need the same Wi-Fi, and AirTV open on screen or playing in the small window. If another device does not appear, check on both that Local Network is on for AirTV in iOS Settings, under Privacy & Security.")
+            }
+        }
+    }
+}
+
+private struct OnlinePage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        CardForm {
+            Section {
+                Toggle("YouTube", isOn: $settings.youTube)
+                Toggle("Twitch", isOn: $settings.twitch)
+            } footer: {
+                Text("Each one that is on has its own place in the bottom bar, and Continue Watching moves to More. YouTube also shows its button on your TV. Switching one off keeps you signed in to its site.")
             }
         }
     }

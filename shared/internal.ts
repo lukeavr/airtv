@@ -2,7 +2,7 @@ import type { Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, 
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[]; upNext?: NextCard[] }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean }
   | { event: 'look'; look: Appearance }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff }

@@ -19,7 +19,7 @@ struct TVSettings: View {
             if let paired = tv.paired {
                 connected(paired)
                 if paired.isAppleTV { opening(paired) } else { wakeShortcut }
-                youTube
+                if app.settings.youTube { youTube }
             }
             Section { Button(tv.paired == nil ? "Add a TV" : "Add another TV") { addsTV = true } }
         }
@@ -104,7 +104,7 @@ struct TVSettings: View {
         } header: {
             Text("YouTube on this TV")
         } footer: {
-            Text("Videos from Online play in YouTube's own app on the TV. The link lets this device pause, skip and change them.")
+            Text("Videos from the YouTube page play in YouTube's own app on the TV. The link lets this device pause, skip and change them.")
         }
     }
 

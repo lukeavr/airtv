@@ -130,28 +130,3 @@ struct LivePlayerView: View {
         }
     }
 }
-
-/// Plays a typed channel, before a page for Twitch is made. Settings, Twitch test.
-struct TwitchTestPage: View {
-    @Environment(Navigation.self) private var navigation
-    @AppStorage("twitchChannel") private var text = ""
-
-    var body: some View {
-        CardForm {
-            Section {
-                TextField("Channel name or link", text: $text)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                PasteButton(payloadType: String.self) { if let first = $0.first { text = first } }
-                Button("Play") { if let channel { navigation.watching = .live(LiveSession(channel)) } }.disabled(channel == nil)
-            } header: {
-                Text("Channel")
-            } footer: {
-                Text("Choose a channel that is live now. To hand it to your TV, tap the TV icon over the video. AirTV asks Twitch for the stream without signing in, and adverts stay in it.")
-            }
-        }
-    }
-
-    private var channel: TwitchChannel? { TwitchChannel(text) }
-}

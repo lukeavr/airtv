@@ -80,6 +80,8 @@ export class LibraryScreens {
   /** Trakt's Up Next, once an iPad or iPhone has read it. */
   upNext?: NextCard[];
   tvName = '';
+  /** YouTube is switched on in the settings of an iPad or iPhone. */
+  showsYouTube = false;
   addons: StremioAddon[] = [];
   /** What the addons page says about an addon that just answered or failed. */
   addonNote = '';
@@ -473,7 +475,7 @@ export class LibraryScreens {
         this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
         this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
         this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
-        this.focusable('youtube', button('pill', () => void this.openYouTube(), 'YouTube')),
+        this.showsYouTube && this.focusable('youtube', button('pill', () => void this.openYouTube(), 'YouTube')),
       ]),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((item) => ('card' in item ? this.continueCard(item.card) : this.nextCard(item)))),
       this.row('Recently added', recent.map((title, index) => (index || continuing.length ? this.poster(title, 'recent') : first(this.poster(title, 'recent')))), () => this.openAll('recent')),

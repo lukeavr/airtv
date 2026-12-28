@@ -315,6 +315,7 @@ final class TVModel: PlaybackSource {
         if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
         lookOnTV = welcome.look
         sendLook()
+        sendOnline()
         libraryOnTV = welcome.library
         choicesOnTV = nil
         sendChoices()
@@ -386,6 +387,12 @@ final class TVModel: PlaybackSource {
         guard isRecognised, let lookOnTV, Appearance.shared.changed > lookOnTV else { return }
         self.lookOnTV = Appearance.shared.changed
         connection.send("look.set", Appearance.shared.forTV)
+    }
+
+    /// Tells the TV whether to show its YouTube button. The TV keeps the newest choice, and a device that never chose sends nothing.
+    func sendOnline() {
+        guard isRecognised, app.settings.youTubeChanged > 0 else { return }
+        connection.send("online.set", Message.Online(youTube: app.settings.youTube, changed: app.settings.youTubeChanged))
     }
 
     func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }

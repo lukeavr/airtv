@@ -442,10 +442,22 @@ test('a normal press plays, also on remotes that do not report letting go', asyn
 });
 
 test('YouTube opens in its own app', async () => {
+  const shows = () => tv.page.evaluate(() => !!document.querySelector('[data-id="youtube"]'));
+  // Off until a device switches it on.
+  assert.equal(await shows(), false);
+  ipad.send('online.set', { youTube: true, changed: 2000 });
+  await until('the button', shows);
   tv.luna.length = 0;
   await tv.page.evaluate(() => document.querySelector('[data-id="youtube"]').click());
   await until('the call', () => tv.luna.length === 1);
   assert.deepEqual(tv.luna, [['launch', { id: 'youtube.leanback.v4' }]]);
+  // An older choice of another device, and one that is not a choice, change nothing.
+  ipad.send('online.set', { youTube: false, changed: 1000 });
+  ipad.send('online.set', { youTube: 'no', changed: 3000 });
+  await ipad.hello();
+  assert.equal(await shows(), true);
+  ipad.send('online.set', { youTube: false, changed: 4000 });
+  await until('no button', async () => !(await shows()));
 });
 
 test('Explore shows lists, more titles on the way down, and genres', async () => {

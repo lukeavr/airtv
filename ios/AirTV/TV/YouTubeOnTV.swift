@@ -2,7 +2,7 @@ import Foundation
 
 /// Plays YouTube in YouTube's own app on the TV in use, and knows what plays there.
 ///
-/// The page in Online plays on until the TV has the video. After pairing once with the TV's code, this device can also pause,
+/// The YouTube page plays on until the TV has the video. After pairing once with the TV's code, this device can also pause,
 /// skip and replace the video. Without that, it can only open it.
 @MainActor @Observable
 final class YouTubeOnTV {
@@ -265,6 +265,13 @@ final class YouTubeOnTV {
 
     private func remember(_ isStarted: Bool) {
         if let remoteTV { Self.started[remoteTV] = isStarted ? Date.now : nil }
+    }
+
+    /// YouTube was switched off in Settings. What the TV plays goes on there, and the link with it is kept.
+    func switchedOff() {
+        cancel()
+        remote?.disconnect()
+        (notice, offersPairing, isPagePlaying) = (nil, false, false)
     }
 
     func forgetAll() {

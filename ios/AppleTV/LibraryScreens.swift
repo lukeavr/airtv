@@ -23,7 +23,7 @@ struct HomeScreen: View {
             }
             Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
             Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
-            Button("YouTube", systemImage: "play.tv") { openYouTube() }
+            if hub.showsYouTube { Button("YouTube", systemImage: "play.tv") { openYouTube() } }
         } content: {
             if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
             row("Recently added", newest, .all(nil))

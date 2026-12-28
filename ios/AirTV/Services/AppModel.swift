@@ -366,6 +366,17 @@ final class Settings {
     var wakeShortcut: String { didSet { store.set(wakeShortcut, forKey: "wakeShortcut") } }
     /// This person's other iPhones and iPads can control what plays here, and the other way round.
     var sharesPlayback: Bool { didSet { store.set(sharesPlayback, forKey: "sharesPlayback") } }
+    /// YouTube and Twitch are only shown after they are switched on.
+    var youTube: Bool {
+        didSet {
+            guard youTube != oldValue else { return }
+            store.set(youTube, forKey: "youTube")
+            youTubeChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
+        }
+    }
+    /// When YouTube was last switched on or off, in milliseconds since 1970, or 0.
+    private(set) var youTubeChanged: Double { didSet { store.set(youTubeChanged, forKey: "youTubeChanged") } }
+    var twitch: Bool { didSet { store.set(twitch, forKey: "twitch") } }
     var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: "sort") } }
 
     private let store = UserDefaults.standard
@@ -377,11 +388,19 @@ final class Settings {
         showHidden = store.bool(forKey: "showHidden")
         wakeShortcut = store.string(forKey: "wakeShortcut") ?? ""
         sharesPlayback = store.object(forKey: "sharesPlayback") as? Bool ?? true
+        youTube = store.bool(forKey: "youTube")
+        youTubeChanged = store.double(forKey: "youTubeChanged")
+        twitch = store.bool(forKey: "twitch")
         sort = SortOrder(rawValue: store.string(forKey: "sort") ?? "") ?? .name
     }
 
     func reset() {
         (audioLanguage, subtitleLanguage, mobileData, showHidden, sort, wakeShortcut) = ("en", "", .ask, false, .name, "")
         sharesPlayback = true
+        (youTube, twitch) = (false, false)
+        youTubeChanged = 0
     }
+
+    /// What the bottom bar and More have.
+    var places: BarPlaces { BarPlaces(youTube: youTube, twitch: twitch) }
 }

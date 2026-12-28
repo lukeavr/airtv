@@ -1,43 +1,36 @@
 import SwiftUI
 
-/// What stands in the bar: three places, and More for the others.
-private enum BarItem: Hashable, CaseIterable {
-    case library, explore, watching, more
-
-    /// The choices of More, from top to bottom. Settings is nearest to the bar, so one swipe reaches it.
-    static let choices: [LibrarySection] = [.recent, .folders, .online, .settings]
-
-    init(_ section: LibrarySection) {
-        switch section {
-        case .library: self = .library
-        case .explore: self = .explore
-        case .continueWatching: self = .watching
-        case .recent, .folders, .online, .settings: self = .more
-        }
-    }
+/// What stands in the bar: a place, or More for the others.
+private enum BarItem: Hashable {
+    case place(LibrarySection), more
 
     /// Nothing for More, which only opens its choices.
     var section: LibrarySection? {
-        switch self {
-        case .library: .library
-        case .explore: .explore
-        case .watching: .continueWatching
-        case .more: nil
-        }
+        if case .place(let section) = self { section } else { nil }
     }
 
     var title: String { section?.title ?? "More" }
     var barTitle: String { section?.barTitle ?? "More" }
     var symbol: String { section?.symbol ?? "ellipsis" }
-    var index: Double { Double(Self.allCases.firstIndex(of: self) ?? 0) }
 }
 
-/// Library, Explore, Watching and More, always along the bottom on both the iPad and the iPhone.
+private extension BarPlaces {
+    var items: [BarItem] { bar.map { .place($0) } + [.more] }
+
+    /// The item for a place. Those under More have More.
+    func item(_ section: LibrarySection) -> BarItem { bar.contains(section) ? .place(section) : .more }
+
+    /// Where the disc is for an item.
+    func index(_ item: BarItem) -> Double { Double(items.firstIndex(of: item) ?? 0) }
+}
+
+/// Library, Explore, Watching or the online sites, and More, always along the bottom on both the iPad and the iPhone.
 ///
 /// AirTV draws the bar itself, because Apple's tab bar moves to the top on the iPad. It has the same Liquid Glass and sliding disc: a tap
 /// or a drag moves the disc, and the disc and the bar grow a little under a finger. Dragging the disc onto More opens its choices, and the
 /// same finger can slide up onto one of them.
 struct BottomBar: View {
+    var places: BarPlaces
     var selected: LibrarySection
     @Binding var showsMore: Bool
     /// Also called for the place that is already selected.
@@ -53,14 +46,14 @@ struct BottomBar: View {
     @State private var hovered: LibrarySection?
 
     static let height = 62.0
-    private static let items = BarItem.allCases
-    private static let menu = MoreMenu(count: BarItem.choices.count)
     private static let space = "bottomBar"
+
+    private var menu: MoreMenu { MoreMenu(count: places.more.count) }
 
     var body: some View {
         GeometryReader { space in
-            let layout = BarLayout(width: space.size.width, count: Self.items.count)
-            MovingDisc(disc: disc, layout: layout, isLifted: isHeld)
+            let layout = BarLayout(width: space.size.width, count: places.items.count)
+            MovingDisc(items: places.items, disc: disc, layout: layout, isLifted: isHeld)
                 .overlay { buttons }
                 .coordinateSpace(.named(Self.space))
                 // A finger that moves takes the disc along. That cancels the tap on the place it started on.
@@ -72,7 +65,7 @@ struct BottomBar: View {
         .animation(.spring(duration: 0.3, bounce: 0.2), value: isHeld)
         .overlay(alignment: .bottomTrailing) {
             if showsMore {
-                MoreChoices(selected: selected, hovered: hovered) { choose($0) } close: { showsMore = false }
+                MoreChoices(choices: places.more, selected: selected, hovered: hovered) { choose($0) } close: { showsMore = false }
                     .offset(y: -(Self.height + MoreMenu.gap))
                     .transition(opening)
             }
@@ -81,14 +74,14 @@ struct BottomBar: View {
         .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
-        .onChange(of: resting, initial: true) { old, new in
+        .onChange(of: places.index(resting), initial: true) { old, new in
             guard !isDragging else { return }
-            if old == new { disc = new.index } else { withAnimation(movement) { disc = new.index } }
+            if old == new { disc = new } else { withAnimation(movement) { disc = new } }
         }
     }
 
     /// Where the disc is without a finger. It stays on More while its choices are open.
-    private var resting: BarItem { showsMore ? .more : BarItem(selected) }
+    private var resting: BarItem { showsMore ? .more : places.item(selected) }
     private var isHeld: Bool { isDragging || pressed != nil }
     private var movement: Animation { reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.2) }
 
@@ -105,28 +98,28 @@ struct BottomBar: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.space))
             .onChanged { value in
                 let finger = self.finger(at: value.location, layout)
-                hovered = if case .choice(let index) = finger { BarItem.choices[index] } else { nil }
+                hovered = if case .choice(let index) = finger { places.more[index] } else { nil }
                 // On the choices, the disc waits at More.
-                let place = finger == .bar ? layout.place(at: value.location.x) : BarItem.more.index
+                let place = finger == .bar ? layout.place(at: value.location.x) : places.index(.more)
                 if isDragging {
                     disc = place
                 } else {
                     isDragging = true
                     withAnimation(.spring(duration: 0.2)) { disc = place }
                 }
-                let isOnMore = Self.items[Int(place.rounded())] == .more
+                let isOnMore = places.items[Int(place.rounded())] == .more
                 if showsMore != isOnMore { showsMore = isOnMore }
             }
             .onEnded { value in
                 let finger = self.finger(at: value.location, layout)
-                let item = Self.items[Int(layout.place(at: value.location.x).rounded())]
+                let item = places.items[Int(layout.place(at: value.location.x).rounded())]
                 var target = BarItem.more
                 hovered = nil
                 switch finger {
-                case .choice(let index): choose(BarItem.choices[index])
+                case .choice(let index): choose(places.more[index])
                 case .away:
                     showsMore = false
-                    target = BarItem(selected)
+                    target = places.item(selected)
                 case .bar:
                     target = item
                     // On More itself, the choices stay open for a tap.
@@ -136,14 +129,14 @@ struct BottomBar: View {
                 }
                 withAnimation(movement) {
                     isDragging = false
-                    disc = target.index
+                    disc = places.index(target)
                 }
             }
     }
 
     /// The choices only take the finger while they are open.
     private func finger(at point: CGPoint, _ layout: BarLayout) -> MoreMenu.Finger {
-        showsMore ? Self.menu.finger(x: point.x, y: point.y, barWidth: layout.width) : .bar
+        showsMore ? menu.finger(x: point.x, y: point.y, barWidth: layout.width) : .bar
     }
 
     private func tap(_ item: BarItem) {
@@ -153,7 +146,7 @@ struct BottomBar: View {
     /// What is tapped, and what VoiceOver reads. Together they cover the whole bar.
     private var buttons: some View {
         HStack(spacing: 0) {
-            ForEach(Self.items, id: \.self) { place in
+            ForEach(places.items, id: \.self) { place in
                 Button { tap(place) } label: { Color.clear.contentShape(.rect) }
                     .buttonStyle(PressReporting { isPressed in
                         withAnimation(.easeOut(duration: 0.15)) {
@@ -161,9 +154,9 @@ struct BottomBar: View {
                         }
                     })
                     .accessibilityLabel(place.title)
-                    .accessibilityValue(place == .more && BarItem(selected) == .more ? selected.title : "")
-                    .accessibilityHint(place == .more ? "Recently added, Folders, Online and Settings" : "")
-                    .accessibilityAddTraits(place == BarItem(selected) ? .isSelected : [])
+                    .accessibilityValue(place == .more && places.item(selected) == .more ? selected.title : "")
+                    .accessibilityHint(place == .more ? places.more.map(\.title).formatted(.list(type: .and)) : "")
+                    .accessibilityAddTraits(place == places.item(selected) ? .isSelected : [])
                     // At large text sizes, holding a place shows it large in the middle of the screen, as Apple's bar does.
                     .accessibilityShowsLargeContentViewer { Label(place.title, systemImage: place.symbol) }
             }
@@ -174,6 +167,7 @@ struct BottomBar: View {
 
 /// What More opens, on glass above the right end of the bar.
 private struct MoreChoices: View {
+    var choices: [LibrarySection]
     var selected: LibrarySection
     var hovered: LibrarySection?
     var choose: (LibrarySection) -> Void
@@ -181,7 +175,7 @@ private struct MoreChoices: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(BarItem.choices, id: \.self) { choice in
+            ForEach(choices, id: \.self) { choice in
                 Button { choose(choice) } label: { row(choice) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(choice == selected ? .isSelected : [])
@@ -238,6 +232,7 @@ private struct PressReporting: ButtonStyle {
 
 /// The bar for one place of the disc, drawn again for every step while the disc moves.
 private struct MovingDisc: View, @MainActor Animatable {
+    var items: [BarItem]
     var disc: Double
     var layout: BarLayout
     /// The disc grows and turns to clear glass under a finger.
@@ -294,7 +289,7 @@ private struct MovingDisc: View, @MainActor Animatable {
 
     private var places: some View {
         ZStack {
-            ForEach(Array(BarItem.allCases.enumerated()), id: \.element) { index, place in
+            ForEach(Array(items.enumerated()), id: \.element) { index, place in
                 VStack(spacing: 3) {
                     Image(systemName: place.symbol).font(.system(size: 18, weight: .semibold)).frame(height: 24)
                     Text(place.barTitle).font(.system(size: 10, weight: .semibold))

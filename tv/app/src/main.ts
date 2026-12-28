@@ -870,7 +870,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
   switch (message.event) {
     case 'snapshot':
       ({ tvName, cards } = message);
-      Object.assign(library, { cards, tvName, upNext: message.upNext });
+      Object.assign(library, { cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false });
       library.setAddons(message.stremio ?? []);
       if (screen === 'ready' && !code) draw();
       void library.refresh(message.library);

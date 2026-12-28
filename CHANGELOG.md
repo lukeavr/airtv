@@ -1,5 +1,30 @@
 # Changelog
 
+## YouTube and Twitch in the bottom bar (0.31, Apple TV 0.6, LG TV 0.12.0)
+
+### What changed
+
+- **iPhone and iPad:** the Online place is split into **YouTube** and **Twitch**, each with its own place in the bottom bar. While either is on, Continue Watching is the first choice under More.
+- **iPhone and iPad:** Settings has a page **YouTube and Twitch**, with a switch for each. Both start switched off, also after an update from 0.30 or older. With both off, Watching is back in the bottom bar and is no longer under More.
+- Switching a service off closes its page and hides what belongs to it. For YouTube, that is also the bar for what it plays on the TV, and the link in Settings, TV. The sign-in to the site and the link with the TV are kept.
+- **iPhone and iPad:** the Twitch test in Settings is gone, because the Twitch place does the same.
+- **Apple TV and LG TV:** the **YouTube** button on the first page only shows while YouTube is on in the settings of an iPhone or iPad. If they differ, the one that was changed last counts. A new message, `online.set`, tells the TV. Twitch has nothing of its own on the TVs, and streams play there as before.
+
+### Files
+
+- New: `Core/Places.swift`, `CoreTests/PlacesTests.swift`
+- `BottomBar.swift`, `RootView.swift`, `OnlineView.swift`, `SiteBrowser.swift`, `SettingsView.swift`, `TVSettings.swift`, `LibraryView.swift`, `LivePlayerView.swift`, `AppModel.swift`, `YouTubeOnTV.swift`, `TVModel.swift`, `Messages.swift`, `AirTVApp.swift`
+- `AppleTV/Hub.swift`, `LibraryScreens.swift`
+- `shared/protocol.ts`, `shared/internal.ts`, `tv/service/src/hub.ts`, `main.ts`, `tv/app/src/library.ts`, `main.ts`
+
+### Test steps
+
+See `airtv-build-0.31-test.md`.
+
+### What has not run on a device
+
+All of it. The rules for the places and the LG TV's button have passed their tests on a computer.
+
 ## The iPhone, iPad and TV control each other (0.30, Apple TV 0.5)
 
 ### What changed

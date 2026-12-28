@@ -22,6 +22,15 @@ enum OnlineSite: String, CaseIterable, Identifiable {
     }
 }
 
+extension Settings {
+    func isOn(_ site: OnlineSite) -> Bool {
+        switch site {
+        case .youTube: youTube
+        case .twitch: twitch
+        }
+    }
+}
+
 /// One site's own pages. It stays as long as AirTV is open, so that a page and its place are still there after a visit to another part of the app.
 /// The sign-in is kept by iOS, as in a browser. AirTV does not read it.
 @MainActor
@@ -38,6 +47,13 @@ final class SiteWeb: NSObject {
 
     /// For when a video or channel starts in AirTV's own player.
     static func pauseAll() { all.values.forEach { $0.pause() } }
+
+    /// For a site that was switched off. The sign-in stays with iOS.
+    static func close(_ site: OnlineSite) {
+        all[site]?.view.stopLoading()
+        all[site]?.pause()
+        all[site] = nil
+    }
 
     let site: OnlineSite
     @ObservationIgnored let view: WKWebView

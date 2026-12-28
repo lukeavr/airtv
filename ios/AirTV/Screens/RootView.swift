@@ -1,43 +1,5 @@
 import SwiftUI
 
-/// The places of the app. The bottom bar has the first three, and More opens the others.
-enum LibrarySection: Hashable, CaseIterable {
-    case library, explore, continueWatching, recent, folders, online, settings
-
-    var title: String {
-        switch self {
-        case .library: "Library"
-        case .explore: "Explore"
-        case .continueWatching: "Continue Watching"
-        case .recent: "Recently added"
-        case .folders: "Folders"
-        case .online: "Online"
-        case .settings: "Settings"
-        }
-    }
-
-    /// The short name used under the bottom bar's icon.
-    var barTitle: String {
-        switch self {
-        case .continueWatching: "Watching"
-        case .recent: "Recent"
-        default: title
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .library: "play.square"
-        case .explore: "safari"
-        case .continueWatching: "clock"
-        case .recent: "text.line.first.and.arrowtriangle.forward"
-        case .folders: "folder"
-        case .online: "play.tv"
-        case .settings: "slider.horizontal.3"
-        }
-    }
-}
-
 /// A page opened from the library.
 enum Route: Hashable {
     /// A movie or show, by the ID of its card.
@@ -266,6 +228,7 @@ struct RootView: View {
             }
         }
         .onAppear { SharedPlayer.shared.navigation = navigation }
+        .modifier(SiteSwitches(settings: app.settings, navigation: navigation))
         .overlay {
             // A tap beside the choices of More only closes them.
             if showsMore {
@@ -288,8 +251,8 @@ struct RootView: View {
                         showsMore = false
                         tv.showsRemote = true
                     }
-                    YouTubeBar(playHere: playYouTubeHere)
-                    BottomBar(selected: navigation.section ?? .library, showsMore: $showsMore) { section in
+                    if app.settings.youTube { YouTubeBar(playHere: playYouTubeHere) }
+                    BottomBar(places: app.settings.places, selected: navigation.section ?? .library, showsMore: $showsMore) { section in
                         // Tapping the place already on screen goes back to its first page.
                         if section == navigation.section {
                             navigation.path = []
@@ -352,14 +315,34 @@ struct RootView: View {
 
     /// YouTube plays on its own page, so that page has to be on screen.
     private func playYouTubeHere() {
-        UserDefaults.standard.set(OnlineSite.youTube.rawValue, forKey: "onlineSite")
-        navigation.section = .online
+        navigation.section = .youTube
         navigation.path = []
         YouTubeOnTV.shared.playHere(on: YouTubePage(view: SiteWeb.of(.youTube).view))
     }
 
     private var asks: Binding<Bool> {
         Binding(get: { navigation.asking != nil }, set: { _ in })
+    }
+}
+
+/// Closes what belongs to a site when it is switched off in Settings, and tells the TV.
+private struct SiteSwitches: ViewModifier {
+    var settings: Settings
+    var navigation: Navigation
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: settings.youTube) { _, isOn in
+                TVModel.shared.sendOnline()
+                if !isOn { YouTubeOnTV.shared.switchedOff() }
+                closeSites()
+            }
+            .onChange(of: settings.twitch) { closeSites() }
+    }
+
+    private func closeSites() {
+        for site in OnlineSite.allCases where !settings.isOn(site) { SiteWeb.close(site) }
+        if let section = navigation.section, !settings.places.contains(section) { navigation.leaveSettings() }
     }
 }
 
@@ -395,7 +378,8 @@ private struct PlaceStack: View {
         switch section {
         case .explore: ExploreView()
         case .settings: SettingsView()
-        case .online: OnlineView()
+        case .youTube: OnlineView(site: .youTube)
+        case .twitch: OnlineView(site: .twitch)
         // Each place starts with its own search text and filters.
         default: LibraryView(section: section).id(section)
         }
