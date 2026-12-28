@@ -15,6 +15,8 @@ Code in those folders that needs something only one of them has goes in `#if os(
 | Colours, wallpaper, cards, buttons | `Screens/Style.swift`, `Screens/Wallpaper.swift` | `AppleTV/Style.swift`, `Cards.swift`, `StandIns.swift` | `tv/app/src/look.ts`, `ui.ts` |
 | Title, its frosting and the first heading | `FrostedTopBar` in `Screens/Wallpaper.swift`, `topSpace` in `LibraryView.swift` | `TitledPage` and `Measure` in `AppleTV/Style.swift` | `tv/app/src/ui.ts` |
 | Library, Continue Watching, filters | `Screens/LibraryView.swift`, `Filters.swift` | `AppleTV/LibraryScreens.swift` | `tv/app/src/library.ts`, `filters.ts` |
+| Local library: rules and storage | `Core/LocalLibrary.swift`, `Services/LocalStore.swift` | the same files | `tv/service/src/local.ts`, `tv/app/src/local.ts` |
+| Choosing the library | `SettingsView.swift` | `SourceMenu` in `AppleTV/LibraryScreens.swift` | `chooseLibrary` in `tv/app/src/library.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
 | Choosing a file or a stream | `Screens/WatchedMenu.swift`, `StremioView.swift` | `AppleTV/PickerScreens.swift` | `tv/app/src/main.ts` |

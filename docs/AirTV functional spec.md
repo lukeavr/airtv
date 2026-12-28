@@ -1,10 +1,10 @@
 # AirTV functional spec
 
-28 Dec 2026 · @Luke
+29 Dec 2026 · @Luke
 
-**Version 14.3 (1.0 approved)**
+**Version 14.4 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.3 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -172,7 +172,7 @@ A position record holds the file ID, title, folder, position, length, watched ma
 | Data | Place |
 | --- | --- |
 | TorBox key, key for The Movie Database, TV pairing secrets, Stremio addon addresses and their names | iOS Keychain, on this device only |
-| File list, positions, settings | Files in the app’s own storage |
+| File list, positions, settings, local library | Files in the app’s own storage. The Apple TV also keeps the local library in its preferences, up to 300 KB compressed, because it can delete files. The LG TV has it in its database |
 | Wallpaper and its frosted copies | Files in the app’s own storage. Choosing Plain deletes them. The TV gets one small blurred copy |
 | Links | Memory only |
 
@@ -236,6 +236,19 @@ Six titles are looked up at a time, and the library updates after every 40. Each
 - **Posters** follow, sorted by name, date added or size, and filtered by movies or TV shows, genre, decade, theme, lowest rating, language, and unwatched, started or watched. Without details shows only what was not found in The Movie Database. Filters work together, and Clear removes them. Themes are The Movie Database’s keywords that at least two of your titles share, up to 60.
 - **Recently added** shows the 60 newest titles. **Folders** shows TorBox as it is.
 - **Search** lists titles first, then files and folders.
+
+### The local library
+
+The Library shows one of two lists. The **local library** has the movies and shows that were added by hand, and is shown first. The **TorBox library** has everything in TorBox.
+
+- **Choosing.** Settings, Library on the iPad and iPhone; a button on the first page of both TV apps. Each device and TV chooses for itself.
+- **Adding.** **Add to Library** is directly below Play in the menu of a movie, show or episode, and at the top of a menu without Play. A title’s page also has it as a button. It becomes **Remove from Library** once the title is there. Adding a title from an episode adds the whole show. Only titles of The Movie Database can be added.
+- **Nothing changes in TorBox**, and nothing is downloaded.
+- **What it uses.** Sorting, filters, Recently added and search use the chosen library. Date added is when the title was added to it. Folders always shows TorBox. Continue Watching, Trakt and next episodes are the same in both.
+- **Files.** A title that is also in TorBox keeps its files, marks and progress. Another one plays through the Stremio addons, and cannot be marked as watched.
+- **What is saved** for each title: its number, when it was added or removed, name, year, genres, score, picture paths, language and themes. The description is looked up when its page opens.
+- **Sharing.** A main TV and the devices linked to it have the same local library. Each keeps a copy that works by itself. When they connect, both send everything they have. For each title, whatever was done last counts, so a removed title is remembered for a year. Two times within 5 seconds count as the same action.
+- **Clear saved data** empties it on that device, and it comes back from the main TV if that one is added again. Forgetting the last device empties it on the TV.
 
 ### The page of a title
 
@@ -494,6 +507,7 @@ The first page has three groups: TorBox, Movie and show details, Trakt and Strem
 | Subtitle language | Off to start with. With English, a video without English subtitles gets them online. |
 | Mobile data | iPhone only: Ask, Allow or Never |
 | Other devices | **Control playback between devices**, on to start with, and the devices that are connected now |
+| Library | **Show**: Local library, to start with, or TorBox library |
 | Show hidden files | Off to start with |
 | Appearance | Accent colour, app icon, background with its photo, frosting and daily update, and Artwork on title pages |
 | Problem report | Opens the share sheet with a text file. See Security. |
@@ -632,6 +646,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | device.forget | iPad | Nothing; the TV removes the device that sent it |
 | `error` | Both | `code` |
 | `upnext` | Both | `episodes`, `read` and `hidden`: Trakt’s Up Next, with a `release` for episodes that are not out yet, when it was read, and the shows removed by hand. The newest reading wins. |
+| `local` | Both | `entries`, up to 400 at a time: `id`, `changed` and either `removed` or the title’s `name`, `originalName`, `year`, `genres`, `rating`, `poster`, `backdrop`, `language` and `themes`. Everything after `hello` and `welcome`, and then each change. The TV passes on what was new to it. Only for the main TV. |
 | library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
 | `stremio.set` | iPad | addons: each one’s address and name |
 | `look.set` | iPad | `accent` and `onAccent` such as `#FFB020`, `picture`: a frosted JPEG of 640 by 360 as Base64, or empty, `art`: whether titles use their own picture, and `changed`. The TV keeps the look that was changed last on any device. It is sent only to a TV whose `welcome` has `look`. |
@@ -972,6 +987,10 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A110 | On a new install, look at the bottom bar and More | Library, Explore, Watching and More; More has Recently added, Folders and Settings. Nothing about YouTube or Twitch shows |
 | A111 | In Settings, YouTube and Twitch, switch on one service, then the other, then both off | Each has its own place while it is on, with Continue Watching at the top of More. With both off, Watching is back in the bar |
 | A112 | Switch YouTube on, then off, with a TV connected | The YouTube button on the TV’s first page appears, then goes |
+| A113 | Open the Library after the update, then choose TorBox library in Settings | It is empty and says how to add a title; then it is as it was |
+| A114 | Add a movie from Explore and a show that is in TorBox, by touching and holding | Both show in the Library. The show plays from TorBox. The menus say Remove from Library |
+| A115 | With the main TV connected, add a title on one device and remove another on the TV | Both changes show on the TV and every linked device |
+| A116 | Turn Wi-Fi off on the iPhone, remove a title, and connect again | It goes everywhere, and does not come back |
 
 ## Version history
 
@@ -979,6 +998,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 14.4 | 29 Dec 2026 | The version after 0.31 of all three apps. The local library, the choice between it and the TorBox library, Add to Library, and the `local` message. A113 to A116 added. | You asked for it, and chose to share it with the linked TV |
 | 14.3 | 28 Dec 2026 | iPad and iPhone app 0.31, Apple TV app 0.6 and TV app 0.12.0. YouTube and Twitch as places in the bottom bar, each with a switch in Settings, and `online.set` for the TV’s YouTube button. A110 to A112 added. | You asked for it after testing build 0.29 |
 | 14.2 | 28 Dec 2026 | iPad and iPhone app 0.30 and Apple TV app 0.5. Other iPhones and iPads: their bar, remote, volume buttons and moving a video between the TV, iPad and iPhone. The remote’s Play here icon became the wide Play on button. A105 to A109 added. | You asked for it after testing control between the iPhone and iPad |
 | 14.1 | 28 Dec 2026 | iPad and iPhone app 0.23. On the iPad, titles start where the content does, and the top bar is 4 points lower within the same frosting. A frosted border around the watched tick on the iPad, iPhone and Apple TV. A104 added. | Your notes on build 0.22 |

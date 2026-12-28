@@ -201,7 +201,8 @@ struct LibraryResults: View {
                 let (wanted, local, catalogue) = (text, searched, TitleStore.shared.catalogue)
                 async let files = app.search(wanted)
                 let cards = await Task.detached { Catalogue.search(wanted, in: local ?? catalogue.cards) }.value
-                let result = Found(cards: cards, files: local == nil ? await files : [])
+                let all = await files
+                let result = Found(cards: cards, files: local == nil ? all : [])
                 if !Task.isCancelled { found = result }
             }
     }

@@ -1,5 +1,32 @@
 # Changelog
 
+## A local library (0.32, Apple TV 0.7, LG TV 0.13.0)
+
+### What changed
+
+- **All apps:** a local library, which has only the movies and shows that you add yourself. It is separate from TorBox: nothing is downloaded, and adding or removing a title changes nothing in TorBox. It is shown first, so the Library is empty after the update until something is added.
+- **All apps:** **Add to Library** is in the menu of every movie and show, directly below Play, or at the top of a menu without Play. It is also a button on a title's page. It is **Remove from Library** once the title is in the library. Something The Movie Database does not know cannot be added.
+- **iPhone and iPad:** Settings, Library chooses between the local library and the TorBox library. The empty page offers it too. Sorting, filters, Recently added and search use the chosen one. Folders always shows TorBox, and Continue Watching is the same in both.
+- **Apple TV and LG TV:** a button on the first page makes the same choice, because they have no Settings. Each device and TV chooses for itself.
+- **All apps:** a main TV and the devices linked to it share one local library. A new message, `local`, carries it. For each title, whatever was done last counts, also when a device was away. Another TV than the main TV is left out, as with positions.
+- A title in the local library that is also in TorBox has its files, so it plays and shows what was watched. Another one plays through the Stremio addons, as in Explore.
+- **LG TV:** the page of a title that is not in TorBox starts on Add to Library or Play instead of Back.
+
+### Files
+
+- New: `Core/LocalLibrary.swift`, `Services/LocalStore.swift`, `CoreTests/LocalLibraryTests.swift`, `shared/local.ts`, `tv/service/src/local.ts`, `tv/app/src/local.ts`
+- `Catalogue.swift`, `TitleStore.swift`, `AppModel.swift`, `TVModel.swift`, `Cards.swift`, `WatchedMenu.swift`, `TitleView.swift`, `LibraryView.swift`, `PageSearch.swift`, `ExploreView.swift`, `SettingsView.swift`
+- `AppleTV/Hub.swift`, `LibraryScreens.swift`, `Cards.swift`, `TitleScreen.swift`
+- `shared/protocol.ts`, `shared/internal.ts`, `tv/service/src/hub.ts`, `main.ts`, `moviedb.ts`, `tv/app/src/library.ts`, `main.ts`
+
+### Test steps
+
+See `airtv-local-library-test.md`.
+
+### What has not run on a device
+
+All of it. The rules and the LG TV app have passed their tests on a computer. The screens of the iPhone, iPad and Apple TV have not been tried.
+
 ## YouTube and Twitch in the bottom bar (0.31, Apple TV 0.6, LG TV 0.12.0)
 
 ### What changed
@@ -31,6 +58,7 @@ All of it. The rules for the places and the LG TV's button have passed their tes
 
 - **iPhone and iPad:** a video that is handed to the TV stops on the device. AirTV now stops YouTube's page also when the TV gives another answer than expected, looks whether it stays stopped, and says so in the problem report if it does not. If the TV's YouTube app opens but does not answer, the page stops too, and AirTV offers to link again.
 - **iPhone and iPad:** YouTube's page has a TV button at the top, beside Back. One tap starts the video on the connected TV, stops it on the device and opens the remote. Holding it shows the other TVs. It takes the place of Play on TV under the page.
+- **iPhone and iPad:** YouTube's full screen button opens Apple's video player. The quality is chosen on the page, outside full screen.
 - **iPhone and iPad:** YouTube only offered 360p, because the web view does not say which version of Safari it is. On YouTube's own pages it now does. Google's sign-in still sees that it is inside an app.
 - **iPhone and iPad:** YouTube's site is dark when the device is, and changes with it. This replaces the theme that was chosen on the site.
 - **Apple TV and LG TV:** no change. YouTube plays in its own app there.
@@ -41,7 +69,7 @@ All of it. The rules for the places and the LG TV's button have passed their tes
 
 ### Test steps
 
-See `airtv-youtube-test.md`, version 2.3.
+See `airtv-youtube-test.md`, version 2.4.
 
 ### What has not run on a device
 

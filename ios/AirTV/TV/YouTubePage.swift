@@ -5,6 +5,20 @@ import WebKit
 struct YouTubePage {
     var view: WKWebView
 
+    /// Makes sure that YouTube's full screen button opens Apple's video player. YouTube does that by itself where a page cannot fill the
+    /// screen. Should the button do something else, this opens the player a moment later.
+    static let fullScreen = """
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest && event.target.closest('button, [role="button"]');
+      if (!button || !/full.?screen/i.test(button.className + ' ' + (button.getAttribute('aria-label') || ''))) return;
+      setTimeout(() => {
+        const video = document.querySelector('#movie_player video') || document.querySelector('video');
+        if (!video || video.webkitDisplayingFullscreen || !video.webkitEnterFullscreen) return;
+        try { video.webkitEnterFullscreen(); } catch (error) {}
+      }, 400);
+    }, true);
+    """
+
     struct Place {
         var video: String
         var position: Double
