@@ -528,6 +528,30 @@ test('the skip-times menu lists the found parts with their times, and changes no
   skips.reply = null;
 });
 
+test('SkipDB and IntroDB fill in what TheIntroDB does not have', async () => {
+  skips.others.length = 0;
+  skips.reply = { intro: [{ start_ms: 90000, end_ms: 150000 }] };
+  skips.skipDB = { segments: { intro: { start_ms: 1000, end_ms: 9000, match: 'exact' }, recap: null, outro: { start_ms: 240000, end_ms: 300000, match: 'exact' }, preview: null } };
+  skips.introDB = { intro: null, recap: { start_ms: 20000, end_ms: 60000 }, outro: { start_ms: 200000, end_ms: 230000 } };
+  ipad.send('handoff', video({
+    file: 'torrent:107:1', position: 10, next: [],
+    source: { id: 'show:7', name: 'Sea Life', kind: 'show', season: 1, episode: 1, provider: 'Sample Addon' },
+  }));
+  await until('the panel', () => tv.page.evaluate(() => document.activeElement.dataset.id === 'pause'), 15000);
+  await tv.page.evaluate(() => document.querySelector('[data-id="skiptimes"]').click());
+  await until('the skip times', async () => (await tv.text()).includes('Intro 1:30–2:30'));
+  const rows = await tv.page.evaluate(() => Array.from(document.querySelectorAll('.menu .item.read'), (node) => node.textContent));
+  assert.deepEqual(rows, ['Recap 0:20–1:00', 'Intro 1:30–2:30', 'Credits 4:00–5:00']);
+  assert.deepEqual(skips.others.sort(), [
+    '/introdb/segments?imdb_id=tt0000007&season=1&episode=1',
+    '/skipdb/api/segments?imdb_id=tt0000007&season=1&episode=1&duration=300',
+  ]);
+  [skips.reply, skips.skipDB, skips.introDB] = [null, null, null];
+  await tv.key('Escape');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+});
+
 /** Plays the last seconds of a file until it ends, then goes back to the library. */
 async function finish(file) {
   ipad.received.length = 0;

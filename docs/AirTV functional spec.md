@@ -2,7 +2,7 @@
 
 25 Dec 2026 · @Luke
 
-**Version 12.8 (1.0 approved)**
+**Version 12.9 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 12.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -351,7 +351,21 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 - **Headphones unplugged** pauses the video.
 - **Mobile data.** The iPhone asks once: **Stream over mobile data?** Your answer is saved and can be changed in Settings. If you decline, videos do not start without Wi-Fi.
 
-**Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. The times come from [TheIntroDB](https://theintrodb.org), a free database that people fill in, so not every title has them. AirTV sends it only the title’s number at The Movie Database, the season and episode, and the video’s length.
+**Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. Not every title has them. The times come from four places, best first:
+
+| Source | What it is | What AirTV sends |
+| --- | --- | --- |
+| Chapters in the video | Names such as “Intro” or “End Credits” in the file itself. For a movie only the credits count, because its first scene is often called “Opening”. The TV reads them from MKV files only. | Nothing |
+| [TheIntroDB](https://theintrodb.org) | A free database that people fill in | The title’s number at The Movie Database, the season and episode, and the video’s length |
+| [SkipDB](https://skipdb.tv) | The same. It leaves out or moves times when the length differs. | The IMDb ID, the season and episode, and the length |
+| [IntroDB](https://introdb.app) | The same, without comparing lengths. It has no specials. | The IMDb ID, and the season and episode |
+
+- **Choosing.** Each kind of part comes from the first place that has it. A part that mostly covers the same moment as one from a better source is left out, and so are times that end after the video.
+- **When.** The search starts once the video plays, so starting takes no longer. After 6 seconds, whatever has been found is used. If nothing has been found by then, AirTV waits for the rest.
+- **IMDb ID.** The last two need the key for The Movie Database, which gives the ID.
+- **Remote.** For a video that has not played on the iPad or iPhone since AirTV was opened, the remote does not know the chapters. The TV’s own button does.
+- **Credit.** Settings names the sources. SkipDB and IntroDB share their data under the Open Database License.
+
 
 - **Skip recap, Skip intro, Skip preview and Skip credits** go to the end of that part.
 - **Next episode** takes the place of Skip credits during an episode’s credits when The Movie Database lists an episode after this one. A tap plays it and marks the current one as watched, even before 90%. Scenes after the credits are then left out. Without a next episode in The Movie Database, the button says **Skip credits**, even on the last episode; an episode’s credits button is never hidden.
@@ -844,6 +858,9 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A75 | Do the same with a video that has no subtitles of its own | English words appear with a message that they may not be in time; Earlier and Later move them |
 | A76 | With English as subtitle language, play a video without English subtitles, then the next episode | Both find subtitles by themselves; after choosing Off, the video stays without |
 | A77 | Start a video from the TV’s own library and choose Find English subtitles there | The same as A73, without the iPad |
+| A78 | Play an episode that had no skip times before, on the iPad and on the TV | If one of the databases has it, the skip button appears at the right time on both. The problem report names the source, such as “intro (SkipDB)” |
+| A79 | Play an MKV with chapters named Intro or Credits, on the iPad and on the TV | The buttons follow those chapters exactly |
+| A80 | Compare how fast a video starts with the version before | No slower on either device |
 
 ## Version history
 
@@ -851,6 +868,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 12.9 | 28 Dec 2026 | Skip times also come from chapter names in the video, SkipDB and IntroDB. A78 to A80 added. | You approved it after the investigation of skip times |
 | 12.8 | 28 Dec 2026 | English subtitles found online for movies and episodes, lined up with the video from its index, on the iPad, iPhone and TV. A73 to A77 added. | Your request for free English subtitles that stay in time |
 | 12.5 | 28 Dec 2026 | Continue Watching shows the next episode of a show after an episode is played on Trakt, whichever device watched it, as Trakt’s own shelf does. A69 added. | Your question about the next episode not showing after a Trakt play |
 | 12.4 | 28 Dec 2026 | Explore title cards on the iPad and iPhone are all the same size again, with the name up to three lines and the details directly below it. A Next episode button shows for an episode whenever The Movie Database lists a later episode, even with no skip times, and hides with the player controls. A67 and A68 added. | Your notes after testing the Stremio build |
