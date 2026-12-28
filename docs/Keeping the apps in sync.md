@@ -8,6 +8,8 @@ The Apple TV app is a second target in `ios/project.yml`. It compiles the same `
 
 Code in those folders that needs something only one of them has goes in `#if os(iOS)` or `#if os(tvOS)`, or gets a stand-in with the same name in `ios/AppleTV/StandIns.swift` or `Hub.swift`.
 
+Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`). The iPad and iPhone app has one. The Apple TV app has one for each profile, and `Homes.shared.current` is the one on the screen. So a store in `Services` never uses `AppModel.shared` or another `shared` store: it uses `home`, and saves under the names that `home.file`, `home.secret` and `home.choice` give. `shared` is for screens. `scripts/test-homes.sh` tests this without a Mac.
+
 ## What has to be changed by hand
 
 | Subject | iPad and iPhone | Apple TV | LG TV |
@@ -25,6 +27,9 @@ Code in those folders that needs something only one of them has goes in `#if os(
 | What a remote sees and can do | `Player/SessionControl.swift` | the same file | `tv/app/src/player.ts` |
 | Which places are in the bottom bar | `Core/Places.swift` | none | none |
 | YouTube | `Screens/YouTubeControls.swift`, `TV/YouTubeOnTV.swift` | the button in `AppleTV/LibraryScreens.swift` | the button in `tv/app/src/library.ts` |
+| Profiles: names, colours and the most there can be | `Core/Profiles.swift` | the same file | `tv/service/src/home.ts`, `avatar` in `tv/app/src/profiles.ts` |
+| Profiles: choosing, adding, renaming, removing | `Screens/ProfileChoice.swift`, for this device only | `AppleTV/ProfileScreens.swift` | `tv/app/src/profiles.ts` |
+| Profiles: whose data and devices are whose | `Devices/DeviceKeys.swift` between iPhones and iPads | `Services/Home.swift`, `AppleTV/HomeOnTV.swift`, `Hub.swift` | `tv/service/src/home.ts`, `store.ts`, `hub.ts` |
 | Messages | `TV/Messages.swift` | the same file | `shared/protocol.ts` |
 
 Rules in `Core` also exist in TypeScript for the LG TV. The handover document lists them under “Rules that exist twice”.
@@ -36,11 +41,14 @@ Rules in `Core` also exist in TypeScript for the LG TV. The handover document li
 - The LG TV is woken by the MagicPacket shortcut and LG's remote control. The Apple TV is woken and opened by Apple's remote control protocol, which Apple does not publish.
 - The Apple TV can only be reached while AirTV is on screen there. The LG TV has a service in the background.
 - The YouTube and Twitch places are only on the iPad and iPhone, because an Apple TV cannot show websites. They are switched on in Settings there, and the TVs show their YouTube button only while YouTube is on (`online.set`). On both TVs YouTube plays in its own app, and Twitch in AirTV.
+- Profiles are only on the TVs. An iPhone or iPad belongs to one person, and is linked to one profile on each TV.
+- When an iPhone or iPad opens AirTV on the LG TV to hand over a video, nobody is asked who is watching. An Apple TV cannot be told why it is opened, so the question can show there for a few seconds, and goes when the video arrives.
+- When the last device of a profile is forgotten, the LG TV keeps the profile's watch history and the Apple TV clears it, as before there were profiles.
 - Control between iPhones and iPads is only in that app. A TV plays what it is sent, and its own screens do not offer to move a video.
 
 ## For every change
 
 1. Look up the subject in the table, and change all three columns.
-2. Run `swift test` in `ios`, and the tests in `tv` when that changed.
+2. Run `swift test` in `ios`, `scripts/test-homes.sh`, and the tests in `tv` when that changed.
 3. In the changelog, name the three apps under “What changed”, or say which one is left out and why.
 4. Give test steps for each app that changed.

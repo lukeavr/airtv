@@ -93,7 +93,7 @@ export class ProfileScreens {
       return el(
         'div', 'profile',
         avatar(profile),
-        el('div', 'about', el('span', 'name', profile.name), el('span', 'quiet', isCurrent ? `Watching now  ·  ${devices}` : devices)),
+        el('div', 'person-line', el('span', 'name', profile.name), el('span', 'quiet', isCurrent ? `Watching now  ·  ${devices}` : devices)),
         !isCurrent && choose,
         this.button(`rename:${profile.id}`, 'pill', () => this.go({ name: 'edit', id: profile.id, from: 'list' }), 'Rename'),
         this.all.length > 1 && this.button(`remove:${profile.id}`, 'pill', () => this.go({ name: 'remove', id: profile.id }), 'Remove'),

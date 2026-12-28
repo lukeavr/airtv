@@ -543,9 +543,11 @@ function drawReady(): void {
   const hint = serviceFailed
     ? 'AirTV could not start fully. Close it and open it again.'
     : active && !active.devices.length
-    ? `No iPhone or iPad is linked to ${active.name} yet. In AirTV on that device, open Settings, choose this TV, and then ${active.name}.`
+    ? profiles.all.length > 1
+      ? `No iPhone or iPad is linked to ${active.name} yet. In AirTV on that device, open Settings, TV, add this TV, and choose ${active.name}.`
+      : 'Open AirTV on your iPad or iPhone, go to Settings, TV, and add this TV. Both have to be on the same network.'
     : 'Start a video on your iPad or iPhone, then tap the TV icon.';
-  const icon = active && button('who', openProfiles, avatar(active));
+  const icon = active && button('whose', openProfiles, avatar(active));
   icon?.setAttribute('aria-label', `Profile: ${active!.name}`);
   replace(
     el(

@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 14.4 (1.0 approved)**
+**Version 15.0 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -466,18 +466,18 @@ Before handing off, AirTV checks the tracks that mpv has already read:
 
 ### Other iPhones and iPads
 
-An iPhone and an iPad with the same TorBox key see what plays on each other, control it, and move videos between them. Nothing has to be paired.
+iPhones and iPads that are linked to the same profile on the same TV see what plays on each other, control it, and move videos between them, also while the TV is off. On a TV with one profile, that is every device linked to it. Devices without a TV do the same when they have the same TorBox key. A device of another profile is left alone, whatever its TorBox key.
 
 - **When it works.** Both are on the same Wi-Fi with AirTV open, on screen or playing in the small window. iOS stops AirTV a few seconds after it leaves the screen, unless it plays. A locked device that controls another one stays connected, because AirTV plays silence there, as it does for the TV.
 - **The bar and the remote** are the same as for the TV: title, position, skips, Next episode, sound, subtitles, volume and Stop. A new video opened on this device plays here, and does not replace what the other one plays.
 - **Volume buttons and Control Centre** work whatever plays elsewhere: the TV or the other device. When several play, they work the one whose remote was opened last, or else the one that started last. A press changes the other device by one of its own 16 steps.
-- **Moving a video.** From the remote of another iPhone or iPad, the video can go to this device or to a TV that is paired with the other one, which also wakes that TV as usual. From the remote of the TV, it can go to this device or to another iPhone or iPad. From the player, the TV button lists the TVs and the other devices. The old place plays on until the new one has the video, and both meet at the same moment. Sound, subtitles and their timing come along.
+- **Moving a video.** From the remote of another iPhone or iPad, the video can go to this device or to a TV on which both are linked to the same profile, which also wakes that TV as usual. From the remote of the TV, it can go to this device or to another iPhone or iPad. From the player, the TV button lists the TVs and the other devices. The old place plays on until the new one has the video, and both meet at the same moment. Sound, subtitles and their timing come along.
 - **When it cannot.** “Open AirTV on [device], then try again”, or that a list or page has to be closed there first. The video goes on where it was.
-- **Positions.** While a video plays, its position goes to the connected devices once it is saved, so that Continue Watching is right on both. Trakt is told by the device that plays.
+- **Positions.** While a video plays, its position goes to the connected devices that share the profile of the main TV, once it is saved, so that Continue Watching is right on both. Trakt is told by the device that plays.
 - **Losing the connection.** The remote says “Reconnecting” for 10 seconds and then closes. The other device plays on.
 - **Not covered.** YouTube on its own page. Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
 
-**How it connects.** Each device announces `_airtv-device._tcp` while AirTV is on screen or plays, with a certificate of its own, and connects to every other one it finds. Both show that they have the TorBox key without sending it: each signs a random text of the other, together with the certificate, with HMAC-SHA256. A device with another key is left alone. The messages are those between the iPad and the TV: `state`, `control`, `handoff`, `started` and `failed`, and besides them `about` (name, volume, whether AirTV is on screen, and its TVs), `move`, `moved` and `position`.
+**How it connects.** Each device announces `_airtv-device._tcp` while AirTV is on screen or plays, with a certificate of its own, and connects to every other one it finds. Every TV gives each profile a key of its own, and gives it only to the devices of that profile. The devices first find which of those keys they have in common, by tags that are different each time, and then show that they have them without sending them: each signs a random text of the other, together with the certificate, with HMAC-SHA256. Devices without a TV use the TorBox key in the same way. A device without a common key is left alone. When a device leaves a profile, the TV makes a new key for the profile, which the other devices get when they next connect to that TV. The messages are those between the iPad and the TV: `state`, `control`, `handoff`, `started` and `failed`, and besides them `about` (name, volume, whether AirTV is on screen, and its TVs), `move`, `moved` and `position`.
 
 ### Look
 
@@ -538,7 +538,21 @@ The iPad uses two connections. LG’s own remote connection opens AirTV and chan
 5. The iPad saves the TV’s certificate fingerprint and a secret for this pairing, then sends the TorBox key.
 6. The TV confirms, and the video you were watching hands off if you started from the player.
 
-The TV’s name is “Living room TV” to start with and can be changed on the iPad. Several TVs can be paired from version 14.0. The TV remembers up to 10 devices.
+The TV’s name is “Living room TV” to start with and can be changed on the iPad. Several TVs can be paired from version 14.0. The TV remembers up to 20 devices.
+
+### Profiles
+
+Profiles are only on the LG TV and the Apple TV. Each has its own local library and choice of library, Continue Watching, watched marks and next episodes, TorBox library, Trakt sign-in, key for The Movie Database, Stremio addons, YouTube button, accent, wallpaper, and languages for sound and subtitles. The TV’s name, its certificate and the posters it has fetched are shared.
+
+- **To start with** there is one profile, with everything that was on the TV before. Every device linked to the TV belongs to it, and nothing has to be linked again.
+- **The icon** is a circle in the profile’s colour with its first letter, or its number while it has no name of its own. It is at the top of the first page, Explore, Search and All titles, and opens the page **Profiles**: switch to one, add, rename or remove. There can be 8. A name has up to 24 characters. Without a name, a profile is called Profile 2 and so on.
+- **Who is watching?** With more than one profile, AirTV asks this each time it starts. It does not ask when it is opened again while it is still running, or when an iPad or iPhone opens it to hand over a video.
+- **Linking a device.** It is linked to one profile on each TV. With one profile on the TV, it joins that one after the code. Otherwise it then shows the profiles and **New profile**, and shares nothing until one is chosen. **Profile** in Settings, TV changes it later, without a new code. The device brings along what it has, and gets what the new profile has.
+- **Handing over** changes the TV to the profile of the device. While a video of another profile plays, the device first asks: “Anna is watching on Living room TV. Play this instead?”
+- **Other profiles’ devices** see only that the TV is in use, and by whom. They get no title and no remote.
+- **Removing a profile** asks first. It deletes everything of that profile on the TV and unlinks its devices, which have to choose a profile again. Nothing changes on those devices, in TorBox or on Trakt. The last profile cannot be removed.
+- **A profile without a device** can be chosen, and says how to link one.
+- **No PIN.** Anyone at the TV can choose any profile. YouTube on the TV uses the account in YouTube’s own app.
 
 ### Main TV and connected TV
 
@@ -632,15 +646,18 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | --- | --- | --- |
 | `pair.start` | iPad | `deviceId`, `deviceName` |
 | `pair.code` | iPad | `code` |
-| `pair.done` | TV | `tvId`, `tvName`, `secret` |
+| `pair.done` | TV | `tvId`, `tvName`, `secret`, `profiles`, `profile`, `group` |
 | `hello` | iPad | `deviceId`, `secret`, `time`, `lastSync` |
-| `welcome` | TV | `tvName`, `appVersion`, `time`, `state`, appOpen, `hasKey`, `stremio`, `look`: when the look it has was changed |
+| `welcome` | TV | `tvName`, `appVersion`, `time`, `state`, appOpen, `hasKey`, `stremio`, `look`: when the look it has was changed, `profiles`: the `id`, `name` and `colour` of each, `profile`: that of this device, left out until it has chosen one, and `group`: the key of that profile |
+| `profiles` | TV | `profiles`, `profile` and `group`, after any change to them |
+| `profile.set` | iPad | `id` of a profile, or `name` for a new one. The only message besides `device.forget` that a device without a profile can send |
+| `profile.done` | TV | `profile`. The TV then closes the connection, and the device connects again for its new profile |
 | `key.set` | iPad | `torboxKey` |
-| `handoff` | iPad | `file`, `link`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `srt`, `next`, tracks, `deviceName`, playAt, source |
+| `handoff` | iPad | `file`, `link`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `srt`, `next`, tracks, `deviceName`, playAt, source, `replaces`: take the place of another profile’s video |
 | `started` | TV | `file`, `position`, `loadTime` |
 | `failed` | TV | `file`, `reason` |
 | `control` | iPad | `action`: `play`, `pause`, `seek`, `audio`, `subtitle`, `next` or `stop`; and `value` |
-| `state` | TV | `status`, `file`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `tracks` |
+| `state` | TV | `status`, `file`, `title`, `folder`, `position`, `duration`, `audio`, `subtitle`, `tracks`. The devices of another profile get `idle` with `busy`: the name of the profile that is watching |
 | `positions` | Both | Position records changed since the last sync, up to 500 at a time. A record from a mark by hand also carries `marked: true`. |
 | tv.rename | iPad | The new TV name |
 | device.forget | iPad | Nothing; the TV removes the device that sent it |
@@ -657,7 +674,8 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 - **`subtitle`** is `off`, `text:<place among text tracks>`, `srt:<file ID>`, `web:auto` to let the TV find English subtitles, or `web:<file number>:<shift in milliseconds>:<speed>` for one that was found.
 - **`next`** lists up to 50 videos that come next, each with its file ID and title, so that Play next works without the iPad.
 - **`status`** is `idle`, `loading`, `playing`, `paused`, `buffering`, `ended` or `error`.
-- **`state`** is sent to every connected device once a second while playing, and at once after any change.
+- **`failed`** has the reason `busy` when another profile’s video plays and `replaces` was left out, and `noProfile` when the device has not chosen one.
+- **`state`** is sent to every connected device of the profile once a second while playing, and at once after any change.
 - **Any message before `hello` or `pair.start`** closes the connection. A check is sent every 10 seconds, and two missed replies close it.
 - **`tracks`** lists the language, name and format of each audio track and each text subtitle, so the TV can show them in its menus.
 - **`srt`** lists the file ID and name of each separate SRT file.
@@ -828,6 +846,8 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 | Handoff failed | The TV could not play this video. | Try again, Keep watching here |
 | TV identity changed | This is not the TV you paired. Pair again if you reinstalled AirTV on it. | Pair again, Cancel |
 | Versions differ | Update AirTV on the TV and on this device. | OK |
+| Another profile is watching | Anna is watching on Living room TV. Play this instead? | Replace, Cancel |
+| No profile chosen yet | Choose your profile on Living room TV first, in Settings, under TV. | OK |
 | Adding to TorBox | Adding to Torbox, please wait. | Cancel on the iPad; none on the TV |
 | Torrent not cached | This torrent is not cached in TorBox. | Try again |
 | Torrent refused | TorBox did not take this torrent. | Try again |
@@ -840,9 +860,9 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 - The TorBox key goes only to TorBox and to the paired TV. Anyone with root access to the TV could read it there (D1).
 - The iPad accepts only the TV certificate it saved at pairing. The TV accepts only devices that hold their pairing secret.
 - LG’s remote connection carries nothing secret.
-- An iPhone or iPad lets another one control it only when that one proves that it has the same TorBox key. The key itself is never sent between them. The addresses of videos go only over that encrypted connection.
+- An iPhone or iPad lets another one control it only when that one proves that it is linked to the same profile on the same TV, or, without a TV, that it has the same TorBox key. The keys themselves are never sent between them. The addresses of videos go only over that encrypted connection.
 - Pairing assumes your home network is safe during those two minutes. After that, other devices on the network cannot read or control AirTV.
-- **Forget this TV** makes the TV delete that device’s secret. When the last device is forgotten, the TV also deletes the TorBox key.
+- **Forget this TV** makes the TV delete that device’s secret. When the last device of a profile is forgotten, the TV also deletes that profile’s TorBox key.
 - **The problem report** holds the last 500 events: app versions, screens opened, error codes, track formats and timings. It also has the last 150 events from before AirTV was last opened, a note when the screen stopped responding for more than 3 seconds, and the place in the code that iOS recorded for a crash or freeze. Titles, file names, links, keys and network addresses are never written to it.
 
 ## Builds
@@ -991,6 +1011,13 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A114 | Add a movie from Explore and a show that is in TorBox, by touching and holding | Both show in the Library. The show plays from TorBox. The menus say Remove from Library |
 | A115 | With the main TV connected, add a title on one device and remove another on the TV | Both changes show on the TV and every linked device |
 | A116 | Turn Wi-Fi off on the iPhone, remove a title, and connect again | It goes everywhere, and does not come back |
+| A117 | Update all apps, and open AirTV on each TV | No question. The library, Continue Watching, Trakt and look are as they were, and every device connects without a code |
+| A118 | Add a profile on the TV, watch something in it, and switch back | The new profile starts empty. Neither profile shows what the other watched |
+| A119 | Link the iPhone to the new profile in Settings, TV | Its library and history show in that profile only. The iPad no longer sees or controls the iPhone |
+| A120 | Close AirTV on the TV and open it | It asks who is watching. Leaving AirTV for a moment and coming back does not ask |
+| A121 | Hand over from the iPad while the TV shows the other profile | The TV changes to the iPad’s profile and plays |
+| A122 | Hand over from the iPhone while the iPad’s video plays on the TV | The iPhone says who is watching and asks. The iPad’s video keeps its place when it is replaced |
+| A123 | Remove the new profile | It asks first. The iPhone has to choose a profile again, and the first profile is as it was |
 
 ## Version history
 
@@ -998,6 +1025,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.0 | 29 Dec 2026 | Profiles on the LG TV and the Apple TV: data, screens, linking, handing over, `profiles`, `profile.set`, `profile.done` and the new fields of other messages. Control between iPhones and iPads goes by profile. 20 devices instead of 10. A117 to A123 added. | You asked for it, and accepted the recommendations |
 | 14.4 | 29 Dec 2026 | The version after 0.31 of all three apps. The local library, the choice between it and the TorBox library, Add to Library, and the `local` message. A113 to A116 added. | You asked for it, and chose to share it with the linked TV |
 | 14.3 | 28 Dec 2026 | iPad and iPhone app 0.31, Apple TV app 0.6 and TV app 0.12.0. YouTube and Twitch as places in the bottom bar, each with a switch in Settings, and `online.set` for the TV’s YouTube button. A110 to A112 added. | You asked for it after testing build 0.29 |
 | 14.2 | 28 Dec 2026 | iPad and iPhone app 0.30 and Apple TV app 0.5. Other iPhones and iPads: their bar, remote, volume buttons and moving a video between the TV, iPad and iPhone. The remote’s Play here icon became the wide Play on button. A105 to A109 added. | You asked for it after testing control between the iPhone and iPad |

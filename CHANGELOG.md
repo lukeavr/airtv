@@ -1,5 +1,34 @@
 # Changelog
 
+## Profiles on the TVs (0.33, Apple TV 0.8, LG TV 0.14.0)
+
+### What changed
+
+- **LG TV and Apple TV:** profiles. Each has its own libraries, Continue Watching, watched marks, TorBox key, Trakt sign-in, key for The Movie Database, addons, YouTube button, accent, wallpaper and languages. Everything that was on the TV belongs to the first profile, and no device has to be linked again.
+- **LG TV and Apple TV:** a circle with the profile’s letter at the top of the first page, Explore, Search and All titles. It opens a page to switch, add, rename and remove profiles.
+- **LG TV and Apple TV:** with more than one profile, AirTV asks who is watching each time it starts. With one, it never asks.
+- **iPhone and iPad:** each is linked to one profile on a TV. A device that is added to a TV with several profiles chooses one, or makes a new one. Settings, TV, Profile changes it later without a new code.
+- **iPhone and iPad:** handing over changes the TV to the device’s profile. While someone else’s video plays there, AirTV asks before it takes its place.
+- **iPhone and iPad:** devices of the same profile on the same TV can control each other, also when the TV is off. Devices of different profiles cannot, also with the same TorBox key. Devices without a TV still go by the TorBox key. Both devices need this version, and have to connect to the updated TV once.
+- **iPhone and iPad:** for a device of another profile, the TV is only “In use by” that profile, without a title or a remote.
+- A TV remembers 20 devices instead of 10.
+
+### Files
+
+- New: `Core/Profiles.swift`, `Services/Home.swift`, `Devices/DeviceKeys.swift`, `Screens/ProfileChoice.swift`, `AppleTV/HomeOnTV.swift`, `AppleTV/ProfileScreens.swift`, `CoreTests/ProfileTests.swift`, `HomeTests`, `scripts/test-homes.sh`, `tv/service/src/home.ts`, `tv/app/src/profiles.ts`, `tv/test/profiles.test.mjs`
+- Every store in `Services` belongs to a `Home` now: `AppModel.swift`, `TitleStore.swift`, `LocalStore.swift`, `TraktStore.swift`, `StremioStore.swift`, `SubtitleFinder.swift`
+- `Messages.swift`, `PairedTV.swift`, `TVModel.swift`, `LGRemote.swift`, `Devices`, `AddTVView.swift`, `TVSettings.swift`, `PlayOnMenu.swift`
+- `AppleTV/Hub.swift`, `AirTVForAppleTV.swift`, `StandIns.swift`, `Style.swift`, `TVPlayback.swift`
+- `shared/protocol.ts`, `shared/internal.ts`, `tv/service/src/hub.ts`, `store.ts`, `main.ts`, `trakt.ts`, `tv/app/src/main.ts`, `library.ts`, `look.ts`, `luna.ts`
+
+### Test steps
+
+See `airtv-profiles-test.md`.
+
+### What has not run on a device
+
+All of it. The LG TV app has passed its tests on a computer. The Apple TV’s rules and storage have too, with stand-ins for its player, network and screen. The screens of the iPhone, iPad and Apple TV have not been tried.
+
 ## A local library (0.32, Apple TV 0.7, LG TV 0.13.0)
 
 ### What changed

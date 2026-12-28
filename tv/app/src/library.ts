@@ -71,7 +71,7 @@ const AT_ONCE = ACROSS * 12;
 const TYPING = 600;
 const SOURCES: Record<LibrarySource, string> = { local: 'Local library', torbox: 'TorBox library' };
 /** The icon of the profile is above everything, but the focus starts below it. */
-const FIRST_CHOICE = 'button:not(.who), input';
+const FIRST_CHOICE = 'button:not(.whose), input';
 const NAMES: Record<Group, string> = { any: 'All titles', recent: 'Recently added', show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
 
 /** The library's screens: rows of posters, everything of one kind, and the page of a title. */
@@ -936,7 +936,7 @@ export class LibraryScreens {
   /** The top of a main page, with the icon of the profile at the end. It is reached with Up. */
   private header(...children: Child[]): HTMLElement {
     const { profile } = this;
-    const icon = profile && this.focusable('who', button('who', () => this.openProfiles(), avatar(profile)));
+    const icon = profile && this.focusable('who', button('whose', () => this.openProfiles(), avatar(profile)));
     icon?.setAttribute('aria-label', `Profile: ${profile!.name}`);
     return el('header', '', ...children, icon && el('div', 'line', icon));
   }

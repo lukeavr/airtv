@@ -2,7 +2,7 @@
 
 29 Dec 2026 · @Luke
 
-**Version 14.4**
+**Version 15.0**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -76,7 +76,17 @@ The limits behind D3 and D4 are documented: webOS apps [cannot see embedded subt
 | --- | --- | --- | --- | --- |
 | D20 | Does each device have its own local library? | One list, shared by a main TV and the devices linked to it | It works like Continue Watching, and a profile on the TV can own it later | Accepted |
 
+### Raised in version 15.0
+
+| ID | Question | Recommendation | Why | Status |
+| --- | --- | --- | --- | --- |
+| D21 | Where do profiles live, and what does an iPhone or iPad have to do with them? | On the TVs only. Each iPhone and iPad is linked to one profile on a TV | A TV is shared and a phone is not. It keeps two people’s history apart without a sign-in or a PIN | Accepted |
+| D22 | Which iPhones and iPads may control each other? | Those of the same profile on the same TV, recognised by a key that the TV gives them. Without a TV, those with the same TorBox key | It also works while the TV is off, and two people with one TorBox account stay apart | Accepted |
+
 **Smaller defaults, used unless you object**
+
+- There can be 8 profiles on a TV. A profile without a name is called Profile 2 and so on, and its colour is chosen by itself.
+- The devices of a removed profile have to choose again, also when one profile is left, so that two histories never come together by themselves.
 
 - A video opened on one device does not replace what the other iPhone or iPad plays. On a TV that is playing, it still does.
 - The iPhone asks once before streaming over mobile data.
@@ -248,6 +258,8 @@ The TV app plays the video itself and keeps its own watch positions. From build 
 
 **Local library.** A button on the first page chooses between the titles you added yourself and everything in TorBox. The TV shares the first list with the devices linked to it, and a title can be added or removed on any of them.
 
+**Profiles.** The TV can have several, each with its own libraries, history, sign-ins, look and linked devices. With one, nothing about it is asked. With more, AirTV asks who is watching each time it starts, and a video that is handed over changes the TV to the profile of the device it came from. The Apple TV does the same.
+
 **Finishing.** A video counts as watched at 90% and leaves Continue Watching. Playing more than 60 seconds of it again brings it back, at the new place. A Play next button then offers the next episode of a show, or the next file in the folder. From build 0.16, both players also have a button to skip a recap, intro, preview or credits, with times from the video’s own chapter names, TheIntroDB, SkipDB and IntroDB. For an episode with a later episode at The Movie Database, a Next episode button also shows throughout the video, even without skip times, hiding with the player controls; it uses the same route as the credits button. During the credits of an episode it says Next episode when The Movie Database lists a later episode, and plays the next one in your library, whichever folder it is in, or through an addon when it is not in TorBox; without a later episode it says Skip credits. Nothing starts automatically in the first release.
 
 ## Apple TV app
@@ -415,6 +427,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 15.0 | 29 Dec 2026 | Profiles on the TVs, each with its own data and linked devices. Control between iPhones and iPads goes by profile. D21 and D22 added. | You asked for it | D21, D22 |
 | 14.4 | 29 Dec 2026 | A local library of titles that you add yourself, beside the TorBox library and shown first. A main TV and its devices share it. D20 added. | You asked for it | D20 |
 | 14.3 | 28 Dec 2026 | YouTube and Twitch have their own places in the bottom bar, each with a switch in Settings that is off at first. While either is on, Watching is under More. The TVs show their YouTube button only while YouTube is on. | You asked for it after testing build 0.29 | None |
 | 14.2 | 28 Dec 2026 | The iPad and iPhone show, control and take over what plays on each other, and move videos between themselves and the TV. D19 added, D11 extended. | You asked for it after testing it in build 0.26 | See D19 |
