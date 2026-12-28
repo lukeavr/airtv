@@ -130,7 +130,7 @@ struct LibraryView: View {
             }
         case .recent:
             CardGrid(cards: Array(titles.catalogue.cards.sorted { ($0.added, $1.name) > ($1.added, $0.name) }.prefix(Self.recentLimit)))
-        case .folders, .explore, .settings:
+        case .folders, .explore, .online, .settings:
             EmptyView()
         }
     }
