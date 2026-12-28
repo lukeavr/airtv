@@ -1,5 +1,64 @@
 # Changelog
 
+## Questions that open in the wrong place on the iPad
+
+### What changed
+
+- **Clear saved data** in Settings opens its question beside its own row. It was attached to the whole page, so the iPad opened it elsewhere. The same is done for removing the TorBox key, forgetting the TV and removing a Stremio addon.
+
+### Files
+
+`ios/AirTV/Screens/SettingsView.swift`, `ios/AirTV/Screens/TVSettings.swift`, `ios/AirTV/Screens/StremioSettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. On the iPad, choose Clear saved data, Remove under TorBox, Forget this TV, and Remove on a Stremio addon. Each question opens beside what was tapped. Tap outside it to cancel.
+2. With two addons, choose Remove on the second one: the question is beside that one.
+
+### What has not run on a device
+
+None of this has run on a device.
+
+## Sharing a problem report
+
+### What changed
+
+- **Share a problem report** in Settings opens iOS’s share options itself, from the row that was tapped, and shares the report as a text file. It used SwiftUI’s own share button, which stopped showing the options after Settings moved from a sheet to the bottom bar.
+
+### Files
+
+`ios/AirTV/Screens/ReportShare.swift` (new), `ios/AirTV/Screens/SettingsView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. In Settings, choose Share a problem report on the iPad and iPhone. The usual share options open, and nothing appears over the Settings title. Save the report to Files and open it.
+2. On the iPad, do the same in portrait and landscape, and after closing the options once.
+
+### What has not run on a device
+
+A screenshot from the iPad (build 47) shows the share options squeezed into the gap above the page, pointing at the whole page instead of the row. The new button has not run on a device.
+
+## Crash when switching from a show to Explore
+
+### What changed
+
+- Each place in the bottom bar now has its own stack of pages. Before, all places shared one, so choosing Explore from a show’s page replaced the first page and closed the show in the same moment.
+- The rows on the Explore page are no longer a lazy list that holds other lazy lists. The Library page had the same change in 0.11, after a freeze when going back from a show. All rows are now fetched when Explore opens, instead of while scrolling.
+
+### Files
+
+`ios/AirTV/Screens/RootView.swift`, `ios/AirTV/Screens/ExploreView.swift`, `CHANGELOG.md`.
+
+### Test steps
+
+1. Open a show in the Library, then choose Explore in the bottom bar. Do this ten times, with different shows, on the iPad and iPhone.
+2. Do the same from a movie, a folder and a show opened in Explore, and with each of the other places.
+3. In Explore, open a show and go back. Scroll to the last row: every row loads.
+
+### What has not run on a device
+
+The cause is inferred from the code. The crash was not reproduced, and there was no crash report to confirm it.
+
 ## More skip times (version 12.9)
 
 ### What changed
