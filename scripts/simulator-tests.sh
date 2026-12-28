@@ -12,10 +12,16 @@ devices=("$@")
 tests=${TESTS:-$(sed -n 's/.*func \(test[A-Za-z]*\)().*/\1/p' UITests/AppTests.swift)}
 
 TEST_LIMIT=210
-RUN_LIMIT=1140
+RUN_LIMIT=${LIMIT:-1140}
 SWAP_LIMIT=8000
 
-say() { echo "$(date +%T) $*"; }
+# Also puts each step on the commit, where it can be read even when the Mac hangs and its log is lost.
+say() {
+  echo "$(date +%T) $*"
+  [ -n "$GH_TOKEN" ] || return
+  curl -s -m 15 -o /dev/null -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+    -d "$(python3 -c 'import json, sys; print(json.dumps({"state": "success", "context": "simulator", "description": sys.argv[1][:140]}))' "$(date +%T) $*")" &
+}
 
 # Stops a command and everything it started once it takes longer than the given number of seconds.
 limit() {
@@ -32,7 +38,7 @@ limit() {
 swap_used() { sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9]+).*/\1/'; }
 
 memory() {
-  say "swap $(swap_used) MB, load $(sysctl -n vm.loadavg)"
+  say "swap $(swap_used), load $(sysctl -n vm.loadavg | cut -d' ' -f2), $(ps -Aceo rss,pcpu,comm | sort -rn | head -4 | awk '{ printf "%s %d MB %s%%; ", $3, $1 / 1024, $2 }')"
   ps -Aceo rss,pcpu,comm | sort -rn | head -6 | awk '{ printf "    %5d MB %5s%% %s %s\n", $1 / 1024, $2, $3, $4 }'
 }
 
@@ -41,7 +47,7 @@ watch_mac() {
   local start=$SECONDS turn=0 reason
   while sleep 10; do
     turn=$((turn + 1))
-    if [ $((turn % 3)) = 0 ]; then memory >> memory.log; fi
+    if [ $((turn % 2)) = 0 ]; then memory >> memory.log; fi
     reason=
     if [ "$(swap_used)" -gt $SWAP_LIMIT ]; then reason="the Mac ran out of memory"; fi
     if [ $((SECONDS - start)) -gt $RUN_LIMIT ]; then reason="the run took longer than $RUN_LIMIT seconds"; fi
@@ -106,6 +112,7 @@ print(next(d["udid"] for g in groups.values() for d in g if sys.argv[1] in d["na
     if [ "$test" = testTV ]; then start_tv; fi
     log="test-$name-$test.log"
     began=$SECONDS
+    say "$name $test: starting"
     # Xcode would otherwise collect diagnostics for up to ten minutes after a failure.
     TEST_RUNNER_PICTURES="$PWD/build/pictures/$name" limit $TEST_LIMIT xcodebuild test-without-building \
       -project AirTV.xcodeproj -scheme AirTV -destination "id=$device" -derivedDataPath build/simulator \
