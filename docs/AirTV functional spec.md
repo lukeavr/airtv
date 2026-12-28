@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.5 (1.0 approved)**
+**Version 14.0 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 13.5 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 14.0 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -418,7 +418,9 @@ The iPad, the iPhone and the TV can each find English subtitles for a movie or e
 
 ### Play on
 
-The menu lists this device, the paired TV and its status, and **Add a TV**.
+The menu lists this device, the connected TV and its status, the other paired TVs, and **Add a TV**. Choosing another TV connects to it first.
+
+For an Apple TV none of the checks below apply, because it plays with the same player.
 
 | Status | Meaning |
 | --- | --- |
@@ -468,7 +470,8 @@ The first page has three groups: TorBox, Movie and show details, Trakt and Strem
 | Setting | Details |
 | --- | --- |
 | TorBox key | Hidden except for the last 4 characters. **Change** and **Remove**. |
-| TV | Name, status, **Update TorBox key on TV**, **Forget this TV** |
+| TV | **Main TV** and **Connected TV** when there are several. For the connected one: name, status, **Update TorBox key on TV**, **Forget this TV** |
+| Switch on and open from here | Apple TV only: **Set up**, **Test** and **Turn off** |
 | Wake shortcut | Setup steps, the shortcut’s exact name for the backup method, and **Test**. See Waking the TV. |
 | Audio language | English to start with |
 | Subtitle language | Off to start with. With English, a video without English subtitles gets them online. |
@@ -503,7 +506,22 @@ The iPad uses two connections. LG’s own remote connection opens AirTV and chan
 5. The iPad saves the TV’s certificate fingerprint and a secret for this pairing, then sends the TorBox key.
 6. The TV confirms, and the video you were watching hands off if you started from the player.
 
-The TV’s name is “Living room TV” to start with and can be changed on the iPad. One TV can be paired in the first release. The TV remembers up to 10 devices.
+The TV’s name is “Living room TV” to start with and can be changed on the iPad. Several TVs can be paired from version 14.0. The TV remembers up to 10 devices.
+
+### Main TV and connected TV
+
+- The first TV that is paired is the main TV. **Main TV** in Settings changes it. Each iPad and iPhone has its own.
+- The device connects to the main TV by itself. A TV chosen by hand is used instead until AirTV has been off the screen for an hour, or for four hours when a video was playing there.
+- The **TV button** at the top right of the Library and Explore changes the connected TV. It shows from two paired TVs. The TV’s name on the remote opens the same menu.
+- Positions, watched marks, Continue Watching and Up Next go to and come from the main TV only. From another TV, only the places of videos that this device sent there are taken in, and of the next episodes that followed them. The library, key, addons and look go to every TV when it is connected.
+- **Forget this TV** forgets the connected one. When that was the main TV, the next one takes its place.
+
+### Apple TV
+
+- It announces itself like the LG TV, with `kind=appletv`, and uses the same messages, ports and pairing code. `welcome` adds `kind`, `app` and `isEmpty`.
+- It gets `matches` (which files belong to which titles) and `choices` (languages and hidden files) instead of `library`, and reads TorBox by itself.
+- **Switch on and open from here** in Settings asks the Apple TV for a code of four digits once. After that, a handoff wakes it, opens AirTV and waits up to 30 seconds for it. The volume in the remote uses the same connection.
+- Without that, AirTV has to be open on the Apple TV, and the app says so.
 
 ### Is the TV on?
 
@@ -615,7 +633,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 
 ### Sharing positions
 
-After `hello`, both sides send the records changed since they last met. The newer change to each file wins. The TV keeps the newest 3,000 records, which is how the iPad and iPhone share positions (D11).
+This is only for the main TV. After `hello`, both sides send the records changed since they last met. The newer change to each file wins. The TV keeps the newest 3,000 records, which is how the iPad and iPhone share positions (D11).
 
 ## TV app
 
@@ -922,6 +940,10 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A97 | Open all six places on the iPhone and iPad, and look at a watched title in light and dark mode | Every title is shown in full, also Continue Watching on the iPhone. The tick has a white border |
 | A98 | In Explore, open Providers and choose each one in turn, on the iPad or iPhone and on the TV | Each list has titles that belong to that provider. Movies are offered for the eight that have them |
 | A99 | With a wallpaper on, open every place, a folder and a page of Settings on the iPhone and iPad | The frosting ends a little below each title. In the Library it ends half way between the title and Continue Watching |
+| A100 | Pair an Apple TV next to the LG TV, and send a video to each | Each video carries on from the same moment |
+| A101 | Choose the TV that is not the main one, then leave AirTV for more than an hour | The device is connected to the main TV again |
+| A102 | Watch something on the TV that is not the main one, with its own remote | It does not appear in Continue Watching on the iPad or iPhone |
+| A103 | Send a video to an Apple TV that is asleep, after setting up opening | It switches on, opens AirTV and plays |
 
 ## Version history
 
@@ -929,6 +951,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 14.0 | 28 Dec 2026 | The Apple TV app 0.1 and iPad and iPhone app 0.22. Main TV and connected TV, history with the main TV only, `matches` and `choices` messages. A100 to A103 added. | You asked for the Apple TV app, and for the main TV and its menu |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends 8 points lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. A99 added. | Your notes on build 0.21 |
 | 13.4 | 28 Dec 2026 | Providers in Explore, from build 0.21 and TV app 0.9.0. A98 added. | You asked for it |
 | 13.3 | 28 Dec 2026 | Large titles of 30 points in full, a top bar at 70% of a card, a white border around the tick on the iPad and iPhone. A97 added. | Your notes on build 0.19 |

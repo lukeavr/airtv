@@ -2,9 +2,9 @@
 
 28 Dec 2026 · @Luke
 
-**Version 13.5**
+**Version 14.0**
 
-AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is two apps: one for iOS and iPadOS, and one for a rooted Dixon TV running webOS 22 (7.3.2). It is for personal use and is installed directly, not through an app store.
+AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
 From version 12.0, read-only Stremio add-ons can play a title that is not in TorBox.
 
@@ -235,6 +235,18 @@ The TV app plays the video itself and keeps its own watch positions. From build 
 
 **Finishing.** A video counts as watched at 90% and leaves Continue Watching. Playing more than 60 seconds of it again brings it back, at the new place. A Play next button then offers the next episode of a show, or the next file in the folder. From build 0.16, both players also have a button to skip a recap, intro, preview or credits, with times from the video’s own chapter names, TheIntroDB, SkipDB and IntroDB. For an episode with a later episode at The Movie Database, a Next episode button also shows throughout the video, even without skip times, hiding with the player controls; it uses the same route as the credits button. During the credits of an episode it says Next episode when The Movie Database lists a later episode, and plays the next one in your library, whichever folder it is in, or through an addon when it is not in TorBox; without a later episode it says Skip credits. Nothing starts automatically in the first release.
 
+## Apple TV app
+
+The Apple TV app has the same features as the TV app, and looks like it. It is built from the same code as the iPad and iPhone app, apart from its screens and its side of the connection, so it plays with mpv and needs no other sound or subtitles than the iPad does.
+
+- **Installing.** It is unsigned and installed with atvloadly, with a free Apple account. That lasts 7 days and is renewed by the computer that atvloadly runs on.
+- **Storage.** An Apple TV can clear an app’s files. Keys and pairings are in its Keychain; the rest comes back from TorBox and from the main iPad or iPhone.
+- **Opening it.** AirTV can be reached only while it is on screen. The iPad and iPhone can switch the Apple TV on and open AirTV with Apple’s own remote control protocol, which Apple does not publish and can change.
+
+### Several TVs and a main TV
+
+Each iPad and iPhone can be paired with several TVs and has one main TV. It connects to that one by itself. Watch history and Continue Watching are kept in step with the main TV only. Another TV can be chosen from the TV button for a while, and only the videos sent there from this device come back into its history.
+
 ## Trakt
 
 AirTV keeps its own watch history and Trakt’s in step, both ways, much as Infuse does. You chose this on 25 Dec 2026.
@@ -388,6 +400,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 14.0 | 28 Dec 2026 | An app for Apple TV 4K. Several paired TVs with one main TV, a TV button to change the connected one, and watch history only with the main TV. | You asked for the Apple TV app, and for the main TV and its menu | None |
 | 13.5 | 28 Dec 2026 | The frosting of the top bar ends a little lower, and Continue Watching is closer to the Library title, on the iPad and iPhone only. | Your notes on build 0.21 | None |
 | 13.4 | 28 Dec 2026 | Providers in Explore, on the iPad, iPhone and TV: the TV shows and movies of one streaming service or broadcaster. | You asked for it | None |
 | 13.3 | 28 Dec 2026 | A clearer top bar, larger titles that are never cut off, and a white border around the watched tick on the iPad and iPhone. | Your notes on build 0.19 | None |
