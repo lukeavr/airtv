@@ -9,6 +9,8 @@ final class YouTubeOnTV {
     static let shared = YouTubeOnTV()
 
     private(set) var isStarting = false
+    /// Set to show the remote for what YouTube plays on the TV.
+    var showsRemote = false
     /// What went wrong, or what to know, in a line above the bottom bar.
     var notice: String?
     /// The notice is about pairing, and gets a button for it.
@@ -170,6 +172,8 @@ final class YouTubeOnTV {
         }
         guard hasStarted else { throw Failure(text: problem ?? "\(tv.name) did not start the video. Try again.") }
         log("started \(Int(Date.now.timeIntervalSince(begun).rounded())) s after the tap")
+        // As with a video from the library, the remote opens after a handover. After a choice for the TV, browsing goes on.
+        if page != nil { showsRemote = true }
         // The page stops in any case. Its place is only needed for going on from there.
         if let place = await page?.place(), place.video == video.id, remote.state.video == video.id, remote.state.status == .playing,
            !place.isLive, !place.isAdvert {
