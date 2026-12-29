@@ -120,10 +120,7 @@ struct FilesView: View {
                     ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
                 }
             }
-            .pickerPage()
-            .pageTitle((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .pickerPage((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? "")) { dismiss() }
         }
         .tint(.accentLine)
         .pickerSheet()
@@ -150,6 +147,7 @@ struct FilesView: View {
             ForEach(videos) { FileRow(card: card, video: $0, play: play) }.cardRows()
         } header: {
             Text([season, videos.count == 1 ? "1 file" : "\(videos.count) files"].compactMap { $0 }.joined(separator: ", "))
+                .foregroundStyle(Color.onBackground)
         }
     }
 }

@@ -126,11 +126,13 @@ struct ProviderBar: View {
 struct StreamFilterBar: View {
     @Binding var filter: StreamFilter
     var list: StreamList
+    /// From the edges of the menu to the first and last filter. They scroll through it.
+    var margin: CGFloat
 
     var body: some View {
         // An addon that has been removed since is no choice any more.
         let chosen = Binding(get: { list.usable(filter) }, set: { filter = $0 })
-        FilterRow(count: chosen.wrappedValue.count, clear: { filter = StreamFilter() }) {
+        FilterRow(count: chosen.wrappedValue.count, clear: { filter = StreamFilter() }, margin: margin) {
             FilterMenu("Debrid service", "cloud", all: "All debrid services", chosen.service, list.services(filter), showsAlways: true) { $0.name }
             FilterMenu("Addon", "puzzlepiece.extension", all: "All addons", chosen.addon, list.answers.map(\.address)) { address in
                 list.answers.first { $0.address == address }?.name ?? "Stremio addon"
@@ -145,6 +147,7 @@ private func languageName(_ code: String) -> String { Locale.current.localizedSt
 private struct FilterRow<Content: View>: View {
     var count: Int
     var clear: () -> Void
+    var margin: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -156,7 +159,10 @@ private struct FilterRow<Content: View>: View {
             .lineLimit(1)
             .menuStyle(.button)
             .buttonStyle(CapsuleButton())
+            .padding(.horizontal, margin)
         }
+        // Not those of the list around it.
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }

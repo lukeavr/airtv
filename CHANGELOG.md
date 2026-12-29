@@ -1,5 +1,31 @@
 # Changelog
 
+## Notes on build 0.36 (0.37)
+
+### What changed
+
+- **iPhone:** the pages of YouTube and Twitch are clear and take taps again. The new title bar of 0.36 put a frosted layer over them. Websites have the bar of the iPad now, because nothing scrolls under it there.
+- **iPhone and iPad:** over a wallpaper, the items of the bottom bar and the choices of More have the colour of Continue Watching. The glass takes the colour of the wallpaper, and the chosen item a shade of the accent that can be read on it.
+- **iPhone and iPad:** every page can be scrolled until its last row is above the bottom bar, and above the bars for what plays elsewhere. A website ends above them.
+- **iPhone and iPad:** the first filter of the stream list, such as Clear, is whole. The rounded corner of the list's row cut into it. The filters now scroll through the whole width of the menu.
+- **iPhone and iPad:** the stream list has 32 points between Close and the filters, instead of 16, and the frosting ends half way.
+- **iPhone and iPad:** the lists of streams and of TorBox files have the frosting of the title bar behind them, a little lighter than the bar itself.
+- **iPhone and iPad:** the list of TorBox files has the title, the Close button and the room below them of the stream list.
+- **iPad:** the magnifying glass of the search has the accent, like the buttons beside it.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/Wallpaper.swift`, `Style.swift` (`PickerPage`), `StremioView.swift`, `WatchedMenu.swift`, `Filters.swift`, `BottomBar.swift`, `RootView.swift`, `PageSearch.swift`, `OnlineView.swift`, `Services/Appearance.swift`, `Core/AccentMatch.swift`, `CoreTests/AccentTests.swift`
+
+### Test steps
+
+A157 to A163 in the functional spec.
+
+### What has not run on a device
+
+All of it. The search on the iPad belongs to iOS, which has no official way to colour its magnifying glass, so that one is the least certain.
+
 ## Notes on build 0.35 (0.36, Apple TV 0.11)
 
 ### What changed
