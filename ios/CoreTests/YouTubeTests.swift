@@ -78,6 +78,24 @@ struct YouTubeTests {
         #expect(YouTubeSite.safari(system: "27.0", isPad: true) == "Version/27.0 Safari/605.1.15")
     }
 
+    @Test func theDesktopSite() throws {
+        let video = try #require(URL(string: "https://m.youtube.com/watch?v=abcdefghi-_&t=5s&app=m"))
+        let desktop = try #require(YouTubeSite.address(video, isDesktop: true, position: 61.7))
+        #expect(desktop.absoluteString == "https://www.youtube.com/watch?v=abcdefghi-_&t=61s")
+        #expect(YouTubeSite.address(desktop, isDesktop: false)?.absoluteString == "https://m.youtube.com/watch?v=abcdefghi-_&t=61s")
+        #expect(YouTubeVideo(desktop.absoluteString) == YouTubeVideo(id: "abcdefghi-_", start: 61))
+        let short = try #require(URL(string: "https://www.youtube.com/shorts/abcdefghi-_"))
+        #expect(YouTubeSite.address(short, isDesktop: false, position: 9)?.absoluteString == "https://m.youtube.com/shorts/abcdefghi-_")
+        let signIn = try #require(URL(string: "https://accounts.google.com/signin"))
+        #expect(YouTubeSite.address(signIn, isDesktop: true) == nil)
+        #expect(YouTubeSite.isDesktop(signIn) == nil)
+        #expect(YouTubeSite.isDesktop(video) == false)
+        #expect(YouTubeSite.isDesktop(desktop) == true)
+        #expect(YouTubeSite.browser(isDesktop: true, system: "27.2", isPad: false).hasSuffix("Version/27.2 Safari/605.1.15"))
+        #expect(YouTubeSite.browser(isDesktop: true, system: "27.2", isPad: false).contains("Macintosh"))
+        #expect(YouTubeSite.browser(isDesktop: false, system: "27.2", isPad: true).contains("iPad"))
+    }
+
     @Test func aVideoOnAnotherDevice() {
         let video = YouTubeFile(id: "abcdefghi-_")
         #expect(video.file == "youtube:abcdefghi-_")

@@ -108,6 +108,7 @@ final class YouTubeHere {
         isStopping = true
         Task {
             _ = await page.pause()
+            await page.closeSmallWindow()
             isStopping = false
         }
     }

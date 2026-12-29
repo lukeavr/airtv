@@ -44,6 +44,31 @@ struct YouTubeTVButton: View {
     }
 }
 
+/// Puts the page's video in iOS's small window, so that it plays on when AirTV is left.
+struct YouTubeWindowButton: View {
+    var web: SiteWeb
+
+    var body: some View {
+        Button("Picture in picture", systemImage: "pip.enter") {
+            Task {
+                guard await YouTubePage(view: web.view).toggleSmallWindow() == nil else { return }
+                YouTubeOnTV.shared.notice = "This page has no video for picture in picture. Start the video first."
+            }
+        }
+        .disabled(web.address.flatMap { YouTubeVideo($0.absoluteString) } == nil)
+    }
+}
+
+/// Changes between YouTube's phone site and desktop site. The picture shows which one comes.
+struct YouTubeDesktopButton: View {
+    var web: SiteWeb
+
+    var body: some View {
+        let phone = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        Button(web.isDesktop ? "Mobile site" : "Desktop site", systemImage: web.isDesktop ? phone : "desktopcomputer") { web.switchDesktop() }
+    }
+}
+
 /// What YouTube does on the TV, above the bottom bar in every place.
 struct YouTubeBar: View {
     var playHere: () -> Void

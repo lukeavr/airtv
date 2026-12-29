@@ -168,6 +168,41 @@ enum YouTubeSite {
         return host == "youtube.com" || host.hasSuffix(".youtube.com") ? true : nil
     }
 
+    /// Which of YouTube's sites is shown. The phone site is made for touch, and the desktop site is the one of a computer.
+    static func host(isDesktop: Bool) -> String { isDesktop ? "www.youtube.com" : "m.youtube.com" }
+
+    /// Whether this is an address of the desktop site. Nil for another site, such as Google's sign-in.
+    static func isDesktop(_ url: URL) -> Bool? {
+        switch url.host()?.lowercased() {
+        case "www.youtube.com", "youtube.com": true
+        case "m.youtube.com": false
+        default: nil
+        }
+    }
+
+    /// The same page on the other site, with a video at the place where it was. Nil for an address outside both sites.
+    static func address(_ url: URL, isDesktop: Bool, position: Double = 0) -> URL? {
+        guard self.isDesktop(url) != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.host = host(isDesktop: isDesktop)
+        // `app` is YouTube's own way to ask for one of the sites, and would win.
+        var items = (parts.queryItems ?? []).filter { !["app", "persist_app"].contains($0.name) }
+        if position.isFinite, position >= 1, parts.path == "/watch" {
+            items.removeAll { ["t", "start"].contains($0.name) }
+            items.append(URLQueryItem(name: "t", value: "\(Int(position))s"))
+        }
+        parts.queryItems = items.isEmpty ? nil : items
+        return parts.url
+    }
+
+    /// The whole name of the browser for a site that was chosen by hand, so that YouTube keeps to it on every device.
+    static func browser(isDesktop: Bool, system: String, isPad: Bool) -> String {
+        let engine = "AppleWebKit/605.1.15 (KHTML, like Gecko)"
+        if isDesktop { return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \(engine) \(safari(system: system, isPad: true))" }
+        // Safari gives this version of iOS on every device.
+        let device = isPad ? "iPad; CPU OS 18_7" : "iPhone; CPU iPhone OS 18_7"
+        return "Mozilla/5.0 (\(device) like Mac OS X) \(engine) \(safari(system: system, isPad: false))"
+    }
+
     private static let (dark, light): (UInt64, UInt64) = (0x400, 0x80000)
 
     /// YouTube keeps its theme in one part of its cookie `PREF`, named f6, as bits. The other settings in the cookie stay as they are.

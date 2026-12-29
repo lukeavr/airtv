@@ -112,6 +112,9 @@ final class YouTubeOnTV {
         return true
     }
 
+    /// The page opened again on YouTube's other site, so its video is not a new choice.
+    func stays(_ url: URL) { isPagePlaying = YouTubeVideo(url.absoluteString) != nil && !url.path.hasPrefix("/shorts/") }
+
     /// Plays a video on the TV. With a page, it plays on there until the TV has it, and the TV goes on from the same place.
     func play(_ video: YouTubeVideo, from page: YouTubePage? = nil) {
         work?.cancel()
@@ -211,6 +214,7 @@ final class YouTubeOnTV {
         guard let page else { return }
         isPagePlaying = false
         if await !page.pause() { log("the page did not stop") }
+        await page.closeSmallWindow()
     }
 
     /// Waits for the TV, and connects again when YouTube's app has only just opened.

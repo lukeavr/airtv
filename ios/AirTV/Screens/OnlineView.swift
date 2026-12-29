@@ -13,9 +13,15 @@ struct OnlineView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Back", systemImage: "chevron.left") { web.view.goBack() }.disabled(!web.canGoBack)
-                    if site == .youTube { YouTubeTVButton(web: web) }
-                    Button("Home of \(site.title)", systemImage: "house") { web.goHome() }
-                    Button("Reload", systemImage: "arrow.clockwise") { web.reload() }
+                    if site == .youTube {
+                        YouTubeTVButton(web: web)
+                        if PictureInPicture.isSupported { YouTubeWindowButton(web: web) }
+                        YouTubeDesktopButton(web: web)
+                        // Six buttons in a row do not fit beside the title on an iPhone.
+                        Menu("More", systemImage: "ellipsis") { pageButtons(web) }
+                    } else {
+                        pageButtons(web)
+                    }
                 }
             }
             .onAppear {
@@ -31,5 +37,11 @@ struct OnlineView: View {
             }
             // Sound from a page that cannot be seen. YouTube plays on.
             .onDisappear { if site == .twitch { web.pause() } }
+    }
+
+    @ViewBuilder
+    private func pageButtons(_ web: SiteWeb) -> some View {
+        Button("Home of \(site.title)", systemImage: "house") { web.goHome() }
+        Button("Reload", systemImage: "arrow.clockwise") { web.reload() }
     }
 }

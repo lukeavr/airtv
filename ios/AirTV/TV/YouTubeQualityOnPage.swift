@@ -6,7 +6,8 @@ extension YouTubePage {
     func qualities() async -> (names: [String], now: String)? {
         let script = """
         (() => {
-          const player = document.querySelector('#movie_player');
+          \(Self.findPlayer)
+          const player = findPlayer();
           const levels = player && player.getAvailableQualityLevels ? player.getAvailableQualityLevels() || [] : [];
           return { levels: [...levels], chosen: (player && player.airtvQuality) || 'auto' };
         })()
@@ -22,7 +23,8 @@ extension YouTubePage {
         guard let word = YouTubeQuality.word(ofName: name) else { return }
         let script = """
         (() => {
-          const player = document.querySelector('#movie_player');
+          \(Self.findPlayer)
+          const player = findPlayer();
           if (!player) return false;
           player.airtvQuality = '\(word)';
           if (player.setPlaybackQualityRange) player.setPlaybackQualityRange('\(word)', '\(word)');

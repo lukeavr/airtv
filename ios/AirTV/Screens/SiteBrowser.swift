@@ -49,7 +49,10 @@ final class SiteWeb: NSObject {
     static func opened(_ site: OnlineSite) -> SiteWeb? { all[site] }
 
     /// For when a video or channel starts in AirTV's own player.
-    static func pauseAll() { all.values.forEach { $0.pause() } }
+    static func pauseAll() {
+        all.values.forEach { $0.pause() }
+        if let web = all[.youTube] { Task { await YouTubePage(view: web.view).closeSmallWindow() } }
+    }
 
     /// For a site that was switched off. The sign-in stays with iOS.
     static func close(_ site: OnlineSite) {
@@ -70,15 +73,27 @@ final class SiteWeb: NSObject {
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
     /// Whether YouTube gets dark pages. The other sites follow the system by themselves.
     @ObservationIgnored private var isDark = UITraitCollection.current.userInterfaceStyle == .dark
-    /// Whether the web view now has the name for YouTube's pages. Nil before the first page.
-    @ObservationIgnored private var isNamedSafari: Bool?
+    /// The site that was chosen by hand. Nil keeps to the one that YouTube gives this device.
+    private var wantsDesktop: Bool?
+    /// The other site loads, so its first address is not a new choice of a video.
+    @ObservationIgnored private var isSwitching = false
+    /// The kind of name that the web view has now. Nil before the first page.
+    @ObservationIgnored private var named: Name?
     /// The page that waits until the name is set.
     @ObservationIgnored private var waiting: URLRequest?
     /// The web view's own name, without anything from AirTV.
     @ObservationIgnored private var ownName: String?
 
+    private enum Name { case app, safari, phone, desktop }
+    private static let desktopKey = "youTubeDesktopSite"
+    private static var savedDesktop: Bool? { UserDefaults.standard.object(forKey: desktopKey) as? Bool }
+
+    /// The site to open YouTube's pages on.
+    static var youTubeHost: String { YouTubeSite.host(isDesktop: savedDesktop ?? false) }
+
     private init(_ site: OnlineSite) {
         self.site = site
+        wantsDesktop = site == .youTube ? Self.savedDesktop : nil
         let settings = WKWebViewConfiguration()
         settings.allowsInlineMediaPlayback = true
         // A video that comes back from the TV starts without another tap.
@@ -112,7 +127,36 @@ final class SiteWeb: NSObject {
 
     func goHome() {
         hasFailed = false
-        view.load(URLRequest(url: site.home))
+        let home = site == .youTube ? URL(string: "https://\(Self.youTubeHost)/") : nil
+        view.load(URLRequest(url: home ?? site.home))
+    }
+
+    // MARK: YouTube's desktop site
+
+    /// Whether the desktop site is on, by choice or because YouTube gave it to this device.
+    var isDesktop: Bool { wantsDesktop ?? address.flatMap(YouTubeSite.isDesktop) ?? false }
+
+    /// Changes between YouTube's two sites, and remembers it. The page stays the same, and a video goes on from its place.
+    func switchDesktop() {
+        guard site == .youTube else { return }
+        let isDesktop = !self.isDesktop
+        wantsDesktop = isDesktop
+        UserDefaults.standard.set(isDesktop, forKey: Self.desktopKey)
+        EventLog.shared.add("Online: YouTube's \(isDesktop ? "desktop" : "phone") site")
+        // A page of Google's sign-in stays as it is.
+        guard let url = view.url, YouTubeSite.isDesktop(url) != nil else { return }
+        Task {
+            let page = YouTubePage(view: view)
+            let place = await page.place()
+            await page.closeSmallWindow()
+            let video = YouTubeVideo(url.absoluteString)
+            // The TV has this video, and a page that opens would play it here as well.
+            if let video, video.id == YouTubeOnTV.shared.video, place?.isPlaying != true { return goHome() }
+            let position = place.flatMap { $0.video == video?.id && !$0.isLive && !$0.isAdvert ? $0.position : nil } ?? 0
+            guard let new = YouTubeSite.address(url, isDesktop: isDesktop, position: position) else { return goHome() }
+            isSwitching = true
+            view.load(URLRequest(url: new))
+        }
     }
 
     func reload() {
@@ -147,12 +191,13 @@ final class SiteWeb: NSObject {
     /// Returns true when the page is opened again with the right one.
     private func renames(for request: URLRequest) -> Bool {
         guard site == .youTube, request.httpMethod ?? "GET" == "GET", let host = request.url?.host(),
-              let wanted = YouTubeSite.isYouTube(host) else { return false }
+              let isYouTube = YouTubeSite.isYouTube(host) else { return false }
+        let wanted = self.name(isYouTube)
         if waiting != nil {
             waiting = request
             return true
         }
-        guard wanted != isNamedSafari else { return false }
+        guard wanted != named else { return false }
         waiting = request
         Task {
             if ownName == nil { ownName = try? await view.evaluateJavaScript("navigator.userAgent") as? String }
@@ -161,23 +206,34 @@ final class SiteWeb: NSObject {
             await keepTheme()
             // Another page can have been chosen meanwhile.
             guard let request = waiting else { return }
-            let isYouTube = request.url?.host().flatMap(YouTubeSite.isYouTube) ?? wanted
-            view.customUserAgent = isYouTube ? ownName.map { $0 + " " + safari } : nil
-            (isNamedSafari, waiting) = (isYouTube, nil)
+            let new = self.name(request.url?.host().flatMap(YouTubeSite.isYouTube) ?? isYouTube)
+            view.customUserAgent = switch new {
+            case .app: nil
+            case .safari: ownName.map { $0 + " " + safari }
+            case .phone, .desktop: YouTubeSite.browser(isDesktop: new == .desktop, system: device.systemVersion, isPad: device.userInterfaceIdiom == .pad)
+            }
+            (named, waiting) = (new, nil)
             view.load(request)
         }
         return true
     }
 
+    private func name(_ isYouTube: Bool) -> Name {
+        guard isYouTube else { return .app }
+        guard let wantsDesktop else { return .safari }
+        return wantsDesktop ? .desktop : .phone
+    }
+
     private func moved() {
         address = view.url
-        guard let url = view.url, opens(url) else { return }
+        guard let url = view.url, !isSwitching, opens(url) else { return }
         pause()
         if view.canGoBack { view.goBack() } else { goHome() }
     }
 
     private func failed(_ error: Error) {
         let error = error as NSError
+        if error.code != NSURLErrorCancelled, error.domain != "WebKitErrorDomain" { isSwitching = false }
         // A page that was left before it had loaded, or that AirTV opened itself.
         if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" { return }
         hasFailed = true
@@ -186,16 +242,18 @@ final class SiteWeb: NSObject {
 }
 
 extension SiteWeb: WKNavigationDelegate, WKUIDelegate {
-    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url else { return decisionHandler(.cancel) }
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        guard let url = action.request.url else { return decisionHandler(.cancel, preferences) }
+        if let wantsDesktop, url.host().flatMap(YouTubeSite.isYouTube) == true { preferences.preferredContentMode = wantsDesktop ? .desktop : .mobile }
         // Links that open another app, such as the site's own one.
-        guard ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") else { return decisionHandler(.cancel) }
-        if action.targetFrame?.isMainFrame == true, renames(for: action.request) { return decisionHandler(.cancel) }
-        if action.targetFrame?.isMainFrame ?? true, opens(url) {
+        guard ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "") else { return decisionHandler(.cancel, preferences) }
+        if action.targetFrame?.isMainFrame == true, renames(for: action.request) { return decisionHandler(.cancel, preferences) }
+        if action.targetFrame?.isMainFrame ?? true, !isSwitching, opens(url) {
             pause()
-            return decisionHandler(.cancel)
+            return decisionHandler(.cancel, preferences)
         }
-        decisionHandler(.allow)
+        decisionHandler(.allow, preferences)
     }
 
     /// A page that asks for a new window, such as some sign-ins, opens in the same one.
@@ -204,7 +262,13 @@ extension SiteWeb: WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
-    func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) { hasFailed = false }
+    func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+        hasFailed = false
+        guard isSwitching else { return }
+        isSwitching = false
+        // The page plays on here, so it keeps its next videos too.
+        if let url = view.url { YouTubeOnTV.shared.stays(url) }
+    }
     func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { view.reload() }
