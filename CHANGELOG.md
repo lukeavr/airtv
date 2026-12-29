@@ -1,5 +1,27 @@
 # Changelog
 
+## Volume buttons, lock screen and quality for YouTube on the TV (for the next build)
+
+### What changed
+
+- **iPhone and iPad:** while YouTube plays on the TV, the volume buttons change the TV's volume, and the video shows in Control Centre and on the lock screen with its name, place, pause and skips. This works as for AirTV's own videos.
+- **iPhone and iPad:** AirTV stays connected to YouTube on the TV while the device is locked. When YouTube ends the connection or the network is away for a moment, AirTV connects again by itself.
+- **iPhone and iPad:** the remote for YouTube on the TV can choose the quality, for a TV whose YouTube app says which ones it has. If the TV does not change it, AirTV says so.
+- **Apple TV and LG TV:** no change.
+
+### Files
+
+- New: `TV/YouTubeQualityOnPage.swift`
+- `YouTubeOnTV.swift`, `YouTubeRemote.swift`, `YouTubeControls.swift`, `TVControls.swift`, `Core/YouTube.swift`, `CoreTests/YouTubeTests.swift`
+
+### Test steps
+
+See `airtv-youtube-test.md`, version 2.5, step 4.
+
+### What has not run on a device
+
+All of it. iOS decides which video Control Centre shows, so it could still show the paused video of YouTube's page. YouTube does not document the message that sets the quality, so a TV can ignore it.
+
 ## Export and import of settings (also in 0.35)
 
 ### What changed

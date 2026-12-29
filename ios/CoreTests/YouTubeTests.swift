@@ -91,4 +91,33 @@ struct YouTubeTests {
         #expect(FileID(live.file) == nil)
         #expect(TwitchChannel(file: live.file) == nil)
     }
+
+    @Test func theTVTellsItsQualities() {
+        var state = YouTubeState()
+        let events = YouTubeEventReader.events(in: """
+        [[1,["nowPlaying",{"videoId":"aqz-KE-bpKQ","state":"1"}]]
+        ,[2,["onVideoQualityChanged",{"videoId":"aqz-KE-bpKQ","qualityLevel":"1080","availableQualityLevels":"[144,0,1080,720]"}]]
+        ,[3,["onVideoQualityChanged",{"videoId":"another1234","qualityLevel":"144"}]]
+        ,[4,["onVideoQualityChanged",{"videoId":"aqz-KE-bpKQ","qualityLevel":720,"availableQualityLevels":[0,1080,720,144]}]]
+        ]
+        """)
+        #expect(events.count == 4)
+        for event in events.prefix(3) { state.take(event) }
+        #expect(state.qualities == [0, 1080, 720, 144])
+        #expect(state.quality == 1080)
+        state.take(events[3])
+        #expect(state.quality == 720)
+        #expect(state.qualities == [0, 1080, 720, 144])
+        state.take(YouTubeEvent(number: 5, name: "nowPlaying", values: ["videoId": "another1234"]))
+        #expect(state.qualities.isEmpty)
+        #expect(state.quality == nil)
+    }
+
+    @Test func qualitiesHaveTheSameNamesEverywhere() {
+        #expect(YouTubeQuality.names(ofWords: ["hd1080", "large", "hd2160", "auto", "unknown"]) == ["Auto", "2160p", "1080p", "480p"])
+        #expect(YouTubeQuality.word(ofName: "1080p") == "hd1080")
+        #expect(YouTubeQuality.word(ofName: "Auto") == "auto")
+        #expect(YouTubeQuality.word(ofName: "999p") == nil)
+        #expect(YouTubeQuality.height("hello") == nil)
+    }
 }
