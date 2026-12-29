@@ -18,8 +18,9 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
 | iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
-| Apple TV | 0.12 | Pull request 11 into `next`, then `next` into `main` | Luke tested 0.12 on 29 Dec 2026: works correctly. It fixes 0.11, which closed whenever a video started |
+| Apple TV | 0.12 | In `main` | Luke tested 0.12 on 29 Dec 2026: works correctly. It fixes 0.11, which closed whenever a video started |
 | LG TV (webOS) | 0.16.0 | Next notes from Luke | Luke tested 0.16.0 on 29 Dec 2026, no problems: profiles, local library, stream filters, the row of buttons and Settings, followed Twitch channels, the Twitch app, Twitch quality from the remote, and volume and quality for YouTube |
+| iPadOS 16 | 0.40 (12), run [52566085705](https://github.com/lukeavr/airtv/actions/runs/52566085705) | Check with the Apple TV | On 29 Dec 2026 Luke reported that 0.40 (12) is working on the first 12.9-inch iPad Pro. No separate result was reported for picture in picture or the close button. Using it with the Apple TV app is untested |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
@@ -29,7 +30,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 - **0.38:** the background, the room above the filters and the lists of filters, from Luke's recording of 0.37, on the same branch and pull request. Test steps A161, A162, A164 and A165.
 - **0.39:** light cards in every list in light mode, from Luke's note on 0.38. Test steps A166 and A167.
 - **0.40:** Twitch streams that survive a request without an answer, from Luke's problem report on 0.39. Test steps A168 and A169.
-- **Apple TV 0.12:** run [52556699133](https://github.com/lukeavr/airtv/actions/runs/52556699133), built with Xcode 26.6 and holding the Twitch fix of 0.40. Pull request 11 into `next`.
+- **Apple TV 0.12:** run [52556699133](https://github.com/lukeavr/airtv/actions/runs/52556699133), built with Xcode 26.6 and holding the Twitch fix of 0.40. In `main`.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)
@@ -48,7 +49,7 @@ Start one thread for each only when there is work for it.
 
 | Work | Where it is | To continue |
 | --- | --- | --- |
-| Builds and Twitch | Branch `next` holds all the work | Luke tests 0.35: `airtv-build-0.35-test.md` |
+| Builds and Twitch | `next` was merged into `main` on 29 Dec 2026, without the iOS 12 app (pull request 9) | Luke tests 0.35: `airtv-build-0.35-test.md` |
 | YouTube | In `next` | Luke tests: `airtv-youtube-test.md` |
 | Stream addons and filters | In `next` | Luke tests: `airtv-stream-providers-test.md` |
 | Settings export and import | In `next` | Luke tests export, edit, import |
@@ -56,6 +57,7 @@ Start one thread for each only when there is work for it.
 | Title bars and spacing | In `next` | Luke checks the look. Lowering iPad titles once froze Settings, so check that first |
 | Profiles, local library | Done, in 0.33 and later | Only if Luke reports a problem |
 | Apple TV port | Separate feedback is on hold at Luke's request | Wait for Luke; the app itself still gets every change |
+| iPadOS 16 port | `ipados16/`, made from the code in `ios/` | Read `ipados16/README.md`. Start its build by hand for each new version |
 | iOS 12 port | Test app 0.2 built | See below |
 
 ## iOS 12 port (first iPad Air, iOS 12.5.8)

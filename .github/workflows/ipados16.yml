@@ -1,0 +1,96 @@
+name: iPadOS 16
+
+# The app for iPads that stop at iPadOS 16, made from the code of the main app. See ipados16/README.md.
+# A change to the main app alone does not start this. Start it by hand when a new version is ready, so that the Macs build only what is needed.
+on:
+  push:
+    branches: ["**"]
+    paths: ["ipados16/**", ".github/workflows/ipados16.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipados16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Without a Mac first, so that a change to the main app that no longer fits is found at once.
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-secrets.sh
+      - run: python3 ipados16/prepare.py
+
+  build:
+    needs: prepare
+    # This app needs nothing from Xcode 27, so it uses Xcode 26. GitHub often has no Mac with Apple's own chip free, and one with an Intel chip at once.
+    # `macos-26` works too, and is faster when there is one.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the project
+        run: |
+          xcodebuild -version
+          python3 ipados16/prepare.py
+          which xcodegen || brew install xcodegen
+          cd ipados16/build
+          xcodegen generate
+
+      - name: Check the symbols
+        run: python3 ipados16/check-symbols.py
+
+      - uses: actions/cache@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: ipados16/build/packages
+          key: ipados16-packages-${{ hashFiles('ipados16/prepare.py', 'ios/VideoEngine/Package.swift') }}
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        working-directory: ipados16/build
+        run: |
+          set -o pipefail
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+          # The macros are those of the one version of swift-perception that prepare.py names.
+          xcodebuild build -project AirTV.xcodeproj -scheme AirTV -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath derived \
+            -clonedSourcePackagesDirPath packages -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee build.log | grep -E 'error:|warning: .*(AirTV|Shims)/|BUILD'
+
+      - name: Package
+        working-directory: ipados16/build
+        run: |
+          app=derived/Build/Products/Release-iphoneos/AirTV.app
+          test -f "$app/Assets.car"
+          test "$(/usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' "$app/Info.plist")" = 16.6
+          mkdir -p ipa/Payload
+          cp -R "$app" ipa/Payload/
+          (cd ipa && zip -qry ../AirTV-iPadOS16.ipa Payload)
+          ls -lh AirTV-iPadOS16.ipa
+          ls "$app" "$app/Frameworks" || true
+          otool -L "$app/AirTV" | grep -v weak
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirTV-iPadOS16-ipa
+          path: ipados16/build/AirTV-iPadOS16.ipa
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-iPadOS16
+          path: ipados16/build/derived/Build/Products/Release-iphoneos/AirTV.app.dSYM
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log-iPadOS16
+          path: ipados16/build/build.log
