@@ -73,7 +73,7 @@ PATCHES = [
     ("AirTV/Screens/PlayerView.swift", "        .statusBarHidden()\n", "        let watched = picture.statusBarHidden()\n"),
     ("AirTV/Screens/PlayerView.swift", "        .task(id: endKey) {", "        watched.task(id: endKey) {"),
     # Smooth scrolling. The menu of a card goes through every episode of a show, so it is made once the page stands still.
-    ("AirTV/AirTVApp.swift", "        OtherDevices.shared.start()\n", "        OtherDevices.shared.start(); ScrollWatch.shared.start()\n"),
+    ("AirTV/AirTVApp.swift", "        OtherDevices.shared.start()\n", "        OtherDevices.shared.start(); ScrollWatch.shared.start(); CrashNote.start()\n"),
     ("AirTV/Screens/Cards.swift", "    var showsMatch = true\n    @State private var choice: StremioChoice?\n",
      "    var showsMatch = true\n    @State private var choice: StremioChoice?; @State private var isStill = false\n"),
     ("AirTV/Screens/Cards.swift",

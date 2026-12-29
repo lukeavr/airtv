@@ -39,6 +39,12 @@
 - The menus of the player are dark whatever the mode.
 - The rows of Folders make their touch and hold menu once the page stands still, as the posters did. The report for 0.39 showed most late pictures there.
 
+**After Luke's test of 0.39 (11):** AirTV closed as soon as a video opened. Which of the two new parts did it is not known: the small window or the button that closes the player.
+
+- The button takes its touches in another way, and the small window is only offered while a video plays.
+- If AirTV closes right after the small window is offered, the next start leaves that window out, so that videos play. The picture in picture button then opens iPadOS's own kind.
+- The problem report says why AirTV closed by itself, on a line that starts with "AirTV closed by itself".
+
 ### Files
 
 - New: `ipados16/`, `.github/workflows/ipados16.yml`

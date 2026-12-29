@@ -27,6 +27,19 @@ final class PictureInPicture: NSObject {
     private var isOpen = false
     private var isStarting = false
     private var isReturning = false
+    /// AirTV closed right after this window was offered, in this same build. Videos have to play, so it is not offered again.
+    private let isOff = PictureInPicture.trial == EventLog.App.build
+
+    /// The build in which the window was offered and AirTV has not yet gone on for a few seconds after that.
+    private static var trial: String? {
+        get { UserDefaults.standard.string(forKey: "smallWindowTrial") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "smallWindowTrial")
+            UserDefaults.standard.synchronize()
+        }
+    }
+    /// The window was offered before in this visit.
+    private static var hasPassed = false
 
     init(player: PlayerModel, layer: AVSampleBufferDisplayLayer) {
         self.player = player
@@ -44,6 +57,7 @@ final class PictureInPicture: NSObject {
         sign.tintColor = .white
         sign.contentMode = .center
         sign.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if isOff { log("switched off, because AirTV closed right after it was offered") }
     }
 
     /// Whether leaving the app now would open the small window.
@@ -62,13 +76,16 @@ final class PictureInPicture: NSObject {
             self.system = nil
         }
         guard !isStarting else { return }
+        if isOff { return startSystem() }
         isStarting = true
         update()
         Task {
             // iPadOS takes a moment to accept a window that was only just offered.
             for _ in 0..<20 where controller?.isPictureInPicturePossible != true { try? await Task.sleep(for: .milliseconds(50)) }
-            isStarting = false
             if let controller, controller.isPictureInPicturePossible { controller.startPictureInPicture() } else { log("not possible now") }
+            // A paused video would otherwise take the window back before it is open.
+            try? await Task.sleep(for: .seconds(1))
+            isStarting = false
         }
     }
 
@@ -76,8 +93,7 @@ final class PictureInPicture: NSObject {
     func startSystem() {
         guard !isActive, !isStarting else { return }
         if system == nil {
-            controller?.contentSource = nil
-            (controller, source, window, home) = (nil, nil, nil, nil)
+            withdraw()
             let system = SystemPictureInPicture(player: player, layer: layer)
             (system.closed, system.skipped) = (closed, skipped)
             self.system = system
@@ -92,14 +108,16 @@ final class PictureInPicture: NSObject {
 
     func stop() {
         if let system { return system.stop() }
-        // Without a source, iPadOS cannot open the window of a player that has closed.
-        if isOpen { controller?.stopPictureInPicture() } else { controller?.contentSource = nil }
+        // Without a controller, iPadOS cannot open the window of a player that has closed.
+        if isOpen { controller?.stopPictureInPicture() } else { withdraw() }
     }
 
     /// Call this whenever the player changes.
     func update() {
         if let system { return system.update() }
-        guard Self.isSupported else { return }
+        guard Self.isSupported, !isOff else { return }
+        // A paused video stays in the app. One that fills the screen would open the window anyway, so then nothing is offered at all.
+        guard player.isPlaying || isOpen || isStarting else { return withdraw() }
         findHome()
         guard let source else { return }
         if controller == nil {
@@ -107,9 +125,6 @@ final class PictureInPicture: NSObject {
             controller?.delegate = self
         }
         guard let controller else { return }
-        // A paused video stays in the app. A video that fills the screen would open the window anyway, so it is not offered at all then.
-        let wanted = player.isPlaying || isOpen || isStarting ? source : nil
-        if controller.contentSource !== wanted { controller.contentSource = wanted }
         if controller.canStartPictureInPictureAutomaticallyFromInline != player.isPlaying {
             controller.canStartPictureInPictureAutomaticallyFromInline = player.isPlaying
         }
@@ -121,13 +136,36 @@ final class PictureInPicture: NSObject {
 
     /// Every player has a view of its own that the video is put in.
     private func findHome() {
-        guard !isOpen, let place = player.surface.superview, place.window != nil, place !== home || source == nil else { return }
+        guard !isOpen, !isStarting || source == nil, let place = player.surface.superview, place.window != nil, place !== home || source == nil else { return }
         home = place
+        tryOut()
         let window = AVPictureInPictureVideoCallViewController()
         window.preferredContentSize = CGSize(width: 1000, height: 562)
         window.view.backgroundColor = .black
         self.window = window
         source = .init(activeVideoCallSourceView: place, contentViewController: window)
+        controller = nil
+    }
+
+    /// Notes that the window is about to be offered, and takes the note away once AirTV has gone on for a few seconds.
+    private func tryOut() {
+        guard !Self.hasPassed else { return }
+        Self.hasPassed = true
+        Self.trial = EventLog.App.build
+        log("offered for the first time")
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            Self.trial = nil
+            log("still going")
+        }
+    }
+
+    private func withdraw() {
+        guard controller != nil || source != nil else { return }
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
+        controller?.delegate = nil
+        (controller, source, window) = (nil, nil, nil)
+        home = nil
     }
 
     private func move(into view: UIView) {
@@ -185,6 +223,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
         if let home, let window, player.surface.superview === window.view { move(into: home) }
         if UIApplication.shared.applicationState == .background, !isReturning { closed() }
         player.refresh()
-        update()
+        // The controller may go here, but not while it is still telling that it stopped.
+        Task { update() }
     }
 }

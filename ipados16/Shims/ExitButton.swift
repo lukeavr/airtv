@@ -4,34 +4,48 @@ import SwiftUI
 struct ExitButton: UIViewRepresentable {
     var press: () -> Void
 
-    func makeUIView(context: Context) -> Control { Control() }
-    func updateUIView(_ view: Control, context: Context) { view.press = press }
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Control, context: Context) -> CGSize? { CGSize(width: 48, height: 48) }
+    func makeUIView(context: Context) -> ExitView {
+        EventLog.shared.add("Player: buttons on screen")
+        return ExitView()
+    }
 
-    final class Control: UIControl {
-        var press: () -> Void = {}
-        private let symbol = UIImageView(image: UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
+    func updateUIView(_ view: ExitView, context: Context) { view.press = press }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ExitView, context: Context) -> CGSize? { CGSize(width: 48, height: 48) }
+}
 
-        init() {
-            super.init(frame: .zero)
-            symbol.tintColor = .white
-            symbol.contentMode = .center
-            symbol.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(symbol)
-            addTarget(self, action: #selector(pressed), for: .touchUpInside)
-            isAccessibilityElement = true
-            accessibilityLabel = "Close"
-            accessibilityTraits = .button
-            accessibilityIdentifier = "close"
-        }
+/// Takes the touches itself, without a control or a recogniser that something else could hold back.
+final class ExitView: UIView {
+    var press: () -> Void = {}
+    private let symbol = UIImageView(image: UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
 
-        required init?(coder: NSCoder) { fatalError("not used") }
+    /// How far a finger may be from the button when it lifts.
+    private static let room: CGFloat = 60
 
-        override var isHighlighted: Bool { didSet { symbol.alpha = isHighlighted ? 0.4 : 1 } }
+    init() {
+        super.init(frame: .zero)
+        symbol.tintColor = .white
+        symbol.contentMode = .center
+        symbol.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(symbol)
+        isAccessibilityElement = true
+        accessibilityLabel = "Close"
+        accessibilityTraits = .button
+        accessibilityIdentifier = "close"
+    }
 
-        /// A finger that moves a little while it is lifted still counts.
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -18, dy: -18).contains(point) }
+    required init?(coder: NSCoder) { fatalError("not used") }
 
-        @objc private func pressed() { press() }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { symbol.alpha = 0.4 }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { symbol.alpha = 1 }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        symbol.alpha = 1
+        guard let place = touches.first?.location(in: self), bounds.insetBy(dx: -Self.room, dy: -Self.room).contains(place) else { return }
+        press()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        press()
+        return true
     }
 }
