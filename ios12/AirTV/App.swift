@@ -69,14 +69,19 @@ final class Root: UITabBarController {
             navigation.tabBarItem = UITabBarItem(title: title, image: icon, selectedImage: nil)
             return navigation
         }
-        view.add(bar)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo: tabBar.topAnchor), bar.heightAnchor.constraint(equalToConstant: TVBar.height),
-        ])
+        view.addSubview(bar)
         bar.open = { [weak self] in self?.show(RemotePage()) }
         listener = Listener([.tv]) { [weak self] in self?.update() }
         update()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // On an iPad with iOS 18 the tabs are at the top, outside of this view.
+        let isBelow = tabBar.isDescendant(of: view) && tabBar.frame.minY > view.bounds.midY
+        let end = isBelow ? tabBar.convert(tabBar.bounds, to: view).minY : view.bounds.maxY - view.safeAreaInsets.bottom
+        bar.frame = CGRect(x: 0, y: end - TVBar.height, width: view.bounds.width, height: TVBar.height)
+        view.bringSubviewToFront(bar)
     }
 
     private func update() {

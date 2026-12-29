@@ -46,7 +46,7 @@ final class ScreenTests: XCTestCase {
         sleep(2)
         take("6-after-playing")
 
-        app.tabBars.buttons["Explore"].tap()
+        tab("Explore")
         XCTAssert(app.staticTexts["Far Orchard"].firstMatch.waitForExistence(timeout: 20))
         sleep(2)
         take("6-explore")
@@ -55,7 +55,7 @@ final class ScreenTests: XCTestCase {
         take("6-title-elsewhere")
 
         // The TV.
-        app.tabBars.buttons["Settings"].tap()
+        tab("Settings")
         sleep(1)
         take("7-settings")
         app.staticTexts["Add a TV"].tap()
@@ -67,7 +67,7 @@ final class ScreenTests: XCTestCase {
         app.alerts.buttons["Pair"].tap()
         XCTAssert(app.staticTexts["Forget this TV"].waitForExistence(timeout: 20))
         take("8-tv")
-        app.tabBars.buttons["Library"].tap()
+        tab("Library")
         sleep(1)
         XCTAssert(app.buttons["Play on TV"].waitForExistence(timeout: 5))
         app.buttons["Play on TV"].tap()
@@ -77,6 +77,12 @@ final class ScreenTests: XCTestCase {
         app.buttons["Done"].tap()
         sleep(1)
         take("10-tv-bar")
+    }
+
+    /// The tabs are at the top on an iPad with iOS 18, and count as ordinary buttons there.
+    private func tab(_ name: String) {
+        let usual = app.tabBars.buttons[name]
+        (usual.exists ? usual : app.buttons[name].firstMatch).tap()
     }
 
     private func code() -> String {
