@@ -13,6 +13,10 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 
 ## Changes
 
+### Next
+
+- Several skips in a row become one, and a new one waits until the player has arrived. The iPad restarted once, perhaps after a skip. The cause is not known yet. The problem report now has every skip, with the memory in use.
+
 ### 1.1.1 (29 December 2026)
 
 - The player answers a tap at once. It used to wait for a second one first. Two quick taps on a side still skip 10 seconds, and two in the middle no longer pause.

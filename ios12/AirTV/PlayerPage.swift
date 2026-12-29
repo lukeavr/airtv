@@ -40,6 +40,10 @@ final class PlayerPage: UIViewController {
     private var isDragging = false
     /// Where a skip goes, until the player is there.
     private var target: (place: Double, time: Date)?
+    /// Waits for the last of several skips.
+    private var mover: Timer?
+    /// When VLC was last asked to go elsewhere, until it is there.
+    private var movedAt: Date?
     /// Changes with every video, so that answers for an earlier one are left alone.
     private var number = 0
     private var timer: Timer?
@@ -195,6 +199,8 @@ final class PlayerPage: UIViewController {
 
     /// Stops the player in the background and puts a new one in its place.
     private func retire() {
+        mover?.invalidate()
+        (mover, movedAt) = (nil, nil)
         guard player.media != nil else { return }
         let (old, view, begun) = (player, stage, Date())
         (player, stage) = (VLCMediaPlayer(), UIView())
@@ -318,7 +324,8 @@ final class PlayerPage: UIViewController {
         let place = position
         if place != lastPlace {
             (lastPlace, lastMoved) = (place, Date())
-            if let target, abs(place - target.place) < 6 || Date().timeIntervalSince(target.time) > 8 { self.target = nil }
+            if let target, abs(place - target.place) < 6 { movedAt = nil }
+            if let target, mover == nil, abs(place - target.place) < 6 || Date().timeIntervalSince(target.time) > 8 { self.target = nil }
         }
         // VLC puts an object of its own in `player.media` once it plays, so that cannot be compared with `media`.
         if phase == .opening, place > 0, player.isPlaying {
@@ -344,7 +351,7 @@ final class PlayerPage: UIViewController {
             if Date().timeIntervalSince(savedAt) > 10 { save() }
             // The names of the chapters are there a moment after the start.
             if !hasAsked, duration > 0, Date().timeIntervalSince(opened) > (startTook ?? 0) + 1 { askAhead() }
-            updateSkip(at: place)
+            if target == nil { updateSkip(at: place) }
         }
         let isStuck = isWanted && Date().timeIntervalSince(lastMoved) > 1
         if isStuck { spinner.startAnimating() } else { spinner.stopAnimating() }
@@ -657,8 +664,23 @@ final class PlayerPage: UIViewController {
         guard phase == .playing else { return }
         let place = min(max(0, place), max(0, duration > 0 ? duration - 2 : place))
         (target, lastMoved, barsSince) = ((place, Date()), Date(), Date())
-        player.time = VLCTime(int: Int32(place * 1000))
         updateTimes()
+        move(after: 0.4)
+    }
+
+    /// Every skip makes the decoder start afresh, which is much to ask of an old chip. So several in a row become one, and the next one waits
+    /// until the player has arrived.
+    private func move(after wait: Double) {
+        mover?.invalidate()
+        mover = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.mover = nil
+            guard self.phase == .playing, let target = self.target else { return }
+            if let movedAt = self.movedAt, Date().timeIntervalSince(movedAt) < 3 { return self.move(after: 0.25) }
+            EventLog.shared.add("Player: skipping \(seconds(target.place - self.position)), memory \(Device.memory) MB")
+            (self.target, self.lastMoved, self.movedAt) = ((target.place, Date()), Date(), Date())
+            self.player.time = VLCTime(int: Int32(target.place * 1000))
+        }
     }
 
     @objc private func dragged() {
