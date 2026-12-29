@@ -56,11 +56,23 @@ extension View {
     }
 
     func trackedPopover(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> some View) -> some View {
-        popover(isPresented: isPresented) { WithPerceptionTracking { content() } }
+        popover(isPresented: isPresented) { WithPerceptionTracking { content() }.modifier(DarkPopover()) }
     }
 
     func trackedNavigationDestination<Value: Hashable>(for type: Value.Type, @ViewBuilder destination: @escaping (Value) -> some View) -> some View {
         navigationDestination(for: type) { value in WithPerceptionTracking { destination(value) } }
+    }
+}
+
+/// The popovers of the player have white text, because the player is dark in light mode too. iPadOS 16 still draws the popover itself in the mode of
+/// the device, which gave white text on white. So a dark popover brings its own background, up to the end of its arrow.
+private struct DarkPopover: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.primary)
+            .background { if scheme == .dark { Color(white: 0.15).ignoresSafeArea() } }
     }
 }
 

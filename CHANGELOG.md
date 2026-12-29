@@ -26,6 +26,11 @@
 - All rows of the Library have the same height, with room for two lines of name.
 - The problem report also says how busy the app was while scrolling. Many late pictures with a low number would mean that drawing is the slow part.
 
+**Also from Luke's test of 0.38:**
+
+- The menus of the player (skip times, audio, subtitles and Play on) opened blank. They were there, in white on white: the player is dark in light mode too, but iPadOS 16 draws the popover itself in the mode of the device. They now have a dark background.
+- The picture in picture window opened empty. **The cause is not known.** The video's layer is now that of its view, as in Apple's example, and the picture starts again once the window is open. The problem report says what iPadOS makes of it, on the lines that start with "Small window".
+
 ### Files
 
 - New: `ipados16/`, `.github/workflows/ipados16.yml`

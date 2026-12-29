@@ -30,6 +30,13 @@ PATCHES = [
     ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
     # For HDR, which the screens of these iPads do not have.
     ("AirTV/Player/PlayerModel.swift", "        videoLayer.preferredDynamicRange = .high\n", "\n"),
+    # The small window stayed empty. Here the video's layer is that of the view itself, as in Apple's own example, and its picture starts again there.
+    ("AirTV/Player/PlayerModel.swift", "    let videoLayer = AVSampleBufferDisplayLayer()\n",
+     "    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }; var videoLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }\n"),
+    ("AirTV/Player/PlayerModel.swift", "        videoLayer.frame = bounds\n        layer.addSublayer(videoLayer)\n", "\n\n"),
+    ("AirTV/Player/PlayerModel.swift",
+     "        CATransaction.begin()\n        CATransaction.setDisableActions(true)\n        videoLayer.frame = bounds\n        CATransaction.commit()\n", "\n\n\n\n"),
+    ("AirTV/Player/PictureInPicture.swift", "        player.refresh()\n", "        player.refresh(); SmallWindow.opened(layer)\n"),
     # Xcode 26, which builds this app, is stricter about these two, and slower with a long page.
     ("AirTV/Screens/PlayerGestures.swift", "swipe = (.brightness, screen.brightness)", "swipe = (.brightness, Double(screen.brightness))"),
     ("AirTV/Screens/PlayerView.swift", "        ZStack {\n            Color.black\n", "        let picture = ZStack {\n            Color.black\n"),
