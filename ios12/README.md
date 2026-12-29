@@ -16,6 +16,7 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 ### Next
 
 - Several skips in a row become one, and a new one waits until the player has arrived. The iPad restarted once, perhaps after a skip. The cause is not known yet. The problem report now has every skip, with the memory in use.
+- When the iPad sleeps or the app is left, the player lets go of the video completely. A touch on Play opens it again at the same place.
 - Two quick taps on the picture no longer skip. The buttons for 10 seconds back and forward can be tapped quickly instead.
 
 ### 1.1.1 (29 December 2026)

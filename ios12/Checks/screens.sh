@@ -1,14 +1,22 @@
 #!/bin/bash
-# Runs `ScreenTests` on a simulated iPad. Small pictures of the screens end up in the log.
+# Runs `ScreenTests` on a simulated iPad with the iOS version in IOS, or the newest one that is there. Small pictures of the screens end up in the log.
 cd "$(dirname "$0")/.." || exit 1
 # Stops a command that takes longer than the given number of seconds.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 say() { echo "$(date +%T) $*"; }
 
-device=$(xcrun simctl list devices available -j | python3 -c '
+if [ -n "$IOS" ]; then
+  # The iPad Air 2 is the closest to the first iPad Air that these versions have.
+  say "getting iOS $IOS"
+  sudo xcodes runtimes install "iOS $IOS" 2>&1 | tail -5
+  xcrun simctl list runtimes
+  device=$(xcrun simctl create "Old iPad" "iPad Air 2" "iOS$IOS") || exit 1
+else
+  device=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 groups = json.load(sys.stdin)["devices"]
 print(next(d["udid"] for g in groups.values() for d in g if d["name"].startswith("iPad (") or "mini" in d["name"]))')
+fi
 xcrun simctl boot "$device"
 
 python3 -I prepare.py
@@ -24,14 +32,30 @@ node ../ios/Fixtures/tv.mjs >> tv.log 2>&1 &
 limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "slow to start"
 say "device ready"
 result=0
-TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit 420 xcodebuild test-without-building \
+TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit 1500 xcodebuild test-without-building \
   -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build > test.log 2>&1 || result=1
 say "tests finished, $result"
-grep -E "error:|Test Case|    t = |rash" test.log | cut -c1-220 | tail -120
+grep -E "error:|Test Case|    t = |rash" test.log | cut -c1-220 | tail -260
+grep -E "^Test Case.*(passed|failed)|: error:" test.log
 limit 30 xcrun simctl io "$device" screenshot build/pictures/99-last.png > /dev/null 2>&1
 tail -5 tv.log
-cat "$(xcrun simctl get_app_container "$device" app.airtv.ios12 data)/Library/Application Support/events.txt"
-find ~/Library/Logs/DiagnosticReports -name 'AirTV12*' 2> /dev/null | head -1 | while read -r crash; do head -c 6000 "$crash"; done
+events="$(xcrun simctl get_app_container "$device" app.airtv.ios12 data)/Library/Application Support/events.txt"
+cat "$events"
+# The memory after the first videos of a launch and after the last. Without a leak they are about the same.
+python3 - "$events" << 'END' || result=1
+import re, sys
+found = [int(n) for n in re.findall(r"engine stopped in .*memory (\d+) MB", open(sys.argv[1]).read())]
+print("Memory after each video:", found)
+last = found[-14:]
+if len(last) < 12: sys.exit("FAILED: too few videos were closed")
+if min(last[-3:]) > max(last[1:4]) + 80: sys.exit("FAILED: memory grows with each video")
+END
+find ~/Library/Logs/DiagnosticReports -name 'AirTV12*' 2> /dev/null > crashes.txt
+if [ -s crashes.txt ]; then
+  echo "FAILED: the app crashed $(wc -l < crashes.txt) times"
+  head -c 6000 "$(head -1 crashes.txt)"
+  result=1
+fi
 
 for picture in build/pictures/*.png; do
   [ -f "$picture" ] || continue

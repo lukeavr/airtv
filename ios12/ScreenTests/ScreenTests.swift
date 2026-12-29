@@ -10,7 +10,9 @@ final class ScreenTests: XCTestCase {
         app.launchEnvironment = ["AIRTV_TORBOX": "http://localhost:9300", "AIRTV_TMDB": "http://localhost:9302", "AIRTV_IMPORT": ProcessInfo.processInfo.environment["SETTINGS"] ?? ""]
     }
 
-    func testEverything() {
+    // XCTest runs these in the order of their names. The first one leaves its settings for the others.
+
+    func test1Everything() {
         app.launch()
         // A file with settings comes in, as if by AirDrop.
         XCTAssert(app.navigationBars["Import"].waitForExistence(timeout: 20))
@@ -79,6 +81,199 @@ final class ScreenTests: XCTestCase {
         app.buttons["Done"].tap()
         sleep(1)
         take("10-tv-bar")
+    }
+
+    /// Quick taps on the skip buttons have to end at the right place, with the video still playing.
+    func test2QuickSkips() {
+        start()
+        play(3)
+        for round in 1...3 {
+            let from = place()
+            press("+10 s", 8)
+            sleep(5)
+            let there = place()
+            XCTAssert((there - from) >= 78 && (there - from) <= 125, "Round \(round) went from \(from) to \(there)")
+            press("−10 s", 8)
+            sleep(5)
+            XCTAssert(place() < there - 50, "Round \(round) did not go back from \(there)")
+            assertMoving()
+        }
+        take("20-after-skips")
+        close()
+    }
+
+    /// Leaving the app lets go of the video. Play opens it again at the same place.
+    func test3LeavingAndComingBack() {
+        start()
+        play(4)
+        press("+10 s")
+        sleep(4)
+        for round in 1...4 {
+            let from = place()
+            // Every second time it is paused first.
+            if round % 2 == 0 { press("Pause") }
+            XCUIDevice.shared.press(.home)
+            sleep(round == 4 ? 40 : 6)
+            app.activate()
+            comeBack(from: from, round: "Round \(round)")
+        }
+        take("21-after-leaving")
+        // It can also be closed while it rests.
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        app.activate()
+        close()
+    }
+
+    /// The same, with the button that puts the iPad to sleep.
+    func test4SleepAndWake() throws {
+        let press = NSSelectorFromString("pressLockButton")
+        guard XCUIDevice.shared.responds(to: press) else { return XCTFail("This Xcode cannot press the lock button") }
+        start()
+        play(5)
+        for round in 1...3 {
+            let from = place()
+            XCUIDevice.shared.perform(press)
+            sleep(round == 3 ? 40 : 8)
+            take("22-asleep-\(round)")
+            XCUIDevice.shared.perform(press)
+            sleep(2)
+            XCUIDevice.shared.press(.home)
+            sleep(2)
+            app.activate()
+            comeBack(from: from, round: "Sleep \(round)")
+        }
+        take("22-after-sleep")
+        close()
+    }
+
+    /// `screens.sh` compares the memory after each of these.
+    func test5ManyVideos() {
+        start()
+        for round in 1...12 {
+            play(6)
+            if round % 3 == 0 { press("+10 s", 2) }
+            if round % 4 != 0 { sleep(2) }
+            close()
+        }
+        // The app still answers at once.
+        tab("Explore")
+        XCTAssert(app.staticTexts["Far Orchard"].firstMatch.waitForExistence(timeout: 20))
+    }
+
+    /// One tap has to be enough to show or hide the buttons.
+    func test6FirstTap() {
+        start()
+        play(1)
+        for round in 1...10 {
+            let wasShown = app.buttons["Subtitles"].exists
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            usleep(400_000)
+            XCTAssertNotEqual(app.buttons["Subtitles"].exists, wasShown, "Tap \(round) did nothing")
+        }
+        close()
+    }
+
+    /// A 4K HEVC video warns first, and can still be played here.
+    func test7TooMuchForThisiPad() {
+        start()
+        tab("Library")
+        app.collectionViews.staticTexts["Paper Lanterns"].firstMatch.tap()
+        let button = app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Play' OR label BEGINSWITH 'Resume') AND NOT label CONTAINS ' on '")).firstMatch
+        XCTAssert(button.waitForExistence(timeout: 10))
+        button.tap()
+        let here = app.buttons["Play here anyway"]
+        let found = here.waitForExistence(timeout: 20)
+        take("23-warning")
+        XCTAssert(found)
+        here.tap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20))
+        sleep(3)
+        close()
+    }
+
+    // MARK: Helpers
+
+    /// Opens the app, and brings the settings in when an earlier test did not.
+    private func start() {
+        app.launchEnvironment["AIRTV_IMPORT"] = ""
+        app.launch()
+        if app.collectionViews.staticTexts["Tide Pools"].firstMatch.waitForExistence(timeout: 15) { return }
+        app.launchEnvironment["AIRTV_IMPORT"] = ProcessInfo.processInfo.environment["SETTINGS"] ?? ""
+        app.launch()
+        XCTAssert(app.navigationBars["Import"].waitForExistence(timeout: 20))
+        app.navigationBars["Import"].buttons["Import"].tap()
+        XCTAssert(app.alerts["Imported"].waitForExistence(timeout: 20))
+        app.alerts.buttons["OK"].tap()
+        XCTAssert(app.collectionViews.staticTexts["Tide Pools"].firstMatch.waitForExistence(timeout: 20))
+    }
+
+    /// Plays an episode from its show's page, which it opens when needed.
+    private func play(_ number: Int) {
+        let episode = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '\(number). The tide \(number)'")).firstMatch
+        if !episode.exists {
+            app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
+            sleep(2)
+            for _ in 1...4 where !episode.waitForExistence(timeout: 2) { app.swipeUp() }
+            XCTAssert(episode.exists)
+        }
+        episode.tap()
+        // The button says so from the start. The place only moves when there is a picture.
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20))
+        assertMoving()
+    }
+
+    private func close() {
+        press("Close")
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5), "The player did not close")
+    }
+
+    /// Shows the player's buttons, which hide after a while.
+    private func bars() {
+        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
+        XCTAssert(app.buttons["Subtitles"].waitForExistence(timeout: 3), "The buttons did not show")
+    }
+
+    /// Taps a button of the player, as quickly after each other as a person can. The buttons are shown afresh first, so that they do not hide just then.
+    private func press(_ name: String, _ times: Int = 1) {
+        if app.buttons["Subtitles"].exists {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            usleep(300_000)
+        }
+        bars()
+        if times > 1 { app.buttons[name].tap(withNumberOfTaps: times, numberOfTouches: 1) } else { app.buttons[name].tap() }
+    }
+
+    /// The place in the video, in seconds.
+    private func place() -> Int {
+        for _ in 1...5 {
+            bars()
+            // The buttons can hide between the two.
+            guard let text = try? app.staticTexts["place"].snapshot().label else { continue }
+            return text.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+        }
+        XCTFail("The place in the video does not show")
+        return 0
+    }
+
+    private func assertMoving() {
+        let from = place()
+        for _ in 1...20 {
+            sleep(1)
+            if place() > from { return }
+        }
+        take("90-stuck")
+        XCTFail("The video does not play on from \(from)")
+    }
+
+    /// After the app was left or the iPad slept, nothing plays until it is asked to, and then from the same place.
+    private func comeBack(from: Int, round: String) {
+        XCTAssert(app.buttons["Play"].waitForExistence(timeout: 10), "\(round): no Play button")
+        XCTAssert(abs(place() - from) <= 8, "\(round): was at \(from), and is now at \(place())")
+        press("Play")
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20), "\(round): it did not open again")
+        assertMoving()
+        XCTAssert(abs(place() - from) <= 25, "\(round): was at \(from), and plays at \(place())")
     }
 
     /// The tabs are at the top on an iPad with iOS 18, and count as ordinary buttons there.

@@ -4,7 +4,8 @@ import UIKit
 
 /// Plays a video on this iPad with VLC's engine.
 final class PlayerPage: UIViewController {
-    private enum Phase { case opening, playing, ended, failed }
+    /// `resting` is after the iPad slept or the app was left. Nothing of the video is open then, and it opens again when it is wanted.
+    private enum Phase { case opening, playing, resting, ended, failed }
 
     private var video: Video
     private var wantedStart: Double?
@@ -108,7 +109,7 @@ final class PlayerPage: UIViewController {
         tokens = [
             // The picture cannot be drawn there, and iOS would close the app for trying.
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.save() },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.pause() },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.rest() },
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
                 if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue { self?.pause() }
             },
@@ -160,6 +161,7 @@ final class PlayerPage: UIViewController {
         }
         let row = UIStackView(.horizontal, 14, [passed, slider, left, nextButton], align: .center)
         bottom.add(row)
+        passed.accessibilityIdentifier = "place"
         message.textAlignment = .center
         for item in [top, bottom, middle, message, spinner, skipButton!] { view.add(item) }
         let safe = view.safeAreaLayoutGuide
@@ -204,13 +206,35 @@ final class PlayerPage: UIViewController {
         let (old, view, begun) = (player, stage, Date())
         (player, stage) = (VLCMediaPlayer(), UIView())
         view.isHidden = true
+        // The app can be on its way to the background, where iOS would stop this halfway.
+        let release = Background.hold {}
         Self.closer.async {
             old.stop()
             let took = Date().timeIntervalSince(begun)
             // The view outlives everything that draws in it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { view.removeFromSuperview() }
-            EventLog.shared.add("Player: engine stopped in \(seconds(took))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                view.removeFromSuperview()
+                EventLog.shared.add("Player: engine stopped in \(seconds(took)), memory \(Device.memory) MB")
+                release()
+            }
         }
+    }
+
+    /// Lets go of the video, its decoder and its picture, so that nothing of it is open while the iPad sleeps.
+    private func rest() {
+        guard phase == .opening || phase == .playing else { return }
+        EventLog.shared.add("Player: resting, \(phase)")
+        save()
+        logResult()
+        if phase == .playing, position > 0 { resumeAt = target?.place ?? position }
+        number += 1
+        if parts.isEmpty { hasAsked = false }
+        (phase, isWanted, target) = (.resting, false, nil)
+        retire()
+        media = nil
+        spinner.stopAnimating()
+        skipButton.isHidden = true
+        showBars(true)
     }
 
     // MARK: Opening
@@ -519,6 +543,7 @@ final class PlayerPage: UIViewController {
         let wanted = chosen.map { texts[$0].id } ?? -1
         if player.currentVideoSubTitleIndex != wanted { player.currentVideoSubTitleIndex = wanted }
         // A separate file is used when the video has none that fit.
+        if let subtitleFile { return use(subtitleFile) }
         let wants = Matroska.Stream.wantsSubtitles(video.folder)
         if let kept = OnlineSubtitles.kept(for: video.id) { use(kept) } else if chosen == nil, wants {
             if let file = Model.shared.library.subtitles(for: video).first { use(file) } else if TrackChoice.same(Options.subtitleLanguage, "en") { findWeb(byHand: nil) }
@@ -632,6 +657,7 @@ final class PlayerPage: UIViewController {
     private func toggle() {
         barsSince = Date()
         guard phase != .failed else { return begin() }
+        if phase == .resting { return open(renew: false, isAllowed: true) }
         guard phase == .playing else { return }
         if isWanted { pause() } else {
             isWanted = true
@@ -695,6 +721,10 @@ final class PlayerPage: UIViewController {
 
     /// It plays on here until the TV has started.
     private func moveToTV() {
+        if phase == .resting, let page = presentingViewController {
+            let (video, place) = (video, resumeAt)
+            return page.dismiss(animated: true) { Player.playOnTV(video, from: place, on: page) }
+        }
         guard phase == .playing else { return }
         let (sounds, texts) = (sounds, texts)
         let sound = sounds.firstIndex { $0.id == player.currentAudioTrackIndex } ?? 0
