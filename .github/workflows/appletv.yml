@@ -1,6 +1,6 @@
 name: Apple TV
 
-# Builds only the Apple TV app, on the usual Macs, which are free far more often than the ones with the newest Xcode. The iOS build makes it too.
+# Builds only the Apple TV app, for a real one, on the usual Macs, which are free far more often than the ones with the newest Xcode. The iOS build makes it too.
 on:
   push:
     branches: ["claude/**"]
