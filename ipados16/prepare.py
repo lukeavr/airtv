@@ -83,6 +83,14 @@ PATCHES = [
      "                    if isStill { LibraryCardMenu(card: card, choice: $choice) }\n"
      "                    if isStill, showsMatch, !card.entries.isEmpty { MatchButton(card: card) }\n"
      "                }\n                .background { if isStill { Color.clear.stremioChoice($choice) } }.whenStill { isStill = true }\n"),
+    # The same for the rows of Folders and of search.
+    ("AirTV/Screens/LibraryView.swift", "    var continuing = false\n    @State private var showsFileName = false\n",
+     "    var continuing = false\n    @State private var isStill = false; @State private var showsFileName = false\n"),
+    ("AirTV/Screens/LibraryView.swift", "            .contextMenu {\n                let record = app.positions[video.id]\n",
+     "            .contextMenu { if isStill {\n                let record = app.positions[video.id]\n"),
+    ("AirTV/Screens/LibraryView.swift",
+     "{ showsFileName = true }\n            }\n            .stremioChoice($choice)\n",
+     "{ showsFileName = true }\n            } }\n            .background { if isStill { Color.clear.stremioChoice($choice) } }.whenStill { isStill = true }\n"),
     # The tick on a watched poster has a plain border here. Blurring what is behind each one is a lot of drawing for every step of a scroll.
     ("AirTV/Screens/Style.swift",
      "                    tick(.ultraThinMaterial, width: 9).onCard()\n"

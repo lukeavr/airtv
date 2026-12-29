@@ -37,6 +37,7 @@
 - Picture in picture now uses the window that Apple has for video calls, which AirTV fills itself (`Shims/OwnSmallWindow.swift`). **It has no pause and skip buttons**; pause from Control Centre, or go back to AirTV. Why iPadOS's own kind stays empty is not known. To try that one again, now made once the video is on the screen, touch and hold the picture in picture button.
 - The button that closes the player is made by UIKit. It pauses the video at once and closes the player directly, and a tap just beside it counts too. The problem report says when it was tapped and how long closing took.
 - The menus of the player are dark whatever the mode.
+- The rows of Folders make their touch and hold menu once the page stands still, as the posters did. The report for 0.39 showed most late pictures there.
 
 ### Files
 
