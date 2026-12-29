@@ -29,6 +29,8 @@ final class OtherDevice: PlaybackSource {
     @ObservationIgnored private var work: Task<Void, Never>?
     /// The handoff under way, and what the other device said about it.
     @ObservationIgnored private var sent = ""
+    /// The video on its way from there to a TV is a YouTube video.
+    @ObservationIgnored private var movesYouTube = false
     @ObservationIgnored private var answer: Result<Message.Started, TVError>?
 
     /// The other device reports every two seconds at least. After this long without a word, the connection counts as lost.
@@ -189,7 +191,7 @@ final class OtherDevice: PlaybackSource {
     }
 
     func seek(to position: Double) {
-        guard channel == nil else { return }
+        guard !isLive else { return }
         control("seek", .number(min(max(0, position), max(0, (state?.duration ?? 0) - 1))))
     }
 
@@ -224,7 +226,7 @@ final class OtherDevice: PlaybackSource {
 
     func move(toTV id: String) {
         guard !isMoving else { return }
-        (isMoving, sent, ownNotice) = (true, "", nil)
+        (isMoving, sent, ownNotice, movesYouTube) = (true, "", nil, youTube != nil)
         send("move", DeviceMessage.Move(tv: id))
         work?.cancel()
         work = Task {
@@ -244,6 +246,11 @@ final class OtherDevice: PlaybackSource {
         }
         tv.choose(id)
         work = Task {
+            if movesYouTube {
+                isMoving = false
+                OtherDevices.shared.ended(self)
+                return await YouTubeHere.shared.followTV()
+            }
             await tv.check()
             for _ in 0..<50 where !tv.isPlaying && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
             isMoving = false
@@ -277,6 +284,21 @@ final class OtherDevice: PlaybackSource {
             _ = try await self.offer(isMoving: { false }, jumps: { 0 }) { _ in handoff }
             guard !session.isClosed else { throw CancellationError() }
             session.movedToTV()
+        }
+    }
+
+    /// Hands over the video on YouTube's page here.
+    func handOff(_ page: YouTubePage) {
+        give {
+            guard let first = await page.place() else { throw CancellationError() }
+            _ = try await self.offer(isMoving: { first.isPlaying }, jumps: { 0 }) { lead in
+                guard let place = await page.place(), place.video == first.video else { return nil }
+                return Message.Handoff(
+                    file: YouTubeFile(id: place.video, isLive: place.isLive).file, link: "", title: place.title, folder: "YouTube",
+                    position: place.isLive || place.isAdvert ? 0 : place.position + lead, duration: place.duration, deviceName: ThisDevice.name
+                )
+            }
+            YouTubeHere.shared.stop()
         }
     }
 
@@ -378,6 +400,7 @@ final class OtherDevice: PlaybackSource {
         switch error as? TVError {
         case .refused("away"): "Open AirTV on \(name), then try again."
         case .refused("busy"): "Close the list or page that is open over AirTV on \(name), then try again."
+        case .refused("youtube"): "Switch YouTube on in Settings on \(name), then try again."
         case .refused("gone"): "This video is no longer in TorBox."
         case .refused("ended"): TorBoxError.ended.localizedDescription
         case .refused("waiting"): TorBoxError.waiting.localizedDescription

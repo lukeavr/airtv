@@ -33,7 +33,7 @@ struct RemoteView: View {
                 if let notice = source.notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 6) }
             }
             // The TV reports once a second. In between, the position moves by itself.
-            if source.channel == nil { TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress } }
+            if !source.isLive { TimelineView(.periodic(from: .now, by: 0.25)) { _ in progress } }
             TimelineView(.periodic(from: .now, by: 1)) { _ in skipButton }
             buttons
             if let volume = source.volume {
@@ -173,14 +173,14 @@ struct RemoteView: View {
 
     private var buttons: some View {
         HStack(spacing: 40) {
-            if source.channel == nil {
+            if !source.isLive {
                 Button("Back 10 seconds", systemImage: "10.arrow.trianglehead.counterclockwise") { source.seek(to: source.livePosition - 10) }
             }
             Button(isPaused ? "Play" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") { source.control(isPaused ? "play" : "pause") }
                 .font(.system(size: 44))
                 .frame(width: 64)
                 .contentTransition(.symbolEffect(.replace))
-            if source.channel == nil {
+            if !source.isLive {
                 Button("Forward 10 seconds", systemImage: "10.arrow.trianglehead.clockwise") { source.seek(to: source.livePosition + 10) }
             } else {
                 Button("Back to live", systemImage: "dot.radiowaves.left.and.right") { source.control("live") }
@@ -209,7 +209,7 @@ struct RemoteView: View {
         VStack(spacing: 20) {
             MoveMenu(source: source, playHere: playHere)
             HStack(spacing: 28) {
-                if source.channel == nil {
+                if !source.isLive, source.youTube == nil {
                     audioMenu
                     subtitlesMenu
                 }

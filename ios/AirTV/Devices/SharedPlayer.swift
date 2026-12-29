@@ -31,6 +31,8 @@ final class SharedPlayer {
     /// A video that another device hands over, until it plays here.
     private var opening: Task<Void, Never>?
     private var isStarting = false
+    /// It is the video on YouTube's page that goes to the TV.
+    private var movesYouTube = false
     /// The TV that a video goes to because another device asked for it.
     private var movingTo: String?
     private let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
@@ -64,18 +66,21 @@ final class SharedPlayer {
         return session
     }
 
+    private var youTube: YouTubeHere { YouTubeHere.shared }
+
     private var isAway: Bool { UIApplication.shared.applicationState == .background }
 
     /// iOS will not freeze AirTV in the next moment.
     private var isAvailable: Bool {
         let app = AppModel.shared
         guard !app.key.isEmpty, app.settings.sharesPlayback else { return false }
-        return !isAway || player.isPlaying || player.pictureInPicture.isActive
+        return !isAway || player.isPlaying || player.pictureInPicture.isActive || youTube.isPlaying
     }
 
     // MARK: Telling the other devices
 
     private func tick() {
+        youTube.look()
         guard isAvailable else { return stop() }
         // A TV gives a profile another key when a device leaves it, and that device is let go here too.
         if keys != .own {
@@ -85,7 +90,7 @@ final class SharedPlayer {
         if listener == nil, Date.now >= retryAt { listen() }
         followMove()
         guard !trusted.isEmpty else { return }
-        let now = live?.shared ?? session?.shared(isStarting: isStarting) ?? .idle
+        let now = live?.shared ?? session?.shared(isStarting: isStarting) ?? youTube.shared ?? .idle
         var same = now
         same.position = state.position
         let isIdle = now.status == "idle"
@@ -116,7 +121,7 @@ final class SharedPlayer {
             name: ThisDevice.name, symbol: ThisDevice.symbol, volume: Double(AVAudioSession.sharedInstance().outputVolume),
             isOnScreen: UIApplication.shared.applicationState == .active, trakt: TraktStore.shared.isSignedIn,
             tvs: tv.allPaired.map { .init(id: $0.id, name: $0.name, symbol: $0.symbol) },
-            step: movingTo == nil ? nil : tv.step.map { tv.text(for: $0) } ?? "Moving", notice: notice
+            step: movingTo == nil ? nil : tv.step.map { tv.text(for: $0) } ?? (movesYouTube ? "Starting on \(tv.name)" : "Moving"), notice: notice
         )
     }
 
@@ -231,16 +236,23 @@ final class SharedPlayer {
         case "cancelMove":
             guard movingTo != nil else { return }
             movingTo = nil
-            TVModel.shared.cancelHandoff()
+            if movesYouTube { YouTubeOnTV.shared.cancel() } else { TVModel.shared.cancelHandoff() }
         case "stop":
             if command.text == "moved" { TraktStore.shared.handedOver() }
             opening?.cancel()
             isStarting = false
-            guard session != nil || live != nil else { return }
+            guard session != nil || live != nil else { return youTube.stop() }
+            log("stopped from another device, \(live == nil ? "video" : "live"), \(isAway ? "away" : "on screen"), small window \(player.pictureInPicture.isActive)")
             navigation?.show(nil)
         default:
             guard !isStarting else { return }
-            if let live { live.carryOut(command.action, text: command.text) } else { session?.carryOut(command.action, number: command.number, text: command.text) }
+            if let live {
+                live.carryOut(command.action, text: command.text)
+            } else if let session {
+                session.carryOut(command.action, number: command.number, text: command.text)
+            } else {
+                youTube.carryOut(command.action, number: command.number, text: command.text)
+            }
         }
     }
 
@@ -268,6 +280,20 @@ final class SharedPlayer {
                 }
                 guard !Task.isCancelled else { return }
                 if session.phase == .playing, !session.isClosed { started() } else { refuse(session.failureReason) }
+            }
+            return
+        }
+        if let file = YouTubeFile(file: handoff.file) {
+            guard AppModel.shared.settings.youTube else { return refuse("youtube") }
+            isStarting = false
+            navigation.showYouTube()
+            // Where the other device is by now, on this device's clock.
+            let position = { handoff.position + (handoff.playAt.map { Date.now.timeIntervalSince1970 - $0 / 1000 } ?? 0) }
+            opening = Task {
+                let plays = await youTube.open(file, at: position)
+                guard !Task.isCancelled else { return }
+                // Opening a page says nothing about how long the player needs, so the time is left out.
+                if plays { send(link, "started", Message.Started(file: handoff.file, position: position()), id: id) } else { refuse("link") }
             }
             return
         }
@@ -299,18 +325,36 @@ final class SharedPlayer {
     /// Another device wants what plays here on one of this device's TVs.
     private func moveToTV(_ id: String) {
         let tv = TVModel.shared
-        guard session != nil || live != nil, tv.step == nil || tv.step == .stayedOff, tv.allPaired.contains(where: { $0.id == id }) else {
+        let page = session == nil && live == nil ? youTube.page : nil
+        let video = youTube.video
+        guard session != nil || live != nil || page != nil && video != nil && !YouTubeOnTV.shared.isStarting, tv.step == nil || tv.step == .stayedOff, tv.allPaired.contains(where: { $0.id == id }) else {
             return say("The video cannot go to the TV at the moment.")
         }
         (movingTo, notice, tv.notice) = (id, nil, nil)
         tv.choose(id)
-        if let session { tv.handOff(session) } else if let live { tv.handOff(live) }
+        movesYouTube = page != nil
+        if let session {
+            tv.handOff(session)
+        } else if let live {
+            tv.handOff(live)
+        } else if let page, let video {
+            YouTubeOnTV.shared.play(video, from: page)
+        }
     }
 
     /// Tells the device that asked how the move to the TV ended.
     private func followMove() {
         guard let id = movingTo else { return }
         let tv = TVModel.shared
+        if movesYouTube {
+            let onTV = YouTubeOnTV.shared
+            guard !onTV.isStarting else { return }
+            movingTo = nil
+            // Without a link to YouTube's app on the TV, the video plays there too.
+            guard onTV.isPlaying || onTV.offersPairing else { return say(onTV.notice ?? "The video could not be moved.") }
+            youTube.stop()
+            return broadcast("moved", DeviceMessage.Move(tv: id))
+        }
         let isDone = switch navigation?.watching {
         case .player(let session): session.isOnTV
         case .live(let session): session.isOnTV

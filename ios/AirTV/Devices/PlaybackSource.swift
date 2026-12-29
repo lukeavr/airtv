@@ -37,6 +37,12 @@ extension PlaybackSource {
     /// The live channel that plays there.
     var channel: TwitchChannel? { state?.file.flatMap { TwitchChannel(file: $0) } }
 
+    /// The video that plays there on YouTube's own page.
+    var youTube: YouTubeFile? { state?.file.flatMap { YouTubeFile(file: $0) } }
+
+    /// Without a position or a length.
+    var isLive: Bool { channel != nil || youTube?.isLive == true }
+
     /// What plays there, by its real name when this device knows the video.
     var caption: Caption? {
         guard let state, isPlaying else { return nil }

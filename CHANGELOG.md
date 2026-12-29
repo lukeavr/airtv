@@ -1,11 +1,36 @@
 # Changelog
 
+## YouTube between iPhones and iPads (for the next build)
+
+### What changed
+
+- **iPhone and iPad:** a YouTube video or live that plays on one shows on the others, with the bar, the remote, the volume buttons and the lock screen. It can move between them, and to YouTube's app on the TV.
+- **iPhone and iPad:** holding the TV button on YouTube's page also lists the other iPhones and iPads.
+- **iPhone and iPad:** the list of the remote's wide button should no longer flash. It was made anew every second, with each report from the device that plays.
+- **iPhone and iPad:** a video that starts on another device no longer stops YouTube's page here.
+- **iPhone and iPad:** the app closed once after a Twitch stream was moved away from an iPhone. The cause is not known. A button of the lock screen that iOS reports in an unusual way could have ended the app, and no longer can. The problem report now says when another device stops a video here.
+- **Apple TV and LG TV:** no change. They play YouTube in its own app.
+
+### Files
+
+- New: `Devices/YouTubeHere.swift`
+- `Core/YouTube.swift`, `TV/YouTubePage.swift`, `YouTubeOnTV.swift`, `TVControls.swift`, `Player/NowPlaying.swift`, `Devices/SharedPlayer.swift`, `OtherDevice.swift`, `PlaybackSource.swift`, `Screens/MoveMenu.swift`, `RemoteView.swift`, `RootView.swift`, `SiteBrowser.swift`, `YouTubeControls.swift`
+
+### Test steps
+
+A140 to A143 in the functional spec.
+
+### What has not run on a device
+
+All of it. It has not been compiled with Apple's tools yet, because that needs a Mac build.
+
 ## Volume buttons, lock screen and quality for YouTube on the TV (for the next build)
 
 ### What changed
 
 - **iPhone and iPad:** while YouTube plays on the TV, the volume buttons change the TV's volume, and the video shows in Control Centre and on the lock screen with its name, place, pause and skips. This works as for AirTV's own videos.
 - **iPhone and iPad:** AirTV stays connected to YouTube on the TV while the device is locked. When YouTube ends the connection or the network is away for a moment, AirTV connects again by itself.
+- **iPhone and iPad:** the remote for a YouTube video on another iPhone or iPad can choose the quality, when YouTube's page there offers a choice.
 - **iPhone and iPad:** the remote for YouTube on the TV can choose the quality, for a TV whose YouTube app says which ones it has. If the TV does not change it, AirTV says so.
 - **Apple TV and LG TV:** no change.
 

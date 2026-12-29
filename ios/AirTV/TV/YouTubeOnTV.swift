@@ -23,7 +23,8 @@ final class YouTubeOnTV {
     private var remoteTV: String?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
-    @ObservationIgnored private var isBringingBack = false
+    /// A video from the TV or another device opens on the page, so it does not go to the TV.
+    @ObservationIgnored var isBringingBack = false
     @ObservationIgnored private var isHandingOver = false
     /// While a video goes from the page to the TV or back, the page has the sound of this device. The controls for the TV would stop it.
     var isPageInCharge: Bool { isHandingOver || isBringingBack }
@@ -384,7 +385,8 @@ final class YouTubeSource: PlaybackSource {
         }
         return Message.State(
             status: status, title: youTube.name(of: video) ?? "YouTube", folder: "YouTube", position: now.position, duration: now.duration, audio: 0,
-            subtitle: "off", tracks: .init()
+            subtitle: "off", tracks: .init(),
+            quality: youTube.qualities.isEmpty ? nil : .init(names: youTube.qualities, now: youTube.quality)
         )
     }
 
@@ -393,6 +395,7 @@ final class YouTubeSource: PlaybackSource {
         case "play": if youTube.isPaused { youTube.pauseOrPlay() }
         case "pause": if !youTube.isPaused { youTube.pauseOrPlay() }
         case "stop": youTube.stop()
+        case "quality": if case .text(let name)? = value { youTube.choose(quality: name) }
         default: break
         }
     }

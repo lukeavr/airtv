@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Beside Back on YouTube's page: starts the page's video on the TV in use, and stops it here. Holding it shows the other TVs.
+/// Beside Back on YouTube's page: starts the page's video on the TV in use, and stops it here. Holding it shows the other TVs, and this
+/// person's other iPhones and iPads.
 struct YouTubeTVButton: View {
     var web: SiteWeb
     @State private var addsTV = false
@@ -19,15 +20,22 @@ struct YouTubeTVButton: View {
                     if one.id == tv.paired?.id { Text("Connected TV") }
                 }
             }
+            ForEach(OtherDevices.shared.connected, id: \.sourceID) { device in
+                Button { device.handOff(YouTubePage(view: web.view)) } label: {
+                    Label(device.name, systemImage: device.symbol)
+                    if !device.isReady { Text("Open AirTV there first") }
+                }
+                .disabled(!device.isReady)
+            }
             Button(tv.paired == nil ? "Add a TV" : "Add another TV", systemImage: "plus") { addsTV = true }
         } label: {
-            Label("Play on TV", systemImage: "tv")
+            Label("Play on another device", systemImage: "tv")
         } primaryAction: {
             if tv.paired == nil { addsTV = true } else { play(video) }
         }
-        .disabled(video == nil || youTube.isStarting)
+        .disabled(video == nil || youTube.isStarting || OtherDevices.shared.moving != nil)
         .accessibilityValue(tv.paired == nil ? "" : tv.name)
-        .accessibilityHint("Hold for other TVs")
+        .accessibilityHint("Hold for other TVs and devices")
         .sheet(isPresented: $addsTV) { AddTVView().sheetLook() }
     }
 
@@ -52,6 +60,19 @@ struct YouTubeBar: View {
                     Text(tv.step == .waking ? "Waking \(tv.name)" : "Starting on \(tv.name)").lineLimit(1)
                     Spacer(minLength: 0)
                     Button("Cancel") { youTube.cancel() }.foregroundStyle(Color.accentLine)
+                }
+            } else if let device = OtherDevices.shared.moving {
+                bar {
+                    ProgressView()
+                    Text("Starting on \(device.name)").lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("Cancel") { device.cancelMove() }.foregroundStyle(Color.accentLine)
+                }
+            } else if let device = OtherDevices.shared.connected.first(where: { $0.notice != nil }), let notice = device.notice {
+                bar {
+                    Text(notice).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("OK") { device.clearNotice() }.foregroundStyle(Color.accentLine)
                 }
             } else if let notice = youTube.notice {
                 bar {
@@ -148,6 +169,7 @@ private struct YouTubeRemoteView: View {
                 .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
+                QualityPicker(names: youTube.qualities, now: youTube.quality) { youTube.choose(quality: $0) }
                 Button("Stop", systemImage: "stop.fill") {
                     youTube.stop()
                     dismiss()

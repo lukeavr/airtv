@@ -80,7 +80,8 @@ final class TVControls {
         let isPaused = source?.state?.status == "paused"
         if !isPaused { pausedSince = nil } else if pausedSince == nil { pausedSince = .now }
         let hasRested = pausedSince.map { Date.now.timeIntervalSince($0) > Self.pauseLimit } ?? false
-        guard let source, !PlayerModel.shared.isInUse, !hasRested else { return stop() }
+        // Without this, a video that starts on another device would stop YouTube's page here.
+        guard let source, !PlayerModel.shared.isInUse, !YouTubeHere.shared.isPlaying, !hasRested else { return stop() }
         if !isOn { start() }
         guard isOn, let state = source.state else { return }
         let place = "On \(source.name)"

@@ -98,6 +98,13 @@ final class Navigation {
         watching = new
     }
 
+    /// YouTube plays on its own page, so that page has to be on screen.
+    func showYouTube() {
+        show(nil)
+        section = .youTube
+        path = []
+    }
+
     /// The system does not show the player over an open list or question.
     var canShow: Bool {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
@@ -298,6 +305,11 @@ struct RootView: View {
             closedCover()
             return source.stop()
         }
+        if let file = source.youTube {
+            navigation.showYouTube()
+            closedCover()
+            return YouTubeHere.shared.take(file, from: source)
+        }
         guard let video = source.video, let state = source.state else { return }
         let isMoving = state.status == "playing"
         // Subtitles that were found or moved there carry on here.
@@ -313,10 +325,8 @@ struct RootView: View {
         Task { await MoveHere.finish(session, from: source, isMoving: isMoving) }
     }
 
-    /// YouTube plays on its own page, so that page has to be on screen.
     private func playYouTubeHere() {
-        navigation.section = .youTube
-        navigation.path = []
+        navigation.showYouTube()
         YouTubeOnTV.shared.playHere(on: YouTubePage(view: SiteWeb.of(.youTube).view))
     }
 

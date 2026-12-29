@@ -21,7 +21,10 @@ struct YouTubePage {
 
     struct Place {
         var video: String
+        var title: String
         var position: Double
+        /// 0 when it is not known, and for a live video.
+        var duration: Double
         var isPlaying: Bool
         var isLive: Bool
         /// An advert plays before or in the video, so `position` is the advert's.
@@ -37,6 +40,7 @@ struct YouTubePage {
           if (!video) return {};
           const data = player && player.getVideoData ? player.getVideoData() || {} : {};
           return {
+            title: String(data.title || document.title.replace(/ - YouTube$/, '')), duration: isFinite(video.duration) ? video.duration : 0,
             video: String(data.video_id || ''), position: video.currentTime || 0, playing: !video.paused && !video.ended,
             live: !!data.isLive || video.duration === Infinity, advert: !!player && player.classList.contains('ad-showing'),
           };
@@ -47,9 +51,10 @@ struct YouTubePage {
         // The page's address names the video too, should YouTube's player change.
         let video = named.isEmpty ? view.url.flatMap { YouTubeVideo($0.absoluteString)?.id } : named
         guard let video else { return nil }
+        let isLive = answer["live"] as? Bool ?? false
         return Place(
-            video: video, position: position, isPlaying: answer["playing"] as? Bool ?? false,
-            isLive: answer["live"] as? Bool ?? false, isAdvert: answer["advert"] as? Bool ?? false
+            video: video, title: answer["title"] as? String ?? "", position: position, duration: isLive ? 0 : answer["duration"] as? Double ?? 0,
+            isPlaying: answer["playing"] as? Bool ?? false, isLive: isLive, isAdvert: answer["advert"] as? Bool ?? false
         )
     }
 
@@ -74,6 +79,21 @@ struct YouTubePage {
             try? await Task.sleep(for: .milliseconds(250))
         }
         return false
+    }
+
+    func play() async { await run("if (p && p.playVideo) p.playVideo(); if (v && v.paused) { const start = v.play(); if (start) start.catch(() => {}); }") }
+
+    /// Goes on at the live moment.
+    func goLive() async {
+        await run("if (v && v.seekable.length) v.currentTime = v.seekable.end(v.seekable.length - 1);")
+        await play()
+    }
+
+    /// `p` is YouTube's player, and `v` its video.
+    private func run(_ script: String) async {
+        _ = try? await view.evaluateJavaScript(
+            "(() => { const p = document.querySelector('#movie_player'); const v = (p || document).querySelector('video'); \(script) return true; })()"
+        )
     }
 
     func seek(to position: Double) async {

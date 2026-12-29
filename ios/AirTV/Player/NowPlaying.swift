@@ -127,8 +127,12 @@ final class NowPlaying {
     private func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (MPRemoteCommandEvent) -> Void) {
         command.isEnabled = true
         let target = command.addTarget { event in
-            // The system calls this on the main thread.
-            MainActor.assumeIsolated { action(event) }
+            // The system normally calls this on the main thread. Nothing promises that, and assuming it elsewhere would end the app.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { action(event) }
+            } else {
+                DispatchQueue.main.async { action(event) }
+            }
             return .success
         }
         targets.append((command, target))

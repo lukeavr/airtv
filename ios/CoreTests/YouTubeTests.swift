@@ -78,6 +78,20 @@ struct YouTubeTests {
         #expect(YouTubeSite.safari(system: "27.0", isPad: true) == "Version/27.0 Safari/605.1.15")
     }
 
+    @Test func aVideoOnAnotherDevice() {
+        let video = YouTubeFile(id: "abcdefghi-_")
+        #expect(video.file == "youtube:abcdefghi-_")
+        #expect(YouTubeFile(file: video.file) == video)
+        let live = YouTubeFile(id: "abcdefghi-_", isLive: true)
+        #expect(YouTubeFile(file: live.file) == live)
+        for text in ["youtube:short", "youtube:abcdefghi-_:other", "youtube:abcdefghi-_:live:", "twitch:abcdefghi-_", "abcdefghi-_"] {
+            #expect(YouTubeFile(file: text) == nil)
+        }
+        // The other kinds of files do not take it for one of theirs.
+        #expect(FileID(live.file) == nil)
+        #expect(TwitchChannel(file: live.file) == nil)
+    }
+
     @Test func theTVTellsItsQualities() {
         var state = YouTubeState()
         let events = YouTubeEventReader.events(in: """
