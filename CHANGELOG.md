@@ -1,5 +1,29 @@
 # Changelog
 
+## One row of buttons, Settings and Twitch on the TVs (0.35, Apple TV 0.10, LG TV 0.16.0)
+
+### What changed
+
+- **Apple TV and LG TV:** the first page has one row of buttons: Search, Explore, YouTube, Twitch, Settings and More, with Refresh at the right end. YouTube and Twitch show when they are on in the iPhone or iPad's settings. On the LG TV, Explore has Refresh in its row too. The Apple TV shows its name in Settings, because the row needs the room.
+- **Apple TV and LG TV:** Settings has the profiles, the library shown, the Stremio addons, Twitch, and the linked iPhones and iPads with **Unlink**. More has All titles and a page for each kind. Unlinking a device and removing an addon are asked first.
+- **Apple TV and LG TV:** the Twitch button shows the live channels you follow, which play in AirTV, or opens a Twitch app. The page also has the channels that played on that TV, and a field for another channel. The choice, the account and the app belong to one profile on one TV.
+- **LG TV:** the app can be Twitch, Twitch Lite, Twitch AdFree, another one that the TV lists, or one whose app id is typed. **Apple TV:** it is Twitch's own app.
+- **iPhone and iPad:** Settings, YouTube and Twitch, has a field for a Twitch Client ID, which goes to the TVs and is in the exported settings. `online.set` also has `twitch` and `twitchClient`.
+- Signing in uses Twitch's code for devices without a keyboard, with only the right to read which channels are followed. The sign-in stays on the TV: in the Keychain on the Apple TV, and in AirTV's own database on the LG TV, like the other keys.
+
+### Files
+
+- `AppleTV/SettingsScreens.swift`, `TwitchAccount.swift`, `LibraryScreens.swift`, `Style.swift`, `Hub.swift`, `HomeOnTV.swift`, `Core/Twitch.swift`, `Screens/SettingsView.swift`
+- `tv/app/src/library.ts`, `tv/service/src/twitchaccount.ts`, `hub.ts`, `home.ts`, `shared/twitch.ts`
+
+### Test steps
+
+A147 to A151 in the functional spec.
+
+### What has not run on a device
+
+All of it. Whether LG lets AirTV list the TV's apps, and whether Twitch's app on the Apple TV opens from AirTV, is only known after a test. Neither has a documented answer.
+
 ## YouTube's desktop site and picture in picture (0.35)
 
 ### What changed

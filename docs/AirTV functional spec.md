@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.5 (1.0 approved)**
+**Version 15.6 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.5 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.6 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -283,7 +283,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
 - **Lists arrive 20 titles at a time** as you scroll. If The Movie Database does not answer, the list says so and offers **Try again**.
 - **Providers** is a button beside Movies and TV shows on the iPad, iPhone and TV. It lists Netflix, Prime Video, Apple TV, Disney+, BBC, Showmax, M-Net, HBO, Channel 4, ITV, Paramount+, Hulu, Peacock and Crunchyroll, and opens a page for one of them, where the provider can be changed. TV shows are those the provider showed first. Movies are those that stream there in South Africa (Netflix, Prime Video, Apple TV, Disney+ and Crunchyroll), or those made by its film company (BBC, HBO and Channel 4); the other providers have only TV shows. A line on the page says which, and names JustWatch where its data is used. The other filters work on top, and Clear keeps the provider.
-- **On the TV,** Explore, Search and Refresh are buttons at the top of the library and of Explore. The TV asks The Movie Database itself. Search opens the TV’s keyboard; OK moves to the results. The TV has no trailers. Explore and Search are hidden until the key arrives with the library. Explore has a Library button beside Search, which returns to the library.
+- **On the TV,** Search and Explore are the first buttons in the row at the top of the library, and Refresh is at its right end. The TV asks The Movie Database itself. Search opens the TV’s keyboard; OK moves to the results. The TV has no trailers. Explore and Search are hidden until the key arrives with the library. Explore has a Library button beside Search, which returns to the library.
 - **Lists are fetched again** each time you open Explore on the iPad and iPhone, after 3 hours on the TV, and when **Refresh** is pressed on the TV’s Explore page. Refresh clears the lists the TV fetched and asks for them again.
 
 ### The library on the TV
@@ -303,7 +303,7 @@ Stremio addons are a read-only way to find a stream for a title that is not in T
 ### Adding and removing
 
 - **iPad and iPhone:** Settings has a **Stremio addons** row, with the addons’ names or “None added”, and **Manage Stremio addons**. The page has a field for an addon’s address and **Add addon**. Each addon shows its name, its host, **Test** and **Remove**.
-- **TV:** Ready has a **Stremio addons** button. Its page lists the same addons with **Test** and **Remove**, and has the same field and **Add addon**.
+- **TV:** Settings has **Stremio addons**. Its page lists the same addons with **Test** and **Remove**, and has the same field and **Add addon**.
 - **An address** is an `http` or `https` address. `manifest.json` and a trailing slash are removed before it is kept.
 - **Adding** fetches the addon’s manifest and keeps the addon’s own name. **Testing** fetches it again and shows the name, or why it did not answer. **Remove** asks first on the iPad and iPhone.
 - **Where they are kept:** the addresses and names are in the iPad’s Keychain, and in the TV’s database.
@@ -743,13 +743,16 @@ The TV app draws the screens and plays the video. The background service handles
 
 | Screen | Contents and behaviour |
 | --- | --- |
-| Ready | Explore, Search and Stremio addons at the top, then rows for Continue Watching, Recently added, TV shows, Movies and Other videos. All titles opens the whole library. Each row shows 24 titles. View all, beside the heading and at the end of the row, opens every title with the same filters as on the iPad. Up reaches the button beside the heading, and Down goes past it. Long names wrap below the picture. Continue Watching leaves out videos that are not in the library. OK opens a title’s page, or plays from Continue Watching with a link the TV requests itself. While AirTV opens, only its icon shows, large. Without a library: “Ready to play”, a hint and the Continue Watching cards. |
+| Ready | One row of buttons: Search, Explore, YouTube, Twitch, Settings, More, and Refresh at the right end. More has All titles and a page for each kind. Then rows for Continue Watching, Recently added, TV shows, Movies and Other videos. Each row shows 24 titles. View all, beside the heading and at the end of the row, opens every title with the same filters as on the iPad. Up reaches the button beside the heading, and Down goes past it. Long names wrap below the picture. Continue Watching leaves out videos that are not in the library. OK opens a title’s page, or plays from Continue Watching with a link the TV requests itself. While AirTV opens, only its icon shows, large. Without a library: “Ready to play”, a hint and the Continue Watching cards. |
 | Pairing | The six-digit code and **Cancel**. It closes when pairing finishes or the code expires. |
 | Player | Full-screen video with a panel showing the title, “Continued from \<device name>”, position, audio, subtitles and pause |
 | Play next | Shown at the end when there is a next video: **Play next** and **Back**. It returns to Ready after 5 minutes. |
 | Error | One sentence with **Try again** and **Back** |
 | Title | Picture, year, age rating, score, genres, description and up to 6 actors. Play or Resume, From the beginning and Choose a file. A title that is not in TorBox has **Play** in place of “Not in TorBox” when addons are added, as do its episodes; Play comes first and Back is on its right. Shows add every season and episode, from TorBox and The Movie Database, opening at the current one; an episode not in TorBox opens the stream list. A separate Specials section lists every Special, with a length filter beside the season buttons. Episode cards show the first release date below the runtime. Back returns to the same place in the library. |
-| Stremio addons | The addons kept on the TV, each with its name, host, Test and Remove. A field and Add addon add one here too. Back returns to Ready. |
+| Stremio addons | The addons kept on the TV, each with its name, host, Test and Remove. A field and Add addon add one here too. Remove is asked first. Back returns to Settings. |
+| Settings | For the profile on the screen: Profiles, Library, Stremio addons, Twitch, and the linked iPhones and iPads with **Unlink**, which is asked first. Unlinking the last one removes the library, addons and sign-ins from the TV |
+| Twitch | Live channels you follow, with picture, game, number of viewers and title; channels that played on this TV; and a field for another channel. They play in AirTV |
+| Twitch settings | What the Twitch button opens: the live channels or a Twitch app. On the LG TV the app is chosen from a list or by app id. Signing in shows a code for twitch.tv/activate, with the Client ID from the iPhone or iPad |
 | Adding | The title and “Adding to Torbox, please wait.” while a chosen stream is added to TorBox. |
 
 ### Remote buttons
@@ -1098,6 +1101,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A144 | On YouTube’s page, play a video and tap More, Desktop site, close AirTV fully and open it, then tap More, Mobile site | The page changes each time and the video goes on from its place. The choice is still there after AirTV was closed |
 | A145 | With the desktop site on, hand a video to the TV, control it from another device, choose its quality, use full screen, and play a Short | All work as on the mobile site, and the page stops after it was handed over |
 | A146 | Tap Picture in picture on a playing video, then go to the Home Screen. Also hand such a video to the TV | The small window plays on. It closes once the TV has the video |
+| A147 | With YouTube and Twitch on, open the first page of each TV | One row: Search, Explore, YouTube, Twitch, Settings, More, and Refresh at the right end |
+| A148 | In the TV's Settings, unlink one of two devices, first with Cancel | Cancel changes nothing. After Unlink, that device can no longer use the TV, and the other one still can |
+| A149 | Remove an addon in the TV's Settings | It is asked first, and the addon also goes from the linked devices |
+| A150 | Add the Client ID on the iPhone, then sign in on each TV in Settings, Twitch | A code shows. After entering it at twitch.tv/activate, the Twitch button shows the followed channels that are live, and one plays |
+| A151 | Let the Twitch button open the app, on the LG TV also with a typed app id | That app opens. If it is not installed, AirTV says so |
 
 ## Version history
 
@@ -1105,6 +1113,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs. A147 to A151 added. | Your notes on build 0.34 |
 | 15.5 | 29 Dec 2026 | YouTube’s desktop site and a button for picture in picture on YouTube’s page. A144 to A146 added. | Your notes on build 0.34 |
 | 15.4 | 29 Dec 2026 | iPhones and iPads control each other’s YouTube page, and move its video. A140 to A143 added. | Your notes on build 0.34 |
 | 15.3 | 29 Dec 2026 | Exporting and importing settings on the iPad and iPhone, as a text file that can be edited. A135 to A139 added. Less space below the filters of Explore. A larger title in the middle of the stream list. | You asked for it, and for a file that you can edit |
