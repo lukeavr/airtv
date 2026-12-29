@@ -316,7 +316,7 @@ final class PlayerSession: Identifiable {
         nextEpisode = nil
         nextStreams = nil
         nextProblem = nil
-        open(at: app.positions.start(of: next.id))
+        open(at: home.titles.start(of: next))
     }
 
     /// The next episode from the library when it has it, otherwise the addon streams to choose from.

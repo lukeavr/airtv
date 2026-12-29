@@ -26,6 +26,18 @@ export function bestFirst(a: StreamOffer, b: StreamOffer): number {
   return Number(!!a.waits) - Number(!!b.waits) || rank(a) - rank(b) || (b.seeders ?? -1) - (a.seeders ?? -1) || (b.size ?? 0) - (a.size ?? 0);
 }
 
+/** Seconds that another source of the same movie or episode starts earlier, because its opening can have another length. */
+const OTHER_SOURCE = 10;
+
+/**
+ * Where a file starts: the place where its movie or episode was left, or the beginning when that has been watched. `record` is the newest
+ * one of all its sources, and `from` the file that made it. The iPad has the same rule in Positions.swift.
+ */
+export function startOf(file: string, record: { position: number; watched: boolean } | undefined, from: string | undefined): number {
+  if (!record || record.watched) return 0;
+  return from === file ? record.position : Math.max(0, record.position - OTHER_SOURCE);
+}
+
 /** A movie or episode that plays through an addon's own link. */
 export interface LinkedItem {
   kind: 'movie' | 'show';

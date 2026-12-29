@@ -1,6 +1,6 @@
 import type { About, Card, ExploreQuery, LibrarySource, NextCard, StreamFilter } from '../../../shared/internal';
 import type { FileRef, Profile, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
-import { bestFirst, languageLine, linkedItem, SERVICES } from '../../../shared/streams';
+import { bestFirst, languageLine, linkedItem, SERVICES, startOf } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
@@ -1110,7 +1110,15 @@ export class LibraryScreens {
   private stopContinuing(title: Title): void {
     const show = Number(/^show:(\d+)/.exec(title.id)?.[1]);
     if (show) void call(`${SERVICE}/hideNext`, { show });
-    this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false);
+    const id = title.id.replace(/@\d+$/, '');
+    // Also what played through an addon's own link, so that an older episode does not take its place.
+    const links = Object.keys(this.titles.watched)
+      .filter((file) => {
+        const item = linkedItem(file);
+        return item && `${item.kind}:${item.number}` === id;
+      })
+      .map((file) => ({ ...(title.files[0] ?? {}), file, title: this.cards.find((card) => card.file === file)?.title ?? title.name }) as TitleFile);
+    this.markFiles(title, title.files.concat(links).filter((other) => this.isStarted(other)), false);
   }
 
   /** A title that plays through an addon's own link, as the library, Explore or The Movie Database know it. */
@@ -1161,7 +1169,7 @@ export class LibraryScreens {
         }),
         this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
         this.item('Mark as watched', () => mark(true)),
-        this.item('Remove from Continue Watching', () => mark(false)),
+        this.item('Remove from Continue Watching', () => this.stopContinuing(title)),
       ].filter(Boolean) as HTMLElement[]));
   }
 
@@ -1379,8 +1387,8 @@ export class LibraryScreens {
 
   private start(title: Title, file: TitleFile, position?: number, place?: Place): void {
     if (position === undefined && title.kind !== 'folder') {
-      const record = this.titles.record(title, place ?? (file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] }));
-      position = record && !record.watched ? record.position : 0;
+      const last = this.titles.latest(title, place ?? (file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] }));
+      position = startOf(file.file, this.titles.watched[last ?? ''], last);
     }
     this.play({ file: file.file, title: this.fullName(title, file), folder: title.name, position, srt: file.srt, next: this.titles.following(file.file) });
   }

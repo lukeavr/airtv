@@ -106,7 +106,7 @@ final class Navigation {
 
     func play(_ video: Video, from position: Double? = nil) {
         let app = AppModel.shared
-        let position = position ?? app.positions.start(of: video.id)
+        let position = position ?? TitleStore.shared.start(of: video)
         if app.usesMobileData, UIDevice.current.userInterfaceIdiom == .phone {
             switch app.settings.mobileData {
             case .ask:
@@ -161,7 +161,7 @@ final class Navigation {
 
     /// Plays one file of a title from where that title was left, even when another file was used then.
     func play(_ card: TitleCard, _ video: Video, season: Int?, episode: Int?) {
-        play(video, from: card.start(season: season, episode: episode, AppModel.shared.positions))
+        play(video, from: card.start(of: video.id, season: season, episode: episode, AppModel.shared.positions))
     }
 
     func answer(allow: Bool) {

@@ -37,7 +37,7 @@ final class TVPlayback {
     /// Plays a video that was chosen here.
     func play(_ video: Video, from position: Double? = nil) {
         origin = nil
-        begin(PlayerSession(video, from: position ?? AppModel.shared.positions.start(of: video.id), paused: true)) { true }
+        begin(PlayerSession(video, from: position ?? TitleStore.shared.start(of: video), paused: true)) { true }
     }
 
     /// Carries on with a video from an iPad or iPhone, from the moment it gets there.

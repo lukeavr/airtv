@@ -453,6 +453,27 @@ final class TitleStore {
 
     func place(of video: Video) -> TitleCard.Place? { video.id.linkedPlace ?? catalogue.entry(for: video.id)?.place }
 
+    /// Where a video carries on. The place belongs to the movie or episode, so it is kept when it plays from another file or addon.
+    func start(of video: Video) -> Double {
+        let (positions, stremio) = (home.app.positions, home.stremio)
+        var others: [FileID] = []
+        let entry = catalogue.entry(for: video.id)
+        if let card = catalogue.card(for: video.id), !card.isCollection {
+            others += card.versions(season: entry?.season, episode: entry?.episodes.first).map(\.id)
+        }
+        // What the library could not match is still known by the addon it came from.
+        let source = stremio.source(of: video.id)
+        if let title = video.id.linkedTitle ?? source.flatMap({ TitleID($0.id) }) ?? card(of: video)?.summary?.id {
+            let place = place(of: video) ?? source?.place
+            if title.kind == .movie || place != nil {
+                others.append(FileID(linked: title, place))
+                others += stremio.files(of: title, place)
+                others += catalogue.cards.first { $0.id == title.description && !$0.isCollection }?.versions(season: place?.season, episode: place?.episode).map(\.id) ?? []
+            }
+        }
+        return positions.start(of: video.id, or: others)
+    }
+
     /// Looks up a show that is not in the library, so that its page can open and its picture shows.
     @discardableResult
     func learn(_ id: TitleID) async -> TitleSummary? {

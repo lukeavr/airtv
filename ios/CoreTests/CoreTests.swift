@@ -173,9 +173,27 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(first)
         let older = positions.put(record("torrent:1:1", 50, changed: 4))
         #expect(!older)
-        #expect(positions.start(of: FileID("torrent:1:1")!) == 100)
+        #expect(positions.start(of: FileID("torrent:1:1")!, or: []) == 100)
         positions.put(record("torrent:1:1", 950, changed: 6, watched: true))
-        #expect(positions.start(of: FileID("torrent:1:1")!) == 0)
+        #expect(positions.start(of: FileID("torrent:1:1")!, or: []) == 0)
+    }
+
+    @Test func anotherSourceCarriesOn() throws {
+        var positions = Positions()
+        let (file, link) = (FileID("torrent:1:1")!, FileID("link:15:200013")!)
+        positions.put(record("torrent:1:1", 300, changed: 5))
+        // Another source starts a little earlier, the same one exactly.
+        #expect(positions.start(of: link, or: [file]) == 290)
+        #expect(positions.start(of: file, or: [link]) == 300)
+        positions.put(record("link:15:200013", 600, changed: 6))
+        #expect(positions.start(of: file, or: [link]) == 590)
+        #expect(positions.start(of: FileID("torrent:2:1")!, or: [file, link]) == 590)
+        // The title is known again after AirTV has been closed.
+        #expect(try JSONDecoder().decode(Positions.self, from: JSONEncoder().encode(positions)).linked == [15])
+        positions.put(record("link:15:200013", 950, changed: 7, watched: true))
+        #expect(positions.start(of: file, or: [link]) == 0)
+        positions.put(record("torrent:1:1", 4, changed: 8))
+        #expect(positions.start(of: link, or: [file]) == 0)
     }
 
     @Test func continueWatching() {

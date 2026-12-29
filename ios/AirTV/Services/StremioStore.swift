@@ -79,6 +79,8 @@ final class StremioStore {
         /// The name of the video's file, when the addon says it.
         var fileName: String? = nil
 
+        var place: TitleCard.Place? { season.flatMap { season in episode.map { .init(season: season, episode: $0) } } }
+
         var showPlace: ShowPlace? {
             guard let id = TitleID(id), id.kind == .show, let season, let episode else { return nil }
             return ShowPlace(show: id.number, season: season, episodes: [episode])
@@ -86,6 +88,11 @@ final class StremioStore {
     }
 
     func source(of file: FileID) -> Source? { sources[file.description] }
+
+    /// Every file that an addon gave for this movie or episode.
+    func files(of title: TitleID, _ place: TitleCard.Place?) -> [FileID] {
+        sources.filter { $0.value.id == title.description && (title.kind == .movie || $0.value.place == place) }.keys.compactMap { FileID($0) }
+    }
 
     /// The addon that the show's last video from an addon came from, so that its next episode can come from there too.
     func provider(for show: TitleID) -> String? {

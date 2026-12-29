@@ -318,13 +318,16 @@ private struct FrostedTopBar: ViewModifier {
 
     var depth: FrostDepth
     var isShown = true
+    /// Less than nothing ends the frosting above the end of the system's bar.
+    var extra = Self.extra
 
     func body(content: Content) -> some View {
         content.safeAreaBar(edge: .top, spacing: 0) {
-            Color.clear.frame(height: isShown ? Self.extra : 0).frame(maxWidth: .infinity)
+            Color.clear.frame(height: isShown ? max(0, extra) : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
                         Rectangle().fill(Appearance.shared.bar(depth))
+                            .padding(.bottom, max(0, -extra))
                             .ignoresSafeArea(edges: [.top, .horizontal])
                             .onCard()
                     }
@@ -390,8 +393,9 @@ extension View {
 
     /// The background of a page that opens from a place, or of a sheet.
     /// The bar with its title and buttons gets the same frosting as that of the places.
-    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true) -> some View {
-        modifier(FrostedTopBar(depth: .page, isShown: hasBar)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
+    /// `frostingEnd` is how far below the system's bar its frosting ends, for a page that does not take the usual distance.
+    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true, frostingEnd: CGFloat? = nil) -> some View {
+        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
     }
 
     /// The background of the list of Settings.

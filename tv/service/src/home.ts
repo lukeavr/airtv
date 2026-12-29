@@ -1,10 +1,11 @@
 import { randomBytes } from 'crypto';
-import type { Appearance, Online, Profile } from '../../../shared/protocol';
-import { Library } from './library';
+import type { Appearance, Online, Profile, StreamSource } from '../../../shared/protocol';
+import { linkedItem, startOf } from '../../../shared/streams';
+import { itemOf, Library } from './library';
 import { LocalLibrary } from './local';
 import { Positions } from './positions';
 import { type Config, FIRST, ProfileStore, type Settings, type Store, type StoredProfile } from './store';
-import type { Trakt } from './trakt';
+import type { Item, Trakt } from './trakt';
 import { UpNext } from './upnext';
 
 export const MAX_PROFILES = 8;
@@ -22,6 +23,14 @@ export function newProfile(others: StoredProfile[], name: string, id: string): S
   while (others.some((other) => other.name === `Profile ${number}`)) number += 1;
   const colour = COLOURS.find((one) => !others.some((other) => other.colour === one)) ?? COLOURS[others.length % COLOURS.length];
   return { id, name: name || `Profile ${number}`, colour, group: newGroup() };
+}
+
+/** The movie or episode that the ID of an addon's own link says. */
+function linkOf(file: string): Item | undefined {
+  const item = linkedItem(file);
+  if (!item) return undefined;
+  const { kind, number, season, episode } = item;
+  return { kind, number, season, episodes: kind === 'show' ? [episode!] : [] };
 }
 
 /** Everything on this TV that belongs to one profile. */
@@ -65,6 +74,19 @@ export class Home {
     if (this.isRemoved) return;
     if (this.isFirst) this.saveConfig();
     else void this.store.save('settings', this.settings);
+  }
+
+  /** Where a video carries on. The place belongs to the movie or episode, so it is kept when it plays from another file or addon. */
+  start(file: string, source?: StreamSource): number {
+    const { positions, library, settings } = this;
+    const itemIn = (other: string) => library.item(other) ?? itemOf(settings.sources?.[other]) ?? linkOf(other);
+    const item = library.item(file) ?? itemOf(source) ?? itemIn(file);
+    const same = (other?: Item) => !!item && !!other && other.kind === item.kind && other.number === item.number &&
+      other.season === item.season && other.episodes[0] === item.episodes[0];
+    const newest = Object.entries(positions.all())
+      .filter(([other]) => other === file || same(itemIn(other)))
+      .sort(([, a], [, b]) => b.changed - a.changed)[0];
+    return startOf(file, newest?.[1], newest?.[0]);
   }
 
   /** Without a device, a profile keeps no sign-ins. */

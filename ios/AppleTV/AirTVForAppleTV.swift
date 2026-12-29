@@ -97,7 +97,7 @@ final class TVNavigation {
     func play(_ card: TitleCard, season: Int? = nil, episode: Int? = nil) {
         let positions = AppModel.shared.positions
         guard let video = card.version(season: season, episode: episode, positions) else { return }
-        TVPlayback.shared.play(video, from: card.start(season: season, episode: episode, positions))
+        TVPlayback.shared.play(video, from: card.start(of: video.id, season: season, episode: episode, positions))
     }
 }
 

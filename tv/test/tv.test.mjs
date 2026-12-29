@@ -311,7 +311,7 @@ test('the library arrives in parts, and playing a show starts where it was left'
   await tv.key('Enter');
   const state = await ipad.next('state', playing);
   assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
-  assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
+  assert.ok(Math.abs(state.position - 110) < 5, 'another file carries on from the same place, a little earlier');
 
   // Back closes the panel, then returns to the show.
   await tv.tvKey(461);
@@ -1105,6 +1105,28 @@ test('streams appear as each addon answers, the filters stay for the next title,
   await until('the card to go', async () => !(await ids('.library')).includes('continue:link:1206:0'));
   ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }] });
   await until('one addon', async () => (await ipad.hello()).body.stremio?.length === 1);
+});
+
+test('a movie or episode keeps its place when it plays from another source', async () => {
+  const now = Date.now() + 500000;
+  const record = (file, position, changed, watched = false) => ({ file, title: 'Sea Life', folder: 'Sea Life', position, duration: 600, watched, changed, device: 'iPad' });
+  const start = async (file, source) => (await tv.call('open', { file, source })).handoff.position;
+  const source = { id: 'show:7', name: 'Sea Life', kind: 'show', season: 1, episode: 2, provider: 'Other Addon' };
+  // From an addon's own link to the file in TorBox, a little earlier.
+  ipad.send('positions', { records: [record('link:15:100002', 300, now)] });
+  await until('the place', async () => (await tv.call('watched')).watched['link:15:100002']?.position === 300);
+  assert.equal(await start('torrent:7:2'), 290);
+  // From there to a torrent of another addon, which the library does not know.
+  ipad.send('positions', { records: [record('torrent:7:2', 400, now + 1)] });
+  await until('the place', async () => (await tv.call('watched')).watched['torrent:7:2']?.position === 400);
+  assert.equal(await start('torrent:7:2'), 400, 'the same source starts exactly there');
+  assert.equal(await start('torrent:99:1', source), 390);
+  assert.equal(await start('torrent:99:1', { ...source, episode: 1 }) === 390, false, 'another episode has its own place');
+  // Once it was watched to the end anywhere, it starts at the beginning.
+  ipad.send('positions', { records: [record('link:15:100002', 590, now + 2, true)] });
+  await until('the mark', async () => (await tv.call('watched')).watched['link:15:100002']?.watched);
+  assert.equal(await start('torrent:7:2'), 0);
+  ipad.send('control', { action: 'stop' });
 });
 
 test('a bad addon address is refused, and an unknown one does not answer with its name', async () => {

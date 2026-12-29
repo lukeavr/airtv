@@ -166,7 +166,7 @@ private struct FileRow: View {
         let isWatched = app.positions[video.id]?.watched == true
         Button {
             // Another file of the same episode carries on from the same place. The videos of a folder each have their own.
-            play(video, card.isCollection ? app.positions.start(of: video.id) : card.start(season: entry?.season, episode: entry?.episodes.first, app.positions))
+            play(video, card.isCollection ? TitleStore.shared.start(of: video) : card.start(of: video.id, season: entry?.season, episode: entry?.episodes.first, app.positions))
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(video.fileName).font(.headline).lineLimit(3)

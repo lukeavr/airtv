@@ -8,9 +8,9 @@ extension TitleCard {
         kind == .show && !isCollection ? current(positions) : nil
     }
 
-    /// Where a movie or an episode carries on, whichever of its files was used before.
-    func start(season: Int?, episode: Int?, _ positions: Positions) -> Double {
-        record(season: season, episode: episode, positions).map { $0.watched ? 0 : $0.position } ?? 0
+    /// Where this file of a movie or an episode carries on, whichever source was used before.
+    func start(of file: FileID, season: Int?, episode: Int?, _ positions: Positions) -> Double {
+        positions.start(of: file, record(season: season, episode: episode, positions))
     }
 
     /// What the menu calls marking this. `state` is `watched` or `unwatched`.

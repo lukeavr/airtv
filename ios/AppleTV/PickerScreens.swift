@@ -33,7 +33,7 @@ struct FilesScreen: View {
             let entry = TitleStore.shared.catalogue.entry(for: video.id)
             Button {
                 // Another file of the same episode carries on from the same place.
-                TVPlayback.shared.play(video, from: card.start(season: entry?.season, episode: entry?.episodes.first, app.positions))
+                TVPlayback.shared.play(video, from: card.start(of: video.id, season: entry?.season, episode: entry?.episodes.first, app.positions))
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(video.fileName).font(.system(size: 32, weight: .semibold)).lineLimit(2)

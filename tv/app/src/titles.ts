@@ -53,12 +53,33 @@ export class Titles {
     return title.files.filter((file) => file.season === place.season && file.episodes?.includes(place.episode));
   }
 
-  /** The newest record among all versions, so that another version carries on from the same place. */
+  /** The ID that the movie or episode has when it plays through an addon's own link. */
+  private linkOf(title: Title, place?: Place): string | undefined {
+    // Seasons of other years on a card of their own are not the show that was found.
+    const [, kind, number] = /^(movie|show):(\d+)$/.exec(title.id) ?? [];
+    if (!number || (kind === 'show') !== !!place) return undefined;
+    return linkFile({ kind: kind as 'movie' | 'show', number: Number(number), ...place });
+  }
+
+  /** The source that was watched last, also an addon's own link, so that another source carries on from the same place. */
+  latest(title: Title, place?: Place): string | undefined {
+    const files: (string | undefined)[] = this.versions(title, place).map(({ file }) => file);
+    return files
+      .concat(this.linkOf(title, place))
+      .filter((file) => file && this.watched[file])
+      .sort((a, b) => this.watched[b!].changed - this.watched[a!].changed)[0];
+  }
+
   record(title: Title, place?: Place): Watched | undefined {
-    return this.versions(title, place)
-      .map(({ file }) => this.watched[file])
-      .filter(Boolean)
-      .sort((a, b) => b.changed - a.changed)[0];
+    return this.watched[this.latest(title, place) ?? ''];
+  }
+
+  /** What counts for a file that a mark is meant for: its own record, or a newer one from an addon's link. */
+  private recordOf(title: Title, file: TitleFile, episode?: number): Watched | undefined {
+    const own = this.watched[file.file];
+    const place = file.season === undefined || !file.episodes?.length ? undefined : { season: file.season, episode: episode ?? file.episodes[0] };
+    const link = this.watched[this.linkOf(title, place) ?? ''];
+    return own && (!link || own.changed >= link.changed) ? own : link;
   }
 
   /** The version watched last, or the largest. */
@@ -72,12 +93,14 @@ export class Titles {
   current(title: Title): Place | undefined {
     const places = this.places(title);
     const latest = title.files
-      .filter(({ file, episodes }) => this.watched[file] && episodes?.length)
-      .sort((a, b) => this.watched[b.file].changed - this.watched[a.file].changed)[0];
+      .filter(({ episodes }) => episodes?.length)
+      .map((file) => ({ file, last: file.episodes![file.episodes!.length - 1] }))
+      .map(({ file, last }) => ({ file, last, record: this.recordOf(title, file, last) }))
+      .filter(({ record }) => record)
+      .sort((a, b) => b.record!.changed - a.record!.changed)[0];
     if (!latest) return places[0];
-    const last = latest.episodes![latest.episodes!.length - 1];
-    const at = places.findIndex(({ season, episode }) => season === latest.season && episode === last);
-    return places[this.watched[latest.file].watched && at + 1 < places.length ? at + 1 : at];
+    const at = places.findIndex(({ season, episode }) => season === latest.file.season && episode === latest.last);
+    return places[latest.record!.watched && at + 1 < places.length ? at + 1 : at];
   }
 
   /** Every episode in order. */
@@ -104,20 +127,20 @@ export class Titles {
 
   isWatched(title: Title, range: Range): boolean {
     const files = this.range(title, range);
-    return files.length > 0 && files.every(({ file }) => this.watched[file]?.watched);
+    return files.length > 0 && files.every((file) => this.recordOf(title, file)?.watched);
   }
 
   /** Everything has been watched. This is asked for every poster on the screen, so it goes through the files only once. */
   isDone(title: Title): boolean {
     const { watched } = this;
-    if (!title.files.some(({ file }) => watched[file]?.watched)) return false;
+    if (!title.files.some((file) => watched[file.file]?.watched || this.recordOf(title, file)?.watched)) return false;
     if (title.kind === 'folder') return title.files.every(({ file }) => watched[file]?.watched);
     if (title.kind === 'movie') return !!this.record(title)?.watched;
     const newest = new Map<string, Watched | undefined>();
-    for (const { file, season, episodes } of title.files) {
-      for (const episode of episodes ?? []) {
-        const place = `${season}:${episode}`;
-        const [old, record] = [newest.get(place), watched[file]];
+    for (const file of title.files) {
+      for (const episode of file.episodes ?? []) {
+        const place = `${file.season}:${episode}`;
+        const [old, record] = [newest.get(place), this.recordOf(title, file, episode)];
         newest.set(place, old && (!record || old.changed >= record.changed) ? old : record);
       }
     }
@@ -126,14 +149,17 @@ export class Titles {
 
   /** Not watched to the end, but some of it was. */
   isUnderWay(title: Title): boolean {
-    return !this.isDone(title) && title.files.some(({ file }) => this.watched[file] && (this.watched[file].watched || this.watched[file].position >= 1 || this.watched[file].next));
+    return !this.isDone(title) && title.files.map((file) => this.recordOf(title, file)).some((record) => record && (record.watched || record.position >= 1 || record.next));
   }
 
-  private isStarted = ({ file }: TitleFile): boolean => !!this.watched[file] && (this.watched[file].watched || this.watched[file].position > 0 || !!this.watched[file].next);
+  private isStarted(title: Title, file: TitleFile): boolean {
+    const record = this.recordOf(title, file);
+    return !!record && (record.watched || record.position > 0 || !!record.next);
+  }
 
   /** Some of it has been watched, or started. */
   hasStarted(title: Title, range: Range): boolean {
-    return this.range(title, range).some(this.isStarted);
+    return this.range(title, range).some((file) => this.isStarted(title, file));
   }
 
   /** The last episode of a season, or the episode itself, when there are others before it. */
@@ -152,8 +178,8 @@ export class Titles {
    */
   toMark(title: Title, range: Range, watched: boolean): TitleFile[] {
     const files = this.range(title, range);
-    if (!watched) return files.filter(this.isStarted).reverse();
-    return files.filter((file, index) => !this.watched[file.file]?.watched || index === files.length - 1);
+    if (!watched) return files.filter((file) => this.isStarted(title, file)).reverse();
+    return files.filter((file, index) => !this.recordOf(title, file)?.watched || index === files.length - 1);
   }
 
   isEpisode(file: string): boolean {
@@ -263,6 +289,9 @@ export class Titles {
     return cards.filter((card) => {
       const known = this.of(card.file);
       const id = this.identity(card.file)?.id;
+      const item = linkedItem(card.file);
+      const other = item && this.get(id!);
+      if (other && this.latest(other, item!.kind === 'show' ? { season: item!.season!, episode: item!.episode! } : undefined) !== card.file) return false;
       if (!known) {
         // Once there is a library, a video outside it can no longer be played, or was only a test. An addon's link still can.
         if (!id) return !this.list.length;

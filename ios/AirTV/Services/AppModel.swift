@@ -304,15 +304,23 @@ final class AppModel {
     /// A next episode that has been watched before keeps its mark.
     func removeFromContinueWatching(_ video: Video) {
         if let show = home.titles.catalogue.showPlace(of: video.id)?.show ?? home.stremio.source(of: video.id)?.showPlace?.show { hideNext(show) }
-        let card = home.titles.catalogue.card(for: video.id)
-        let all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
+        let title = video.id.linkedTitle
+        let card = title.map { home.titles.catalogue.card($0.description) } ?? home.titles.catalogue.card(for: video.id)
+        var all = card.map { !$0.isCollection ? $0.entries.map(\.video) : [video] } ?? [video]
+        all += links(of: title ?? card.flatMap { $0.isCollection ? nil : $0.summary?.id })
         mark(all.filter { video in positions[video.id].map { !$0.watched && ($0.position > 0 || $0.next == true) } ?? false }, watched: false)
+    }
+
+    /// The title's movie or episodes that played through an addon's own link.
+    private func links(of title: TitleID?) -> [Video] {
+        guard let title else { return [] }
+        return home.stremio.videos.values.filter { $0.id.linkedTitle == title }
     }
 
     /// The same for a next episode that is not in the library.
     func removeFromContinueWatching(_ next: UpNextEpisode) {
         hideNext(next.show)
-        let all = home.titles.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }.flatMap(\.entries).map(\.video)
+        let all = home.titles.catalogue.cards.filter { !$0.isCollection && $0.summary?.id == next.title }.flatMap(\.entries).map(\.video) + links(of: next.title)
         let started = all.filter { video in positions[video.id].map { !$0.watched && $0.position > 0 } ?? false }
         if !started.isEmpty { mark(started, watched: false) }
     }

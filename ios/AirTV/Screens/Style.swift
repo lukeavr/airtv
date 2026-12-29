@@ -10,8 +10,8 @@ extension View {
 
     /// The look that the lists of streams and of TorBox files share. The colour is set in full, because a sheet can take over white text from the
     /// page that opened it.
-    func pickerPage() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).pageBackground()
+    func pickerPage(frostingEnd: CGFloat? = nil) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.primary).pageBackground(frostingEnd: frostingEnd)
     }
 
     /// Opens at full height on the iPhone and the iPad.
