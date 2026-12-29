@@ -46,6 +46,23 @@ struct YouTubeVideo: Equatable, Sendable {
     }
 }
 
+/// A YouTube video that plays on YouTube's page on another iPhone or iPad, or is handed to it. In the messages between them it takes the place
+/// of a file's ID, such as `youtube:<id>`, or `youtube:<id>:live` for a live one, which has no position.
+struct YouTubeFile: Equatable, Sendable {
+    var id: String
+    var isLive = false
+
+    init(id: String, isLive: Bool = false) { (self.id, self.isLive) = (id, isLive) }
+
+    init?(file: String) {
+        let parts = file.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2 || parts.count == 3 && parts[2] == "live", parts[0] == "youtube", YouTubeVideo.isID(parts[1]) else { return nil }
+        self.init(id: parts[1], isLive: parts.count == 3)
+    }
+
+    var file: String { "youtube:\(id)" + (isLive ? ":live" : "") }
+}
+
 /// One message from YouTube's remote connection, such as `nowPlaying` with its values.
 struct YouTubeEvent: Equatable, Sendable {
     /// Its number, which the next request repeats.

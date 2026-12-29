@@ -45,6 +45,9 @@ final class SiteWeb: NSObject {
         return web
     }
 
+    /// The site's page if it has been opened, without opening it.
+    static func opened(_ site: OnlineSite) -> SiteWeb? { all[site] }
+
     /// For when a video or channel starts in AirTV's own player.
     static func pauseAll() { all.values.forEach { $0.pause() } }
 

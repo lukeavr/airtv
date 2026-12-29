@@ -23,7 +23,8 @@ final class YouTubeOnTV {
     private var remoteTV: String?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
-    @ObservationIgnored private var isBringingBack = false
+    /// A video from the TV or another device opens on the page, so it does not go to the TV.
+    @ObservationIgnored var isBringingBack = false
     private var isStopping = false
     /// The page shows a video that was not sent to the TV.
     @ObservationIgnored private var isPagePlaying = false
