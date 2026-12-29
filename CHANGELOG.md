@@ -32,9 +32,11 @@
 - The buttons of the player often took several taps. Read from the code, not measured: only the small symbol took touches, and a tap beside it went to the video, which showed or hid the controls. The whole room of a button now takes touches, also in the live player, the remote and YouTube's controls. The first tap on the picture also shows the controls at once.
 - The picture in picture window opened empty. The sound goes on, it is the same from the Home Screen and with 1080p without HDR, and it does not open by itself on leaving AirTV. **The cause is not proven.** The video's layer is now that of its view, as in Apple's example, and the picture starts again once the window is open. The problem report says what iPadOS makes of it, on the lines that start with "Small window".
 
-**Not built yet, from Luke's test of 0.39:**
+**After Luke's test of 0.39:** scrolling is smooth. The picture in picture window still opened empty and did not open by itself, and closing the player still took several taps, playing or paused.
 
-- Closing the player while a video plays took several taps. The cause is not known. The first tap now pauses the video at once and closes the player directly, a tap just beside the button counts too, and the problem report says when it was tapped and how long closing took.
+- Picture in picture now uses the window that Apple has for video calls, which AirTV fills itself (`Shims/OwnSmallWindow.swift`). **It has no pause and skip buttons**; pause from Control Centre, or go back to AirTV. Why iPadOS's own kind stays empty is not known. To try that one again, now made once the video is on the screen, touch and hold the picture in picture button.
+- The button that closes the player is made by UIKit. It pauses the video at once and closes the player directly, and a tap just beside it counts too. The problem report says when it was tapped and how long closing took.
+- The menus of the player are dark whatever the mode.
 
 ### Files
 

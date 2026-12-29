@@ -39,14 +39,28 @@ PATCHES = [
      "                    .frame(width: 48, height: 48).buttonStyle(RoomyButton()).foregroundStyle(Color.accentFill)\n                    .glassEffect(.regular.interactive(), in: .circle)\n"),
     # The first tap on the button at the top left closes the player: see `Shims/PlayerExit.swift`.
     ("AirTV/Screens/PlayerView.swift", "            Button(\"Close\", systemImage: \"xmark\") { dismiss() }\n",
-     "            Button(\"Close\", systemImage: \"xmark\") { PlayerExit.close(dismiss) }\n"),
+     "            ExitButton { PlayerExit.close(dismiss) }\n"),
     ("AirTV/Screens/PlayerView.swift", "        .onDisappear {\n", "        .onDisappear { PlayerExit.closed()\n"),
     ("AirTV/Screens/PlayerView.swift", "        let share = place.x / max(1, width)\n",
      "        if isShowingControls, max(place.x, place.y) < PlayerExit.corner { return PlayerExit.close(dismiss, by: \"beside the button\") }\n"
      "        let share = place.x / max(1, width)\n"),
     ("AirTV/Screens/LivePlayerView.swift", "button(\"Close\", \"xmark\") { dismiss() }", "button(\"Close\", \"xmark\") { PlayerExit.close(dismiss) }"),
     ("AirTV/Screens/LivePlayerView.swift", "        .onDisappear {\n", "        .onDisappear { PlayerExit.closed()\n"),
-    # The small window stayed empty. Here the video's layer is that of the view itself, as in Apple's own example, and its picture starts again there.
+    # The small window stayed empty. iPadOS 16 has one that AirTV fills itself: see `Shims/OwnSmallWindow.swift`. For that, the video's layer is the one of
+    # its view, as in Apple's example. The main app's class stays, under another name, for the other kind of window.
+    ("AirTV/Player/PictureInPicture.swift", "final class PictureInPicture: NSObject {", "final class SystemPictureInPicture: NSObject {"),
+    ("AirTV/Player/PictureInPicture.swift", "extension PictureInPicture: AVPictureInPictureControllerDelegate", "extension SystemPictureInPicture: AVPictureInPictureControllerDelegate"),
+    ("AirTV/Player/PictureInPicture.swift", "extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate", "extension SystemPictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate"),
+    ("AirTV/Player/PictureInPicture.swift", "    private var controller: AVPictureInPictureController?", "    private(set) var controller: AVPictureInPictureController?"),
+    ("AirTV/Player/PictureInPicture.swift", "        CMTimebaseCreateWithSourceClock(", "        clock = layer.controlTimebase; if clock == nil { CMTimebaseCreateWithSourceClock("),
+    ("AirTV/Player/PictureInPicture.swift", "            CMTimebaseSetRate(clock, rate: 1)\n        }\n", "            CMTimebaseSetRate(clock, rate: 1)\n        } }\n"),
+    ("AirTV/Player/MPVCore.swift", "    var height = 0\n", "    var height = 0; var shape = 0.0\n"),
+    ("AirTV/Player/MPVCore.swift", "            snapshot.height = Int(number(\"video-params/h\") ?? 0)\n",
+     "            snapshot.height = Int(number(\"video-params/h\") ?? 0); snapshot.shape = number(\"video-params/aspect\") ?? 0\n"),
+    ("AirTV/Screens/PlayerView.swift",
+     "{ session.openSmallWindow() }\n                        .labelStyle(.iconOnly)\n                        .frame(width: buttonWidth, height: 48)\n                        .contentShape(.rect)\n",
+     "{ session.openSmallWindow() }\n                        .labelStyle(.iconOnly)\n                        .frame(width: buttonWidth, height: 48)\n                        .contentShape(.rect)"
+     ".contextMenu { Button(\"Try the window with pause and skip\", systemImage: \"pip.enter\") { player.pictureInPicture.startSystem() } }\n"),
     ("AirTV/Player/PlayerModel.swift", "    let videoLayer = AVSampleBufferDisplayLayer()\n",
      "    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }; var videoLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }\n"),
     ("AirTV/Player/PlayerModel.swift", "        videoLayer.frame = bounds\n        layer.addSublayer(videoLayer)\n", "\n\n"),
