@@ -1,6 +1,6 @@
 # Changelog
 
-## AirTV for iPadOS 16 (from 0.37)
+## AirTV for iPadOS 16 (0.37 and later)
 
 ### What changed
 
@@ -9,6 +9,14 @@
 - Foreign titles are not translated on this iPad.
 - Views follow changes through [swift-perception](https://github.com/pointfreeco/swift-perception) 2.0.11 (MIT), because `@Observable` needs iOS 17.
 - It is built with Xcode 26, for which GitHub has more Macs. Start **iPadOS 16** under Actions for each new version. If the main app has moved on and a change no longer fits, `prepare.py` stops and names it.
+
+**After Luke's test of 0.37:** it works very well on the iPad Pro. The TV is not tested yet, and the Library and Explore stutter a little while scrolling. From 0.38 on, only in this app:
+
+- The touch and hold menu of a poster is made once the page stands still, one at a time. It goes through every episode of a show, for every poster that comes on screen.
+- Pictures are prepared one after another, behind everything else.
+- The tick on a watched poster has a plain border, without a blur of its own.
+- Cards and watch positions are found directly, instead of by going through the library.
+- The problem report says how many pictures came late while scrolling, by place. **The causes are found by reading the code, not measured.**
 
 ### Files
 

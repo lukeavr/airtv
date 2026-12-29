@@ -35,6 +35,40 @@ PATCHES = [
     ("AirTV/Screens/PlayerView.swift", "        ZStack {\n            Color.black\n", "        let picture = ZStack {\n            Color.black\n"),
     ("AirTV/Screens/PlayerView.swift", "        .statusBarHidden()\n", "        let watched = picture.statusBarHidden()\n"),
     ("AirTV/Screens/PlayerView.swift", "        .task(id: endKey) {", "        watched.task(id: endKey) {"),
+    # Smooth scrolling. The menu of a card goes through every episode of a show, so it is made once the page stands still.
+    ("AirTV/AirTVApp.swift", "        OtherDevices.shared.start()\n", "        OtherDevices.shared.start(); ScrollWatch.shared.start()\n"),
+    ("AirTV/Screens/Cards.swift", "    var showsMatch = true\n    @State private var choice: StremioChoice?\n",
+     "    var showsMatch = true\n    @State private var choice: StremioChoice?; @State private var isStill = false\n"),
+    ("AirTV/Screens/Cards.swift",
+     "                    LibraryCardMenu(card: card, choice: $choice)\n"
+     "                    if showsMatch, !card.entries.isEmpty { MatchButton(card: card) }\n"
+     "                }\n                .stremioChoice($choice)\n",
+     "                    if isStill { LibraryCardMenu(card: card, choice: $choice) }\n"
+     "                    if isStill, showsMatch, !card.entries.isEmpty { MatchButton(card: card) }\n"
+     "                }\n                .background { if isStill { Color.clear.stremioChoice($choice) } }.whenStill { isStill = true }\n"),
+    # The tick on a watched poster has a plain border here. Blurring what is behind each one is a lot of drawing for every step of a scroll.
+    ("AirTV/Screens/Style.swift",
+     "                    tick(.ultraThinMaterial, width: 9).onCard()\n"
+     "                    ZStack(alignment: .topTrailing) {\n"
+     "                        Color.black.opacity(0.6)\n"
+     "                        tick(.black, width: 9).blendMode(.destinationOut)\n"
+     "                    }\n                    .compositingGroup()\n",
+     "                    Color.black.opacity(0.6)\n"
+     "                    tick(Color(.systemBackground).opacity(0.6), width: 9).onCard()\n"),
+    ("AirTV/Screens/Pictures.swift", "await UIImage(data: data)?.byPreparingForDisplay()", "await PictureDecoder.decode(data)"),
+    ("AirTV/Screens/ExploreView.swift", "catalogue.card(title.id.description)\n", "CardIndex.card(title.id.description, in: catalogue)\n"),
+    ("AirTV/Screens/ExploreView.swift", "catalogue.cards.first { $0.summary?.id == title.id }", "CardIndex.card(of: title.id, in: catalogue)"),
+    ("AirTV/Services/TitleStore.swift", "catalogue.card(id) ?? TitleID(id)", "CardIndex.card(id, in: catalogue) ?? TitleID(id)"),
+    # Looks a record up by the ID itself. Making its text for every file of every card takes far longer than the search.
+    ("AirTV/Core/Positions.swift", "    private(set) var linked: Set<Int> = []\n",
+     "    private(set) var linked: Set<Int> = []; private var byID: [FileID: PositionRecord] = [:]\n"),
+    ("AirTV/Core/Positions.swift", "        for file in records.keys { note(file) }\n",
+     "        for (file, record) in records { note(file); if let id = FileID(file) { byID[id] = record } }\n"),
+    ("AirTV/Core/Positions.swift", "{ records[id.description] }", "{ byID[id] }"),
+    ("AirTV/Core/Positions.swift", "        records[record.file] = record\n",
+     "        records[record.file] = record; if let id = FileID(record.file) { byID[id] = record }\n"),
+    ("AirTV/Core/Positions.swift", "now - $0.value.changed < Self.keepMissingFor }\n",
+     "now - $0.value.changed < Self.keepMissingFor }; byID = byID.filter { records[$0.key.description] != nil }\n"),
     ("AirTV/Services/SetBackgroundIntent.swift",
      "supportedContentTypes: [.image], inputConnectionBehavior: .connectToPreviousIntentResult", 'supportedTypeIdentifiers: ["public.image"]'),
     # iPadOS 16 cannot translate for an app. The Apple TV app goes without it in the same way.
