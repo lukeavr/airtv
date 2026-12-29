@@ -18,8 +18,8 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
 | iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
-| Apple TV | 0.12 | Luke's test | 0.11 closed whenever a video started, tested by Luke on 29 Dec 2026. 0.12 has a fix, test steps A170 and A171 |
-| LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
+| Apple TV | 0.12 | Luke's test | 0.11 closed whenever a video started, tested by Luke on 29 Dec 2026. 0.12 has a fix, test steps A170 and A171. `next` goes into `main` once 0.12 plays video on Luke's Apple TV |
+| LG TV (webOS) | 0.16.0 | Next notes from Luke | Luke tested 0.16.0 on 29 Dec 2026, no problems: profiles, local library, stream filters, the row of buttons and Settings, followed Twitch channels, the Twitch app, Twitch quality from the remote, and volume and quality for YouTube |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
