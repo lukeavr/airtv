@@ -13,6 +13,10 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 
 ## Changes
 
+### 1.50 (in progress)
+
+- From here on, all AirTV apps share one version number. An app without changes skips a number.
+
 ### 1.1.2 (29 December 2026)
 
 - Several skips in a row become one, and a new one waits until the player has arrived. The problem report has every skip, with the memory in use. (The iPad Air restarted after skips and when it woke. It stopped when plugged in, so its old battery is the likely cause.)
