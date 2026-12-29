@@ -186,7 +186,11 @@ final class TitlePage: ListPage {
             return cell
         case 3:
             let cell = view.dequeueReusableCell(withIdentifier: "like", for: index) as! PosterRow
-            if let like { cell.show(like) { [weak self] in self?.navigationController?.pushViewController(TitlePage($0), animated: true) } }
+            if let like {
+                cell.show(like) { [weak self] in self?.navigationController?.pushViewController(TitlePage($0), animated: true) } menu: { [weak self] in
+                    self?.cardMenu(Titles.shared.card($0), from: $1)
+                }
+            }
             return cell
         default:
             let (cell, video) = (row(index), versions[index.row])
