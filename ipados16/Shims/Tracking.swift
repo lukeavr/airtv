@@ -67,12 +67,12 @@ extension View {
 /// The popovers of the player have white text, because the player is dark in light mode too. iPadOS 16 still draws the popover itself in the mode of
 /// the device, which gave white text on white. So a dark popover brings its own background, up to the end of its arrow.
 private struct DarkPopover: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-
     func body(content: Content) -> some View {
         content
             .foregroundStyle(Color.primary)
-            .background { if scheme == .dark { Color(white: 0.15).ignoresSafeArea() } }
+            .background { Color(white: 0.15).ignoresSafeArea() }
+            // Set here as well, so that the text and the background can never be of two modes.
+            .environment(\.colorScheme, .dark)
     }
 }
 
