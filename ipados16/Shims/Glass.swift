@@ -3,12 +3,19 @@ import SwiftUI
 /// Stands in for Liquid Glass, which came with iOS 26.
 struct Glass {
     fileprivate var isClear = false
+    fileprivate var tint: Color?
 
     static let regular = Glass()
     /// For controls over a video.
     static let clear = Glass(isClear: true)
 
     func interactive(_ isOn: Bool = true) -> Glass { self }
+
+    func tint(_ colour: Color?) -> Glass {
+        var new = self
+        new.tint = colour
+        return new
+    }
 }
 
 private struct GlassBackground<S: Shape>: View {
@@ -19,6 +26,7 @@ private struct GlassBackground<S: Shape>: View {
         // Blurring a moving video again for every picture is too much for an old iPad, so clear glass is only dark.
         ZStack {
             if glass.isClear { shape.fill(Color.black.opacity(0.45)) } else { shape.fill(.regularMaterial) }
+            if let tint = glass.tint { shape.fill(tint) }
             shape.stroke(Color.white.opacity(0.18), lineWidth: 0.5)
         }
     }

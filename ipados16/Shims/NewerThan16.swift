@@ -110,6 +110,11 @@ extension View {
     func listSectionMargins(_ edges: Edge.Set, _ length: CGFloat) -> some View { self }
     func contentMargins(_ edges: Edge.Set, _ length: CGFloat, for place: ContentMarginPlacement) -> some View { self }
 
+    /// Only room at the bottom is used.
+    func safeAreaPadding(_ edge: VerticalEdge, _ length: CGFloat) -> some View {
+        safeAreaInset(edge: edge, spacing: 0) { Color.clear.frame(height: length).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+
     /// Only for a page that is shorter than the screen, which starts at the top here.
     func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { self }
 

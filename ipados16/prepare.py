@@ -23,8 +23,10 @@ PATCHES = [
      "    var body: some View {\n        @Bindable var navigation = navigation; Group {\n            if app.key.isEmpty {"),
     # The bar has no blur of its own over a wallpaper, as on the iPhone, so the frosting covers what scrolls under it.
     ("AirTV/Screens/Wallpaper.swift",
-     "isShown && Appearance.shared.showsWallpaper && UIDevice.current.userInterfaceIdiom == .phone }",
-     "isShown && Appearance.shared.showsWallpaper }"),
+     "(covers ?? (UIDevice.current.userInterfaceIdiom == .phone))", "(covers ?? true)"),
+    # A list keeps the margins of the system, because iPadOS 16 cannot change them. Ours would come on top of those.
+    ("AirTV/Screens/StremioView.swift",
+     "private static let margin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16", "private static let margin: CGFloat = 0"),
     # The older name for the same thing.
     ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
     # For HDR, which the screens of these iPads do not have.
