@@ -207,9 +207,7 @@ final class ScreenTests: XCTestCase {
         sleep(1)
 
         tab("Library")
-        sleep(1)
-        app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
-        XCTAssert(app.buttons["Season 1  ▾"].waitForExistence(timeout: 10))
+        openShow()
         app.buttons["Season 1  ▾"].tap()
         app.buttons["Season 2"].firstMatch.tap()
         sleep(2)
@@ -222,6 +220,10 @@ final class ScreenTests: XCTestCase {
         for _ in 1...4 where !last.waitForExistence(timeout: 2) { app.swipeUp() }
         take("25-season-marked")
         XCTAssert(last.exists)
+        // All of it that is in TorBox can still be played.
+        for _ in 1...4 { app.swipeDown() }
+        take("25-after-marking")
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Play S' OR label BEGINSWITH 'Resume S'")).firstMatch.exists)
     }
 
     // MARK: Helpers
@@ -260,13 +262,23 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.collectionViews.staticTexts["Tide Pools"].firstMatch.waitForExistence(timeout: 20))
     }
 
+    /// The library moves while its parts come in, and a tap can then open something else.
+    private func openShow() {
+        let seasons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Season 1'")).firstMatch
+        for _ in 1...3 {
+            sleep(2)
+            app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
+            if seasons.waitForExistence(timeout: 5) { return }
+            app.navigationBars.buttons["Library"].firstMatch.tap()
+        }
+        XCTFail("The page of the show did not open")
+    }
+
     /// Plays an episode from its show's page, which it opens when needed.
     private func play(_ number: Int) {
         let episode = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '\(number). The tide \(number)'")).firstMatch
         if !episode.exists {
-            // The library moves while its parts come in, and a tap then opens something else.
-            sleep(2)
-            app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
+            openShow()
             sleep(2)
             for _ in 1...4 where !episode.waitForExistence(timeout: 2) { app.swipeUp() }
             XCTAssert(episode.exists)

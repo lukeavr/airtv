@@ -101,6 +101,14 @@ final class TitlePage: ListPage {
 
     /// The episode or movie that the large button plays.
     private var upNow: UpNow? {
+        let next = newest
+        // Without an addon nothing can be found, so what TorBox has is offered instead.
+        if case .find? = next, !Addons.shared.isReady, let mine = inLibrary { return .video(mine.video, name: mine.name) }
+        return next
+    }
+
+    /// What follows the newest record, from the library or from an addon.
+    private var newest: UpNow? {
         let mine = inLibrary
         if let link = newestLink, link.record.changed > (mine?.changed ?? 0) {
             guard link.record.watched, let place = link.video.id.linkedPlace else { return own(link.video, link.record) }
