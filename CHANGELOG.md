@@ -25,7 +25,7 @@ See `airtv-stream-providers-test.md`.
 
 ### What has not run on a device
 
-All of it. The LG TV app and the shared rules have passed their tests on a computer, with made-up addons. No real addon or debrid account was used. The screens of the iPhone, iPad and Apple TV have not been compiled or tried.
+All of it. The LG TV app and the shared rules have passed their tests on a computer, with made-up addons. No real addon or debrid account was used. The apps for the iPhone, iPad and Apple TV build without errors, but their screens have not been tried.
 
 ## Profiles on the TVs (0.33, Apple TV 0.8, LG TV 0.14.0)
 
