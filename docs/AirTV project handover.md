@@ -20,7 +20,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 | iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
-| iPadOS 16 | 0.39 (11), run [52554709215](https://github.com/lukeavr/airtv/actions/runs/52554709215) | Luke's test | 0.37 works very well on the first 12.9-inch iPad Pro; the TV is untested. 0.38 did not scroll better. 0.39 scrolls smoothly. Picture in picture and the player's close button are being fixed. Test steps at the top of `CHANGELOG.md` |
+| iPadOS 16 | 0.40 (12), run [52566085705](https://github.com/lukeavr/airtv/actions/runs/52566085705) | Luke's test | 0.37 works very well on the first 12.9-inch iPad Pro; the TV is untested. 0.38 did not scroll better. 0.39 scrolls smoothly. 0.39 (11) closed when a video opened; 0.40 (12) should fix that, and has new tries at picture in picture and the close button. Test steps at the top of `CHANGELOG.md` |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
