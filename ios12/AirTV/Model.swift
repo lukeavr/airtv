@@ -157,6 +157,8 @@ final class Model {
         }
         group.notify(queue: .main) {
             self.isRefreshing = false
+            // Another key came in meanwhile, and nothing has been asked with it yet.
+            guard torbox.key == self.key else { return self.refresh(ifOlderThan: 0, done: done) }
             let errors = failures.compactMap { $0.error as? TorBoxError }
             self.problem = errors.contains(.key) ? "TorBox did not accept your key. Enter a new one in Settings."
                 : errors.contains(.offline) ? "Offline. This is your saved library."

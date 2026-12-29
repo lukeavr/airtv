@@ -165,7 +165,9 @@ final class TV {
 
     private func lookForTV() -> Power {
         if let welcome = try? recognise() { return welcome.appOpen ? .ready : .on }
-        return isOn() ? .on : .off
+        guard isOn() else { return .off }
+        // It can have been found at another address.
+        return (try? recognise())?.appOpen == true ? .ready : .on
     }
 
     /// Runs in the background, as everything below that returns or throws.
@@ -203,6 +205,8 @@ final class TV {
         defer { recognising.unlock() }
         guard let tv = Work.main({ isPairing ? nil : paired }), let host = tv.host else { throw LinkError.noAnswer }
         if Work.main({ session.link?.fingerprint != tv.fingerprint }) {
+            // A TV that is off would otherwise be asked at every port.
+            if !tv.isAppleTV, Work.wait(3, { Wake.answers(host, done: $0) }) != true { throw LinkError.noAnswer }
             let ports = tv.port.map { port in [port] + TVSession.ports.filter { $0 != port } } ?? TVSession.ports
             let opened: Result<Void, LinkError> = Work.wait(25) { self.session.open(host: host, ports: ports, fingerprint: tv.fingerprint, done: $0) } ?? .failure(.noAnswer)
             try opened.get()

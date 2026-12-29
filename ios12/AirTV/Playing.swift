@@ -204,11 +204,14 @@ final class HandoverPage: UIViewController {
                 if let done { done() } else { page.show(RemotePage()) }
             }
         }
-        make { result in
-            guard !handover.isCancelled else { return end("") }
-            switch result {
-            case .failure(let error): end((error as? HandoffPlan.Refusal)?.text ?? error.localizedDescription)
-            case .success(let request): TV.shared.handOff(request, done: end)
+        // iOS cannot close a page that is still appearing, and the first answer can be there at once.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            make { result in
+                guard !handover.isCancelled else { return end("") }
+                switch result {
+                case .failure(let error): end((error as? HandoffPlan.Refusal)?.text ?? error.localizedDescription)
+                case .success(let request): TV.shared.handOff(request, done: end)
+                }
             }
         }
     }
