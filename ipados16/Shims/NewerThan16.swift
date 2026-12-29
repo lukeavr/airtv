@@ -90,6 +90,10 @@ extension View {
     /// Not needed here: `SlidingPageWallpaper` already clears the backgrounds that UIKit gives a page.
     func containerBackground(for place: NavigationBackgroundPlace, @ViewBuilder content: () -> some View) -> some View { self }
 
+    func containerBackground(_ style: some ShapeStyle, for place: NavigationBackgroundPlace) -> some View {
+        background(style, ignoresSafeAreaEdges: .all)
+    }
+
     /// Moves a view by where it is. Only an offset is used.
     func visualEffect(_ effect: @escaping (VisualShift, GeometryProxy) -> CGSize) -> some View {
         GeometryReader { space in offset(effect(VisualShift(), space)) }
@@ -105,6 +109,9 @@ extension View {
     /// iPadOS 16 decides the room between the sections of a list and above the first one.
     func listSectionMargins(_ edges: Edge.Set, _ length: CGFloat) -> some View { self }
     func contentMargins(_ edges: Edge.Set, _ length: CGFloat, for place: ContentMarginPlacement) -> some View { self }
+
+    /// Only for a page that is shorter than the screen, which starts at the top here.
+    func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { self }
 
     /// A sheet on the iPad has the size of a page already.
     func presentationSizing(_ sizing: SheetSizing) -> some View { self }

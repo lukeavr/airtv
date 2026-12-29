@@ -25,6 +25,10 @@ PATCHES = [
     ("AirTV/Screens/Wallpaper.swift",
      "isShown && Appearance.shared.showsWallpaper && UIDevice.current.userInterfaceIdiom == .phone }",
      "isShown && Appearance.shared.showsWallpaper }"),
+    # The older name for the same thing.
+    ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
+    # For HDR, which the screens of these iPads do not have.
+    ("AirTV/Player/PlayerModel.swift", "        videoLayer.preferredDynamicRange = .high\n", "\n"),
     ("AirTV/Services/SetBackgroundIntent.swift",
      "supportedContentTypes: [.image], inputConnectionBehavior: .connectToPreviousIntentResult", 'supportedTypeIdentifiers: ["public.image"]'),
     # iPadOS 16 cannot translate for an app. The Apple TV app goes without it in the same way.
@@ -38,6 +42,8 @@ SYMBOLS = {
     "10.arrow.trianglehead.counterclockwise": "gobackward.10",
     "10.arrow.trianglehead.clockwise": "goforward.10",
     "checkmark.arrow.trianglehead.counterclockwise": "arrow.triangle.2.circlepath",
+    "movieclapper": "film",
+    "checkmark.circle.badge.plus": "text.badge.checkmark",
 }
 
 BODY = re.compile(r"(?:var body: some View|func body\(content: Content\) -> some View|func makeBody\(configuration: Configuration\) -> some View) \{")
