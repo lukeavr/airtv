@@ -27,8 +27,13 @@ jobs:
 
   build:
     needs: prepare
-    # GitHub is often short of Macs with Xcode 27. This app needs nothing from it, so it uses Xcode 26.
-    runs-on: macos-26
+    # GitHub is often short of Macs with Xcode 27. This app needs nothing from it, so it uses Xcode 26. Macs with Apple's own chips can run out too, so
+    # one with an Intel chip is asked for as well. Either one makes the whole app: stop the other when the first has passed.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +53,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           path: ipados16/build/packages
-          key: ipados16-packages-${{ hashFiles('ipados16/prepare.py', 'ios/VideoEngine/Package.swift') }}
+          key: ipados16-packages-${{ matrix.mac }}-${{ hashFiles('ipados16/prepare.py', 'ios/VideoEngine/Package.swift') }}
 
       - name: Build
         if: ${{ !cancelled() }}
@@ -78,18 +83,18 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AirTV-iPadOS16-ipa
+          name: AirTV-iPadOS16-ipa-${{ matrix.mac }}
           path: ipados16/build/AirTV-iPadOS16.ipa
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
-          name: symbols-iPadOS16
+          name: symbols-iPadOS16-${{ matrix.mac }}
           path: ipados16/build/derived/Build/Products/Release-iphoneos/AirTV.app.dSYM
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: build-log-iPadOS16
+          name: build-log-iPadOS16-${{ matrix.mac }}
           path: ipados16/build/build.log

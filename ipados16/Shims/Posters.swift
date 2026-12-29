@@ -262,6 +262,8 @@ final class PosterWallView: UIView, UIContextMenuInteractionDelegate {
     private var layout: PosterLayout?
     /// Whether the layout has to be worked out again. A scroll does not need that.
     private var isStale = true
+    /// Something changed while this was not on the screen.
+    private var hasWaited = false
     private var tiles: [Int: PosterTile] = [:]
     private var spare: [PosterTile] = []
     /// Everything around this that scrolls: the page, and for a row the row itself.
@@ -288,15 +290,21 @@ final class PosterWallView: UIView, UIContextMenuInteractionDelegate {
         if new.count != wall.count || new.shape != wall.shape { invalidateIntrinsicContentSize() }
         wall = new
         isStale = true
-        for (index, tile) in tiles where index < new.count { fill(tile, index) }
+        // Behind the player, the library changes every time the position is saved. That work waits until the page can be seen again.
+        hasWaited = window == nil
+        if !hasWaited { fillAll() }
         arrange()
     }
+
+    private func fillAll() { for (index, tile) in tiles where index < wall.count { fill(tile, index) } }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         watches = []
         scrolls = []
         guard window != nil else { return }
+        if hasWaited { fillAll() }
+        hasWaited = false
         var above = superview
         while let view = above {
             if let scroll = view as? UIScrollView {
