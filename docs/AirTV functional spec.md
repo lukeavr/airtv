@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.6 (1.0 approved)**
+**Version 15.7 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.6 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.7 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -368,6 +368,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 ### Library and folders
 
 - **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. Settings, YouTube and Twitch, has a switch for each service, off at first. A service that is on has its own place between Explore and More, and Watching then moves to the top of More. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
+- **Going to another place in AirTV** pauses the video or live on YouTube’s page. One in the small window plays on. Going to another app does not pause it.
 - **YouTube’s page on the iPad and iPhone:** the title bar has Back, the TV button, **Picture in picture**, Reload, and More with Home and **Desktop site**. Desktop site changes to YouTube’s site for computers, keeps the page and the place in the video, and is remembered on that device; the button then reads **Mobile site**. Picture in picture opens iOS’s small window, which stays when AirTV is left. iOS opens it by itself only when the video fills the screen, not from the page. The window closes when the video moves to a TV or another device.
 - **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. The large ones are 30 points, always shown in full. All keep their size and place while the page scrolls.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
@@ -512,7 +513,7 @@ iPhones and iPads that are linked to the same profile on the same TV see what pl
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings, with Continue Watching before them while YouTube or Twitch is on. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Lists of files and streams** open at full height on the iPhone and iPad.
-- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet has the frosting of the filters: a card with 30% of the accent over it. The page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, have the same frosting. A filter that is on has the accent itself. Text under pictures has no shade behind it.
+- **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet has the frosting of the filters: a card with 30% of the accent over it. The page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, have the same frosting. A filter that is on has the accent itself. Page titles and the text of filters have the colour of Continue Watching: white in light mode over a dark wallpaper too. There, the card behind them gets less white, and if needed more of the accent, until white reaches a contrast of 3. On the iPhone the bar has the wallpaper under its frosting and hides what scrolls there, so that iOS does not change it to the other mode. Text under pictures has no shade behind it.
 - **Titles on the iPad.** In a wide window a title starts where the content below it does: 28 points from the edge, and 20 in Folders and Settings. The title and buttons of the system’s bar are drawn 4 points lower, while the bar itself and the frosting stay where they are, so that nothing is laid out again. The Library’s first heading follows after 16 points instead of 20, so that the frosting still ends half way.
 - **No system background shows.** The wallpaper is measured from the whole window, with the parts under the status bar and the Home indicator, and a stretched copy lies under it.
 - **Accessibility.** Reduce Transparency gives the plain background. Increase Contrast makes the cards almost solid.
@@ -1106,6 +1107,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A149 | Remove an addon in the TV's Settings | It is asked first, and the addon also goes from the linked devices |
 | A150 | Add the Client ID on the iPhone, then sign in on each TV in Settings, Twitch | A code shows. After entering it at twitch.tv/activate, the Twitch button shows the followed channels that are live, and one plays |
 | A151 | Let the Twitch button open the app, on the LG TV also with a typed app id | That app opens. If it is not installed, AirTV says so |
+| A152 | On the iPhone in light mode with a dark wallpaper, scroll every place, a folder and a page of Settings over dark and light posters. Repeat in dark mode | The frosting behind the title does not change |
+| A153 | With the same wallpaper, compare titles and filters with Continue Watching, on the iPhone and iPad | They have the same colour and are easy to read |
+| A154 | In the list of streams, choose a debrid service and an addon with a long name, then a short one, then all | Each filter is as wide as its text every time |
+| A155 | Play a YouTube video, then a live, and go to the Library. Go back. Then play one in the small window and go to the Library. Then play one in full screen and go to the Home Screen | It pauses in the Library and has kept its place. The one in the small window plays on. Full screen opens the small window on the Home Screen |
+| A156 | From the iPhone's remote, change the quality of a Twitch stream on the iPad ten times, some quickly after each other | The stream starts again each time in the chosen quality, and AirTV stays open |
 
 ## Version history
 
@@ -1113,6 +1119,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.7 | 29 Dec 2026 | Titles and filters in the colour of Continue Watching, a title bar on the iPhone that keeps its mode, filters as wide as their text, YouTube paused in other places, and another Twitch quality without stopping the player. A152 to A156 added. | Your notes on build 0.35 |
 | 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs. A147 to A151 added. | Your notes on build 0.34 |
 | 15.5 | 29 Dec 2026 | YouTube’s desktop site and a button for picture in picture on YouTube’s page. A144 to A146 added. | Your notes on build 0.34 |
 | 15.4 | 29 Dec 2026 | iPhones and iPads control each other’s YouTube page, and move its video. A140 to A143 added. | Your notes on build 0.34 |

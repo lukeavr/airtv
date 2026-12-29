@@ -39,7 +39,7 @@ struct OnlineView: View {
                     }
                 }
             }
-            // Sound from a page that cannot be seen. YouTube plays on.
+            // Sound from a page that cannot be seen. RootView does this for YouTube, whose full screen may count as leaving the page too.
             .onDisappear { if site == .twitch { web.pause() } }
     }
 

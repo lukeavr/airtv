@@ -59,7 +59,7 @@ struct UpNextView: View {
             }
         }
         .pageBackground()
-        .navigationTitle("Up Next on Trakt")
+        .pageTitle("Up Next on Trakt")
         .navigationBarTitleDisplayMode(.inline)
     }
 

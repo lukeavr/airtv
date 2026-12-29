@@ -24,6 +24,7 @@ struct StremioView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     /// Nil until the addons have been asked.
     @State private var found: StreamList?
     /// Something was chosen by hand, so that no stream is taken at once any more.
@@ -88,7 +89,7 @@ struct StremioView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { closeButton }
-                ToolbarItem(placement: .principal) { StreamTitle(text: title).frame(width: titleWidth) }
+                ToolbarItem(placement: .principal) { StreamTitle(text: title, colour: Appearance.shared.barText(scheme)).frame(width: titleWidth) }
             }
         }
         .tint(.accentLine)
@@ -337,6 +338,7 @@ struct StremioPlayButton: View {
 /// that is too short, its middle is left out, so that the season and episode at the end stay.
 private struct StreamTitle: View {
     var text: String
+    var colour: Color
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -346,7 +348,7 @@ private struct StreamTitle: View {
             Text(text).font(.system(size: 17, weight: .bold)).lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.8)
         }
         .multilineTextAlignment(.center)
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(colour)
         .accessibilityAddTraits(.isHeader)
     }
 

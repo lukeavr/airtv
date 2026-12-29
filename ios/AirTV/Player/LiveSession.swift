@@ -32,6 +32,8 @@ final class LiveSession: Identifiable {
     @ObservationIgnored private var pausedSince: Date?
     @ObservationIgnored private var reopenedAt: Date?
     @ObservationIgnored private var hasLeft = false
+    /// Twitch has been asked for the stream's address and has not answered yet.
+    @ObservationIgnored private var isAsking = false
 
     private static let qualityKey = "twitchQuality"
     /// Without anything new for this long, the stream is opened again.
@@ -89,6 +91,7 @@ final class LiveSession: Identifiable {
     func open() {
         work?.cancel()
         player.stop()
+        isAsking = true
         phase = .opening
         (openedAt, waitingSince, pausedSince) = (.now, .now, nil)
         work = Task {
@@ -99,9 +102,11 @@ final class LiveSession: Identifiable {
                 log("address after \(seconds(Date.now.timeIntervalSince(openedAt))), \(found.count) qualities")
                 quality = TwitchRule.choose(UserDefaults.standard.string(forKey: Self.qualityKey), from: found)
                 guard let quality else { return }
-                player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", paused: startsPaused, isLive: true))
+                isAsking = false
+                load(quality)
             } catch {
                 guard !Task.isCancelled else { return }
+                isAsking = false
                 let failure = error as? TwitchFailure ?? .noAnswer
                 // It was live until now.
                 if failure == .offline, reopenedAt != nil { return end() }
@@ -118,8 +123,18 @@ final class LiveSession: Identifiable {
 
     func choose(_ wanted: TwitchQuality) {
         UserDefaults.standard.set(wanted.name, forKey: Self.qualityKey)
-        guard wanted != quality else { return }
-        open()
+        // While Twitch is asked for the address, the choice is only kept: opening uses it.
+        guard !isClosed, !isOnTV, !isAsking, wanted != quality, phase == .opening || phase == .playing else { return }
+        log("quality \(wanted.name) after \(quality?.name ?? "none")\(player.pictureInPicture.isActive ? ", in the small window" : "")")
+        quality = wanted
+        phase = .opening
+        (openedAt, waitingSince, pausedSince) = (.now, .now, nil)
+        // The new one takes the old one's place in the player. Stopping first would take down the picture and build it again.
+        load(wanted)
+    }
+
+    private func load(_ quality: TwitchQuality) {
+        player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", paused: startsPaused, isLive: true))
     }
 
     // MARK: Controls

@@ -31,7 +31,7 @@ struct TVSettings: View {
         .sheet(isPresented: $choosesProfile) {
             NavigationStack {
                 CardForm { ProfileChoice { choosesProfile = false } }
-                    .navigationTitle("Profile")
+                    .pageTitle("Profile")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosesProfile = false } } }
             }
@@ -209,7 +209,7 @@ private struct OpeningSetup: View {
                 }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
-            .navigationTitle("Switch on and open")
+            .pageTitle("Switch on and open")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

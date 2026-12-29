@@ -236,8 +236,7 @@ final class Appearance {
         } else {
             tints = [(dark ? plan?.darkTint : plan?.lightTint) ?? 0.4]
         }
-        // Pages have a stronger tint, because the system draws the headings of their lists in grey.
-        if depth == .page { tints.append(dark ? 0.25 : 0.35) }
+        if depth == .page { tints.append(Self.pageTint(dark: dark)) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = source.scale
         format.opaque = true
@@ -257,13 +256,53 @@ final class Appearance {
     /// the Home Screen.
     func usesWhiteText(_ scheme: ColorScheme) -> Bool { scheme == .dark || showsWallpaper && details?.plan.clear?.whiteText == true }
 
+    /// The colour of page titles and of the text on filters: that of text straight on a place's wallpaper, such as Continue Watching. It is one
+    /// fixed colour over a wallpaper, because iOS changes the others in a bar to suit what scrolls under it.
+    func barText(_ scheme: ColorScheme) -> Color {
+        guard showsWallpaper else { return .primary }
+        return usesWhiteText(scheme) ? .white : .black
+    }
+
+    /// The two layers of the frosting of the filters and the top bar. The colours are fixed too.
+    func filterFrosting(_ depth: FrostDepth, dark: Bool) -> (card: Color, tint: Color) {
+        let own = RGBColor(accent, dark: dark)
+        if !dark, let plan = details?.plan, let clear = plan.clear, clear.whiteText, let average {
+            var background = RGBColor.white.over(average, opacity: depth == .place ? clear.lightTint : plan.lightTint)
+            if depth == .page { background = .white.over(background, opacity: Self.pageTint(dark: false)) }
+            let frosting = WhiteTextFrosting(
+                over: background, card: depth == .place ? clear.lightCardOpacity : FrostPlan.cardOpacity, accent: own,
+                contrast: increaseContrast ? FrostPlan.textContrast : WhiteTextFrosting.contrast
+            )
+            return (Color.white.opacity(frosting.card), Color(frosting.tint.uiColor).opacity(frosting.tintOpacity))
+        }
+        return (Color(cardColour(depth, dark: dark)), Color(own.uiColor).opacity(FrostPlan.doneTint))
+    }
+
+    /// The average colour of the wallpaper, measured once for each picture.
+    private var average: RGBColor? {
+        guard let frosted, let picture = frosted.cgImage else { return nil }
+        if let measured, measured.source === frosted { return measured.colour }
+        guard let pixels = Frosting.pixels(of: picture) else { return nil }
+        let colour = FrostPlan.average(pixels)
+        measured = (frosted, colour)
+        return colour
+    }
+
+    @ObservationIgnored private var measured: (source: UIImage, colour: RGBColor)?
+
+    /// Pages have a stronger tint, because the system draws the headings of their lists in grey.
+    private static func pageTint(dark: Bool) -> Double { dark ? 0.25 : 0.35 }
+
     /// A card over the wallpaper. The places have a clearer wallpaper, so their cards are more solid.
     func card(_ depth: FrostDepth) -> Color {
-        let clear = depth == .place ? details?.plan.clear : nil
-        let least = increaseContrast ? 0.92 : 0
-        let light = UIColor.white.withAlphaComponent(max(clear?.lightCardOpacity ?? FrostPlan.cardOpacity, least))
-        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(max(clear?.darkCardOpacity ?? FrostPlan.cardOpacity, least))
+        let (light, dark) = (cardColour(depth, dark: false), cardColour(depth, dark: true))
         return Color(UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    private func cardColour(_ depth: FrostDepth, dark: Bool) -> UIColor {
+        let clear = depth == .place ? details?.plan.clear : nil
+        let opacity = max((dark ? clear?.darkCardOpacity : clear?.lightCardOpacity) ?? FrostPlan.cardOpacity, increaseContrast ? 0.92 : 0)
+        return (dark ? FrostPlan.darkCardColor.uiColor : .white).withAlphaComponent(opacity)
     }
 
     /// Plain deletes the picture, and the accent goes back to the last preset.

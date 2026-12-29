@@ -327,6 +327,35 @@ struct ClearFrost: Sendable, Hashable, Codable {
     }
 }
 
+/// The frosting of the filters and of the top bar where their text is white in Light mode, as over a dark wallpaper.
+///
+/// It stays as light as white text allows: the white of the card gives way first, and only then the accent gets stronger.
+struct WhiteTextFrosting: Sendable, Hashable {
+    /// The opacity of the white card.
+    var card: Double
+    var tint: RGBColor
+    var tintOpacity = FrostPlan.doneTint
+
+    /// The least contrast for a title and for the medium weight of the filters.
+    static let contrast = 3.0
+
+    /// - Parameters:
+    ///   - background: The average of the tinted wallpaper there.
+    ///   - card: The opacity that the card has under black text.
+    init(over background: RGBColor, card: Double, accent: RGBColor, contrast least: Double = WhiteTextFrosting.contrast) {
+        (self.card, tint) = (card, accent)
+        while self.card > 0, !isReadable(over: background, least) { self.card = max(0, self.card - 0.01) }
+        guard !isReadable(over: background, least) else { return }
+        tint = accent.readable(on: .white, besides: .black, contrast: least + 1.5)
+        while tintOpacity < 1, !isReadable(over: background, least) { tintOpacity = min(1, tintOpacity + 0.01) }
+    }
+
+    /// What it looks like over `background`.
+    func result(over background: RGBColor) -> RGBColor { tint.over(.white.over(background, opacity: card), opacity: tintOpacity) }
+
+    private func isReadable(over background: RGBColor, _ least: Double) -> Bool { RGBColor.white.contrast(with: result(over: background)) >= least }
+}
+
 /// The tint over the frosted image: white in Light mode and black in Dark mode, just strong enough
 /// to keep text readable over the image's hardest part.
 struct FrostPlan: Sendable, Hashable, Codable {

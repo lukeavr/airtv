@@ -509,7 +509,7 @@ struct FixTitleView: View {
             .pageBackground()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search The Movie Database")
             .autocorrectionDisabled()
-            .navigationTitle(card.name)
+            .pageTitle(card.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
         }

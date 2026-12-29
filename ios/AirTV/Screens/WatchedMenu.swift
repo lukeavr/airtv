@@ -121,7 +121,7 @@ struct FilesView: View {
                 }
             }
             .pickerPage()
-            .navigationTitle((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""))
+            .pageTitle((card?.name ?? "TorBox") + (place.map { " S\($0.season) E\($0.episode)" } ?? ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }

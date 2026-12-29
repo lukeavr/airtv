@@ -17,13 +17,14 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.35 | Luke's test | 0.34 tested by Luke; the notes are in 0.35 |
-| Apple TV | 0.10 | Luke's test | No Apple TV test results reported since 0.29 |
+| iPhone and iPad | 0.36 | Luke's test | 0.35 tested by Luke; the notes are in 0.36 |
+| Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
 - **0.35:** built without errors from branch `next`, commit d72e6d9: app run [52482203173](https://github.com/lukeavr/airtv/actions/runs/52482203173), LG run [52482622506](https://github.com/lukeavr/airtv/actions/runs/52482622506). Waiting for Luke's test: `airtv-build-0.35-test.md`.
+- **0.36:** five changes from Luke's notes on 0.35, on branch `claude/project-thread-5ou5q9` with a pull request to `next`. Test steps A152 to A156. Everything else in 0.35 passed, except import, which Luke tests with the iOS 12 port.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)

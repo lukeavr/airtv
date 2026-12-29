@@ -53,7 +53,7 @@ struct KindPicker: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(isChosen ? Color.onAccent : .primary)
+                        .filterText(isOn: isChosen)
                         .background { if isChosen { Capsule().fill(Color.accentFill) } }
                         .contentShape(.capsule)
                 }
@@ -106,15 +106,11 @@ struct ProviderBar: View {
     }
 
     private var menu: some View {
-        Menu {
+        CapsuleMenu(text: provider.name, symbol: "play.rectangle.on.rectangle", isOn: true) {
             Picker("Provider", selection: Binding(get: { provider }, set: { filter = filter.with($0) })) {
                 ForEach(Provider.all) { Text($0.name).tag($0) }
             }
-        } label: {
-            Label(provider.name, systemImage: "play.rectangle.on.rectangle")
         }
-        .menuStyle(.button)
-        .buttonStyle(CapsuleButton(isOn: true))
         .accessibilityLabel("Provider")
         .accessibilityValue(provider.name)
     }
@@ -182,17 +178,40 @@ private struct FilterMenu<Value: Hashable>: View {
 
     var body: some View {
         if !values.isEmpty || chosen != nil || showsAlways {
-            Menu {
+            CapsuleMenu(text: chosen.map(name) ?? title, symbol: symbol, isOn: chosen != nil) {
                 Picker(title, selection: $chosen) {
                     Text(all).tag(Value?.none)
                     ForEach(values, id: \.self) { Text(name($0)).tag(Value?.some($0)) }
                 }
-            } label: {
-                Label(chosen.map(name) ?? title, systemImage: symbol)
             }
-            .buttonStyle(CapsuleButton(isOn: chosen != nil))
             .accessibilityLabel(title)
             .accessibilityValue(chosen.map(name) ?? all)
+        }
+    }
+}
+
+/// A filter that opens a list, as wide as its text.
+///
+/// The menu lies over the filter instead of holding it: iOS can keep the old width of a menu's own label when its text changes.
+private struct CapsuleMenu<Content: View>: View {
+    var text: String
+    var symbol: String
+    var isOn: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+            Text(text).lineLimit(1)
+        }
+        .filterCapsule(isOn: isOn)
+        .accessibilityHidden(true)
+        .overlay {
+            Menu { content } label: {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
         }
     }
 }

@@ -119,6 +119,27 @@ struct ClearFrostTests {
         }
     }
 
+    @Test("White text is readable on the frosting of the filters and the top bar in Light mode, over a dark wallpaper", arguments: FrostLevel.allCases)
+    func whiteText(level: FrostLevel) throws {
+        let dusk = RGBColor(red: 0.42, green: 0.4, blue: 0.45)
+        for wallpaper in [RGBColor.black, Self.night, dusk] {
+            let plan = FrostPlan(pixels: image(wallpaper, wallpaper), width: 64, level: level)
+            let clear = try #require(plan.clear)
+            #expect(clear.whiteText)
+            let settings = RGBColor.white.over(wallpaper, opacity: plan.lightTint)
+            let backgrounds = [RGBColor.white.over(wallpaper, opacity: clear.lightTint), settings, RGBColor.white.over(settings, opacity: 0.35)]
+            for background in backgrounds {
+                for accent in AccentPreset.allCases.map(\.reference) {
+                    for least in [WhiteTextFrosting.contrast, FrostPlan.textContrast] {
+                        let frosting = WhiteTextFrosting(over: background, card: clear.lightCardOpacity, accent: accent, contrast: least)
+                        #expect(RGBColor.white.contrast(with: frosting.result(over: background)) >= least)
+                        #expect(frosting.card >= 0 && frosting.card <= clear.lightCardOpacity)
+                    }
+                }
+            }
+        }
+    }
+
     @Test("The matched accent also stands out on the cards of the main places")
     func accent() throws {
         let orange = RGBColor(red: 0.95, green: 0.55, blue: 0.2)

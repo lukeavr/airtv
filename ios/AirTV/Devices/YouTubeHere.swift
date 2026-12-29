@@ -15,6 +15,9 @@ final class YouTubeHere {
     private var playedAt = Date.distantPast
     private var isStopping = false
     private var work: Task<Void, Never>?
+    private var leaving: Task<Void, Never>?
+    /// Whether YouTube's page is the place on screen.
+    private var isOnPage = false
 
     private static let askEvery = 1.0
     /// Without an answer for this long, iOS has frozen the page.
@@ -48,7 +51,10 @@ final class YouTubeHere {
             // Not every video has a choice.
             let found = new == nil ? nil : await page.qualities()
             quality = found.map { Message.Quality(names: $0.names, now: $0.now) }
+            let wasSmall = place?.isInSmallWindow == true
             (isAsking, place, read) = (false, new, answered)
+            // The small window went back to a page that is not on screen.
+            if wasSmall, let new, !new.isInSmallWindow, new.isPlaying, !isOnPage { left() }
             guard let new, !isStopping else { return }
             if new.isPlaying {
                 (played, playedAt) = (new.video, .now)
@@ -80,6 +86,28 @@ final class YouTubeHere {
             position: isTimed ? min(position, max(place.duration, place.position)) : 0, duration: isTimed ? place.duration : 0,
             audio: 0, subtitle: "off", tracks: .init(), quality: quality
         )
+    }
+
+    // MARK: Going to another place in AirTV
+
+    /// The video goes on where it is once the page is on screen again and Play is tapped.
+    func arrived() {
+        isOnPage = true
+        leaving?.cancel()
+    }
+
+    /// Pauses the video, because its page is no longer on screen. One in the small window can still be seen, so that one plays on.
+    /// Going to another app does not come here.
+    func left() {
+        isOnPage = false
+        leaving?.cancel()
+        guard let page else { return }
+        leaving = Task {
+            if await page.place()?.isInSmallWindow == true { return }
+            guard !Task.isCancelled else { return }
+            _ = await page.pause(canBeCancelled: true)
+            asked = .distantPast
+        }
     }
 
     // MARK: What the other devices ask

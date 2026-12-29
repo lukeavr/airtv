@@ -2,7 +2,7 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.6**
+**Version 15.7**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -436,6 +436,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 15.7 | 29 Dec 2026 | Page titles and filters have the colour of Continue Watching, and the iPhone’s title bar keeps its mode while scrolling. YouTube pauses in other places. | Your notes on build 0.35 | None |
 | 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs, with the followed live channels or an app of your choice. | Your notes on build 0.34 |
 | 15.5 | 29 Dec 2026 | YouTube’s desktop site and a button for picture in picture on YouTube’s page. | Your notes on build 0.34 |
 | 15.4 | 29 Dec 2026 | iPhones and iPads also control what plays on YouTube’s page on each other. | Your notes on build 0.34 | D19 |

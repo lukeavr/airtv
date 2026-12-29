@@ -110,6 +110,8 @@ final class MPVCore {
     func load(_ request: PlayerRequest, turn: Int) {
         queue.async {
             guard self.mpv != nil else { return }
+            // What is left of the last video must not count for this one.
+            self.readEvents()
             self.reset(turn)
             self.isLive = request.isLive
             self.loadedAt = Self.now
@@ -428,7 +430,8 @@ final class MPVCore {
     private func number(_ name: String) -> Double? {
         guard let mpv else { return nil }
         var value = 0.0
-        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
+        // Turning an endless number into a whole one would end the app.
+        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 && value.isFinite ? value : nil
     }
 
     private func run(_ command: [String]) {

@@ -347,6 +347,9 @@ private struct SiteSwitches: ViewModifier {
                 if !isOn { YouTubeOnTV.shared.switchedOff() }
                 closeSites()
             }
+            .onChange(of: navigation.section, initial: true) { old, new in
+                if new == .youTube { YouTubeHere.shared.arrived() } else if old == .youTube { YouTubeHere.shared.left() }
+            }
             .onChange(of: settings.twitchClientID) { TVModel.shared.sendOnline() }
             .onChange(of: settings.twitch) {
                 closeSites()

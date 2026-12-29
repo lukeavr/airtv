@@ -288,7 +288,7 @@ struct YouTubePairing: View {
                     Text("On \(tv.name), open YouTube, then Settings, then Link with TV code. You need to do this once for each TV, on each iPhone and iPad.")
                 }
             }
-            .navigationTitle("Link with YouTube")
+            .pageTitle("Link with YouTube")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

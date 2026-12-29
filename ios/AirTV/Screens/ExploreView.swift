@@ -198,7 +198,7 @@ struct ExploreListView: View {
             .padding(.vertical, 12)
         }
         .pageBackground(isGrouped: false)
-        .navigationTitle(list.title)
+        .pageTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
         .searchesPlace()
     }

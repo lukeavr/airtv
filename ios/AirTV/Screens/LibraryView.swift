@@ -253,7 +253,7 @@ struct FolderView: View {
         if let folder = app.library.folder(id) {
             List { ForEach(app.settings.sort.sorted(folder.items)) { ItemRow(item: $0) }.cardRows() }
                 .pageBackground()
-                .navigationTitle(folder.name)
+                .pageTitle(folder.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .searchesPlace()
                 .toolbar { SortMenu() }
@@ -273,7 +273,7 @@ struct CollectionView: View {
         if let card = TitleStore.shared.catalogue.card(id) {
             List { ForEach(card.entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) }) { VideoRow(video: $0) }.cardRows() }
                 .pageBackground()
-                .navigationTitle(card.name)
+                .pageTitle(card.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .searchesPlace()
                 .toolbar {

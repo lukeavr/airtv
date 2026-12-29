@@ -1,5 +1,29 @@
 # Changelog
 
+## Notes on build 0.35 (0.36, Apple TV 0.11)
+
+### What changed
+
+- **iPhone:** the frosting behind a page's title keeps the light or dark mode of the device while the page scrolls. iOS chose it by what scrolled underneath. Its effect is off there now, and the wallpaper itself lies under the frosting. The iPad keeps its bar.
+- **iPhone and iPad:** over a wallpaper, the titles of all pages and sheets and the text of all filters have the colour of Continue Watching. In light mode over a dark wallpaper that is white. The frosting behind them is then a little darker or has more of the accent, just enough to read white text (3 to 1, or 4.5 with Increase Contrast).
+- **iPhone and iPad:** a filter is as wide as its text again after a choice, in the list of streams, the Library and Explore.
+- **iPhone and iPad:** a YouTube video or live is paused on going to another place in AirTV. One in the small window plays on, until it is put back on the page. Leaving AirTV does not pause anything.
+- **iPhone, iPad and Apple TV:** another quality for a Twitch stream replaces the old one in the player, without asking Twitch again. Before, the player was stopped, its picture taken down and built again. **The cause of the crash on the iPad is inferred, not proven.** The problem report now names each change of quality.
+- The LG TV app does not change.
+
+### Files
+
+- `Services/Appearance.swift`, `Core/AccentMatch.swift` (`WhiteTextFrosting`), `Screens/Wallpaper.swift`, `PageSearch.swift`, `Filters.swift`, `StremioView.swift`, and `pageTitle` in the other pages
+- `Player/LiveSession.swift`, `MPVCore.swift`, `Devices/YouTubeHere.swift`, `TV/YouTubePage.swift`, `Screens/RootView.swift`
+
+### Test steps
+
+A152 to A156 in the functional spec.
+
+### What has not run on a device
+
+All of it.
+
 ## One row of buttons, Settings and Twitch on the TVs (0.35, Apple TV 0.10, LG TV 0.16.0)
 
 ### What changed
