@@ -5,6 +5,8 @@ import SwiftUI
 struct TVApp: App {
     @Environment(\.scenePhase) private var phase
 
+    init() { CrashNote.start() }
+
     var body: some Scene {
         WindowGroup {
             ProfileRoot()
@@ -81,7 +83,7 @@ enum Page: Hashable {
     /// Everything, one kind, or what is neither a movie nor a show.
     case all(Guess.Kind?), others
     case title(String)
-    case explore, search, providers, settings, addons, twitch, twitchSettings
+    case explore, search, providers, settings, addons, twitch, twitchSettings, crash
     case list(ExploreList)
     /// The files of a movie, a show or one episode.
     case files(String, TitleCard.Place?)
@@ -146,6 +148,7 @@ struct RootScreen: View {
                         case .addons: AddonsScreen()
                         case .twitch: TwitchScreen()
                         case .twitchSettings: TwitchSettingsScreen()
+                        case .crash: CrashScreen()
                         case .list(let list): ExploreListScreen(list: list)
                         case .files(let id, let place): FilesScreen(id: id, place: place)
                         case .streams(let choice):
