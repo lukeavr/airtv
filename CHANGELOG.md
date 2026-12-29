@@ -1,5 +1,36 @@
 # Changelog
 
+## AirTV for iPadOS 16 (from 0.37)
+
+### What changed
+
+- **New:** the whole app for iPads that stop at iPadOS 16, for the first 12.9-inch iPad Pro. It is not a separate app: `ipados16/prepare.py` makes it from the code in `ios/` each time it is built, so later changes come along. The code in `ios/` is not changed for it.
+- What came after iPadOS 16 is filled in under Apple's own names. Liquid Glass is a plain blur, and over a video a dark background. iPadOS decides the room above a list and between its sections.
+- Foreign titles are not translated on this iPad.
+- Views follow changes through [swift-perception](https://github.com/pointfreeco/swift-perception) 2.0.11 (MIT), because `@Observable` needs iOS 17.
+- It is built with Xcode 26, for which GitHub has more Macs. Start **iPadOS 16** under Actions for each new version. If the main app has moved on and a change no longer fits, `prepare.py` stops and names it.
+
+### Files
+
+- New: `ipados16/`, `.github/workflows/ipados16.yml`
+
+### Test steps
+
+1. Install it and add the TorBox key, or import the settings file from another device.
+2. Go through every place in the bottom bar, with and without a wallpaper, in light and dark mode. Check that titles, filters and the last row of each page can be read and tapped.
+3. Open a movie and a show, mark an episode as watched and go back. The mark shows at once, on the page and in the library.
+4. Play H.264 1080p, HEVC 8-bit, HEVC 10-bit and 4K, about 2 minutes each. Note which stutter or stay black.
+5. During a video: skip, scrub, change audio and subtitles, swipe for volume and brightness, and use picture in picture.
+6. Open the stream list of a title and play a stream.
+7. Play something on the TV, use the remote, and bring it back to the iPad.
+8. Open YouTube and Twitch, and play one of each.
+9. Leave AirTV during a video, lock the iPad, and come back.
+10. Share the problem report from Settings.
+
+### What has not run on a device
+
+All of it. How well this iPad plays 10-bit HEVC and 4K is the biggest unknown.
+
 ## Notes on build 0.36 (0.37)
 
 ### What changed
