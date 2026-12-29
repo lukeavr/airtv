@@ -32,6 +32,8 @@ final class Titles {
     private var details: [TitleID: TitleDetails] = [:]
     private var episodes: [String: [EpisodeDetails]] = [:]
     private var imdb: [TitleID: String] = [:]
+    /// Marked shows whose lists of episodes have been asked for, for the tick on their posters.
+    private var asked: Set<TitleID> = []
     /// The names of the genres, by The Movie Database's numbers for them. Known once Explore has asked for them.
     private(set) var genres: [Guess.Kind: [Int: String]] = [:]
 
@@ -88,7 +90,7 @@ final class Titles {
         looking.cancel()
         Keychain.set(nil as String?, for: "tmdb")
         (key, waiting, problem, matches, library, catalogue, localCards) = ("", 0, nil, Matches(), Library(), Catalogue(), [])
-        (details, episodes, imdb) = ([:], [:], [:])
+        (details, episodes, imdb, asked) = ([:], [:], [:], [])
         file.delete()
         try? FileManager.default.removeItem(at: URL.airTV.adding(path: "titles"))
         Change.titles.post()
@@ -117,6 +119,8 @@ final class Titles {
                 // A newer one is on its way, and goes on from there.
                 guard number == self.arranging else { return }
                 (self.catalogue, self.localCards, self.isReady) = (made, cards, true)
+                // A list that did not arrive is asked for again.
+                self.asked = []
                 Change.titles.post()
                 if self.waiting == 0 {
                     TV.shared.libraryChanged()
@@ -312,6 +316,74 @@ final class Titles {
     private func names(for video: Video) -> [EpisodeDetails] {
         guard let id = video.id.linkedTitle ?? catalogue.card(for: video.id)?.summary?.id, let season = video.id.linkedPlace?.season ?? catalogue.entry(for: video.id)?.season else { return [] }
         return episodes[Self.name(id, season)] ?? []
+    }
+
+    // MARK: Marking as watched. The rules are the main app's, in `Marking`.
+
+    /// What can be marked, from the lists of episodes that have been loaded so far.
+    func marking(_ card: TitleCard, _ range: TitleCard.Range) -> Marking {
+        let id = card.summary?.id
+        return Marking(card, range, Model.shared.positions, seasons: seasons(id), today: Self.today, canAsk: !key.isEmpty) { list(id, $0) }
+    }
+
+    /// Marks a title or a part of it, also what is not in TorBox. The lists of episodes are loaded first. `done` gets what to say when one did not arrive.
+    func mark(_ card: TitleCard, _ range: TitleCard.Range, watched: Bool, done: @escaping (String?) -> Void) {
+        let finish = {
+            let marking = self.marking(card, range)
+            let files = marking.files(watched: watched)
+            if !files.isEmpty { Model.shared.mark(files, watched: watched) }
+            guard watched, !marking.isWhole else { return done(nil) }
+            done(files.isEmpty ? "The list of episodes could not be loaded, so nothing was marked. Try again in a moment."
+                : "The list of episodes could not be loaded in full, so some episodes were not marked. Try again in a moment.")
+        }
+        guard watched, let id = card.ownTitle, id.kind == .show else { return finish() }
+        Work.run({ self.loadLists(id, for: range) }) { finish() }
+    }
+
+    /// Whether the poster has a tick. For a marked show that is not in TorBox, the lists of episodes are loaded when they are not here yet.
+    func isDone(_ card: TitleCard) -> Bool {
+        let id = card.summary?.id
+        if let isDone = card.isDone(Model.shared.positions, seasons: seasons(id), today: Self.today, episodes: { list(id, $0) }) { return isDone }
+        if let id, !key.isEmpty, asked.insert(id).inserted { Work.run({ self.loadLists(id, for: .all) }) { Change.titles.post() } }
+        return false
+    }
+
+    /// The same for a title that need not be in the library.
+    func isDone(_ title: TitleSummary) -> Bool { isDone(card(title)) }
+
+    func card(_ title: TitleSummary) -> TitleCard {
+        catalogue.card(title.id.description) ?? TitleCard(id: title.id.description, kind: title.id.kind, name: title.name, year: title.year, summary: title)
+    }
+
+    /// Loads the lists of a show that was started, so that its menus know whether all of it has been watched.
+    func prepareMarks(_ card: TitleCard) {
+        guard let id = card.ownTitle, id.kind == .show, marking(card, .all).offersUnwatched else { return }
+        Work.run({ self.loadLists(id, for: .all) })
+    }
+
+    private func seasons(_ id: TitleID?) -> [Int]? { id.flatMap { details[$0] }?.seasons.map(\.number) }
+    private func list(_ id: TitleID?, _ season: Int) -> [EpisodeDetails]? { id.flatMap { episodes[Self.name($0, season)] } }
+
+    /// Waits for the answers, so it cannot run on the main thread.
+    private func loadLists(_ id: TitleID, for range: TitleCard.Range) {
+        let known: TitleDetails? = details(id)
+        let wanted = Marking.seasons(for: range, of: known?.seasons.map(\.number)) ?? []
+        // A few at a time, because a long show has dozens of seasons.
+        let (line, room) = (DispatchGroup(), DispatchSemaphore(value: 4))
+        for season in wanted {
+            room.wait()
+            DispatchQueue.global(qos: .userInitiated).async(group: line) {
+                _ = self.episodeList(id, season: season)
+                room.signal()
+            }
+        }
+        line.wait()
+    }
+
+    /// The date on this device, as The Movie Database writes it.
+    private static var today: String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     // MARK: Details

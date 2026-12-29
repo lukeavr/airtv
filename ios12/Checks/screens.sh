@@ -44,7 +44,7 @@ tv=$!
 limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "slow to start"
 say "device ready"
 TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit $3 xcodebuild test-without-building \
-  -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build ${4:+"-only-testing:$4"} > test.log 2>&1 || result=1
+  -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build $(for name in $4; do echo "-only-testing:ScreenTests/ScreenTests/$name"; done) > test.log 2>&1 || result=1
 say "tests finished, $result"
 grep -q "Test Case" test.log || tail -30 test.log | cut -c1-400
 grep -E "error:|Test Case|Synthesize|: Tap |rash" test.log | cut -c1-200 | tail -300
@@ -90,6 +90,6 @@ say "getting iOS 15.5"
 sudo xcodes runtimes install "iOS 15.5" 2>&1 | tail -2
 old=$(xcrun simctl create "Old iPad" "iPad Air 2" "iOS15.5") || say "FAILED: there is no iOS 15.5"
 export TEST_RUNNER_NO_VIDEO=1
-{ [ -n "$old" ] && use "$old" 15 600 ScreenTests/ScreenTests/test1Everything; } || all=1
+{ [ -n "$old" ] && use "$old" 15 600 "test1Everything test8Marks"; } || all=1
 kill $(jobs -p) 2> /dev/null
 exit $all

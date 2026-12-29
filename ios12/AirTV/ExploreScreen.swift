@@ -126,7 +126,9 @@ final class ExploreScreen: ListPage, UISearchBarDelegate {
 
     override func tableView(_ view: UITableView, cellForRowAt index: IndexPath) -> UITableViewCell {
         let cell = view.dequeueReusableCell(withIdentifier: "posters", for: index) as! PosterRow
-        cell.show(rows[index.section]) { [weak self] in self?.navigationController?.pushViewController(TitlePage($0), animated: true) }
+        cell.show(rows[index.section]) { [weak self] in self?.navigationController?.pushViewController(TitlePage($0), animated: true) } menu: { [weak self] in
+            self?.cardMenu(Titles.shared.card($0), from: $1)
+        }
         return cell
     }
 }
@@ -140,6 +142,9 @@ final class PosterRow: UITableViewCell, UICollectionViewDataSource, UICollection
     private let note = UILabel(.footnote, Theme.faint, lines: 0)
     private var loader: ListLoader?
     private var open: (TitleSummary) -> Void = { _ in }
+    private var menu: (TitleSummary, UIView) -> Void = { _, _ in }
+    private var listener: Listener?
+    private var isStale = false
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: .default, reuseIdentifier: reuseIdentifier)
@@ -148,6 +153,14 @@ final class PosterRow: UITableViewCell, UICollectionViewDataSource, UICollection
         layout.sectionInset = UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20)
         (row.dataSource, row.delegate, row.backgroundColor, row.showsHorizontalScrollIndicator) = (self, self, .clear, false)
         row.register(PosterCell.self, forCellWithReuseIdentifier: "card")
+        row.onHold { [weak self] index, cell in
+            if let self, let title = self.loader?.titles[index.item] { self.menu(title, cell) }
+        }
+        // The ticks follow what was marked. A row that is not on the screen waits until it is.
+        listener = Listener([.positions, .titles]) { [weak self] in
+            guard let self else { return }
+            if self.window == nil { self.isStale = true } else { self.row.reloadData() }
+        }
         contentView.fill(with: row)
         contentView.add(note)
         NSLayoutConstraint.activate([
@@ -158,9 +171,16 @@ final class PosterRow: UITableViewCell, UICollectionViewDataSource, UICollection
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ loader: ListLoader, open: @escaping (TitleSummary) -> Void) {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard isStale, window != nil else { return }
+        isStale = false
+        row.reloadData()
+    }
+
+    func show(_ loader: ListLoader, open: @escaping (TitleSummary) -> Void, menu: @escaping (TitleSummary, UIView) -> Void) {
         self.loader?.changed = {}
-        (self.loader, self.open) = (loader, open)
+        (self.loader, self.open, self.menu) = (loader, open, menu)
         loader.changed = { [weak self] in self?.update() }
         row.contentOffset = .zero
         update()
@@ -190,6 +210,7 @@ final class TitleGrid: UIViewController, UICollectionViewDataSource, UICollectio
     /// The page whose navigation the results of a search open in.
     weak var host: UIViewController?
     private var loader: ListLoader
+    private var listener: PageListener?
     private let layout = GridLayout()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
@@ -210,8 +231,17 @@ final class TitleGrid: UIViewController, UICollectionViewDataSource, UICollectio
         grid.keyboardDismissMode = .onDrag
         grid.register(PosterCell.self, forCellWithReuseIdentifier: "poster")
         grid.register(GridHeading.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "heading")
+        grid.onHold { [weak self] index, cell in
+            if let self { self.cardMenu(Titles.shared.card(self.loader.titles[index.item]), from: cell) }
+        }
+        listener = PageListener([.positions, .titles], self) { [weak self] in self?.grid.reloadData() }
         view.fill(with: grid)
         show(loader.list)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        listener?.appears()
     }
 
     func show(_ list: ExploreList) {

@@ -48,6 +48,7 @@ final class TitlePage: ListPage {
             }
         }
         loadEpisodes()
+        Titles.shared.prepareMarks(card)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -77,9 +78,10 @@ final class TitlePage: ListPage {
     /// What was watched last of this title through an addon's own link.
     private var newestLink: (video: Video, record: PositionRecord)? {
         guard let whole else { return nil }
-        let positions = Model.shared.positions
-        return Model.shared.linkVideos.values.filter { $0.id.linkedTitle == whole }
-            .compactMap { video -> (video: Video, record: PositionRecord)? in positions[video.id].map { (video: video, record: $0) } }.max { $0.record.changed < $1.record.changed }
+        let (positions, title) = (Model.shared.positions, FileID(linked: whole, nil).download)
+        let all = (positions.linkedFiles[title] ?? []).map { FileID(kind: .link, download: title, file: $0) }
+        guard let last = all.max(by: { positions[$0]?.changed ?? 0 < positions[$1]?.changed ?? 0 }), let record = positions[last] else { return nil }
+        return Model.shared.video(last).map { ($0, record) }
     }
 
     private func update() {
@@ -101,17 +103,24 @@ final class TitlePage: ListPage {
     private var upNow: UpNow? {
         let mine = inLibrary
         if let link = newestLink, link.record.changed > (mine?.changed ?? 0) {
-            guard link.record.watched, let place = link.video.id.linkedPlace else { return .video(link.video, name: link.video.id.linkedPlace.map(short) ?? "") }
+            guard link.record.watched, let place = link.video.id.linkedPlace else { return own(link.video, link.record) }
             let next = TitleCard.Place(season: place.season, episode: place.episode + 1)
             if let video = card.version(season: next.season, episode: next.episode, Model.shared.positions) { return .video(video, name: short(next)) }
             // The last one of a season is followed by the first of the next one.
             if season == place.season, !episodes.isEmpty, episodes[next.episode] == nil {
-                return seasons.contains(place.season + 1) ? .find(.init(season: place.season + 1, episode: 1)) : .video(link.video, name: short(place))
+                return seasons.contains(place.season + 1) ? .find(.init(season: place.season + 1, episode: 1)) : own(link.video, link.record)
             }
             return .find(next)
         }
         if let mine { return .video(mine.video, name: mine.name) }
         return whole == nil ? nil : .find(card.kind == .show ? .init(season: seasons.first ?? 1, episode: 1) : nil)
+    }
+
+    /// A title that was only marked as watched has no link that can play, so an addon has to find it.
+    private func own(_ video: Video, _ record: PositionRecord) -> UpNow {
+        let place = video.id.linkedPlace
+        guard Model.shared.canOpen(video) || Addons.shared.isReady && record.position > 0 && !record.watched else { return .find(place) }
+        return .video(video, name: place.map(short) ?? "")
     }
 
     private func short(_ place: TitleCard.Place) -> String { "S\(place.season) E\(place.episode)" }
@@ -263,7 +272,7 @@ final class TitlePage: ListPage {
         let place = TitleCard.Place(season: season, episode: number)
         let all = card.versions(season: season, episode: number)
         guard let video = card.version(season: season, episode: number, positions) else {
-            return choose("Episode \(number)", from: source, [Choice(title: "Find streams") { self.find(place) }])
+            return choose("Episode \(number)", from: source, [Choice(title: "Find streams") { self.find(place) }] + marks(card, .place(place)))
         }
         var choices = Player.choices(for: video, on: self, marks: false)
         if all.count > 1 {
@@ -271,27 +280,14 @@ final class TitlePage: ListPage {
                 self.choose("Files of this episode", from: source, all.map { file in Choice(title: file.detail, isChosen: file.id == video.id) { Player.play(file, on: self) } })
             })
         }
-        let isWatched = card.record(season: season, episode: number, positions)?.watched == true
-        choices.append(mark(isWatched ? "Mark as unwatched" : "Mark as watched", .place(place), !isWatched))
-        if number != numbers.first { choices.append(mark("Mark everything up to here as watched", .upTo(place), true)) }
+        choices += marks(card, .place(place))
         choose("Episode \(number)", from: source, choices)
     }
 
-    private func mark(_ title: String, _ range: TitleCard.Range, _ watched: Bool) -> Choice {
-        Choice(title: title) { Model.shared.mark(self.card.files(toMark: range, watched: watched, Model.shared.positions), watched: watched) }
-    }
-
     @objc private func more() {
-        let positions = Model.shared.positions
         var choices: [Choice] = []
-        if !card.entries.isEmpty {
-            if card.kind == .show, let season {
-                let isSeason = card.isWatched(.season(season), positions)
-                choices.append(mark(season == 0 ? "Mark the specials as \(isSeason ? "unwatched" : "watched")" : "Mark season \(season) as \(isSeason ? "unwatched" : "watched")", .season(season), !isSeason))
-            }
-            let isAll = card.isWatched(.all, positions)
-            choices.append(mark(card.kind == .show ? "Mark the whole show as \(isAll ? "unwatched" : "watched")" : "Mark as \(isAll ? "unwatched" : "watched")", .all, !isAll))
-        }
+        if card.kind == .show, let season { choices += marks(card, .season(season)) }
+        choices += marks(card, .all)
         if let summary = card.summary {
             let isIn = Model.shared.local.contains(summary.id)
             choices.append(Choice(title: isIn ? "Remove from local library" : "Add to local library") { Model.shared.set(summary, isIn: !isIn) })

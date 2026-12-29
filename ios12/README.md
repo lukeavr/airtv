@@ -16,6 +16,7 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 ### 1.50 (in progress)
 
 - From here on, all AirTV apps share one version number. An app without changes skips a number.
+- What is not in TorBox can be marked as watched too: a movie, an episode, a season or a whole show. Touch and hold a poster in the Library or Explore, or use More on a title's page and the three dots of an episode. The rules are the main app's, in `Marking.swift`.
 
 ### 1.1.2 (29 December 2026)
 

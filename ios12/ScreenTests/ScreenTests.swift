@@ -187,6 +187,43 @@ final class ScreenTests: XCTestCase {
         close()
     }
 
+    /// A movie and a season that TorBox does not have, or not in full, can be marked as watched.
+    func test8Marks() {
+        start()
+        tab("Explore")
+        let movie = app.staticTexts["Far Orchard"].firstMatch
+        XCTAssert(movie.waitForExistence(timeout: 20))
+        sleep(2)
+        movie.press(forDuration: 1.2)
+        XCTAssert(app.buttons["Mark as watched"].waitForExistence(timeout: 5))
+        take("24-poster-menu")
+        app.buttons["Mark as watched"].tap()
+        sleep(1)
+        take("24-poster-marked")
+        app.staticTexts["Far Orchard"].firstMatch.press(forDuration: 1.2)
+        XCTAssert(app.buttons["Mark as unwatched"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Mark as watched"].exists)
+        app.buttons["Mark as unwatched"].tap()
+        sleep(1)
+
+        tab("Library")
+        sleep(1)
+        app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
+        XCTAssert(app.buttons["Season 1  ▾"].waitForExistence(timeout: 10))
+        app.buttons["Season 1  ▾"].tap()
+        app.buttons["Season 2"].firstMatch.tap()
+        sleep(2)
+        app.buttons["More"].firstMatch.tap()
+        XCTAssert(app.buttons["Mark season 2 as watched"].waitForExistence(timeout: 5))
+        take("25-season-menu")
+        app.buttons["Mark season 2 as watched"].tap()
+        // The sixth has no file. Its mark shows that the list of episodes was used.
+        let last = app.staticTexts["✓ 6. The tide 6"].firstMatch
+        for _ in 1...4 where !last.waitForExistence(timeout: 2) { app.swipeUp() }
+        take("25-season-marked")
+        XCTAssert(last.exists)
+    }
+
     // MARK: Helpers
 
     /// Plays an episode, skips, looks at the subtitles and closes it.

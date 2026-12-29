@@ -40,7 +40,7 @@ final class PosterCell: UICollectionViewCell {
         tile.text = card.summary?.poster == nil ? card.name : nil
         name.text = card.name
         detail.text = card.isCollection ? (card.entries.count == 1 ? "1 video" : "\(card.entries.count) videos") : card.year.map(String.init) ?? (card.kind == .show ? "Show" : "")
-        mark.isHidden = !card.isDone(Model.shared.positions)
+        mark.isHidden = !Titles.shared.isDone(card)
         line.share = 0
     }
 
@@ -50,7 +50,7 @@ final class PosterCell: UICollectionViewCell {
         tile.text = title.poster == nil ? title.name : nil
         name.text = title.name
         detail.text = title.year.map(String.init) ?? (title.id.kind == .show ? "Show" : "")
-        mark.isHidden = Titles.shared.catalogue.card(title.id.description)?.isDone(Model.shared.positions) != true
+        mark.isHidden = !Titles.shared.isDone(title)
         line.share = 0
     }
 
@@ -133,6 +133,10 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
         grid.register(PosterCell.self, forCellWithReuseIdentifier: "poster")
         grid.register(ShelfCell.self, forCellWithReuseIdentifier: "shelf")
         grid.register(GridHeading.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "heading")
+        grid.onHold { [weak self] index, cell in
+            guard let self, index.section == 1 else { return }
+            self.cardMenu(self.cards[index.item], from: cell)
+        }
         puller.tintColor = Theme.faint
         puller.addTarget(self, action: #selector(pull), for: .valueChanged)
         grid.refreshControl = puller
@@ -297,7 +301,11 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
         if let video = item.video {
             choices = Player.choices(for: video, on: self)
             if let card = Titles.shared.catalogue.card(for: video.id) ?? video.id.linkedTitle.flatMap({ Titles.shared.catalogue.card($0.description) }) { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
-        } else if case .missing(let next) = item, let card = Titles.shared.catalogue.card(next.title.description) { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
+        } else if case .missing(let next) = item {
+            let card = Titles.shared.catalogue.card(next.title.description)
+            if let card { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
+            choices += marks(card ?? TitleCard(next), .place(.init(season: next.season, episode: next.episode)))
+        }
         choices.append(Choice(title: "Remove from Continue Watching", isDestructive: true) { Model.shared.removeFromContinueWatching(item) })
         choose(item.video.map { Titles.shared.name(of: $0) }, from: source, choices)
     }
@@ -337,7 +345,9 @@ final class ShelfCell: UICollectionViewCell, UICollectionViewDataSource, UIColle
         (layout.scrollDirection, layout.itemSize, layout.minimumLineSpacing) = (.horizontal, Self.size, 16)
         (row.dataSource, row.delegate, row.backgroundColor, row.showsHorizontalScrollIndicator, row.clipsToBounds) = (self, self, .clear, false, false)
         row.register(PosterCell.self, forCellWithReuseIdentifier: "card")
-        row.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(held)))
+        row.onHold { [weak self] index, cell in
+            if let self { self.menu(self.items[index.item], cell) }
+        }
         contentView.fill(with: row)
     }
 
@@ -348,11 +358,6 @@ final class ShelfCell: UICollectionViewCell, UICollectionViewDataSource, UIColle
         row.reloadData()
     }
 
-    @objc private func held(_ press: UILongPressGestureRecognizer) {
-        guard press.state == .began, let index = row.indexPathForItem(at: press.location(in: row)), let cell = row.cellForItem(at: index) else { return }
-        menu(items[index.item], cell)
-    }
-
     func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
     func collectionView(_ view: UICollectionView, cellForItemAt index: IndexPath) -> UICollectionViewCell {
         let cell = view.dequeueReusableCell(withReuseIdentifier: "card", for: index) as! PosterCell
@@ -360,4 +365,56 @@ final class ShelfCell: UICollectionViewCell, UICollectionViewDataSource, UIColle
         return cell
     }
     func collectionView(_ view: UICollectionView, didSelectItemAt index: IndexPath) { open(items[index.item]) }
+}
+
+// MARK: Menus of posters
+
+/// Touch and hold on a card.
+private final class Hold: UILongPressGestureRecognizer {
+    private let action: (IndexPath, UIView) -> Void
+
+    init(_ action: @escaping (IndexPath, UIView) -> Void) {
+        self.action = action
+        super.init(target: nil, action: nil)
+        addTarget(self, action: #selector(held))
+    }
+
+    @objc private func held() {
+        guard state == .began, let list = view as? UICollectionView, let index = list.indexPathForItem(at: location(in: list)), let cell = list.cellForItem(at: index) else { return }
+        action(index, cell)
+    }
+}
+
+extension UICollectionView {
+    func onHold(_ action: @escaping (IndexPath, UIView) -> Void) { addGestureRecognizer(Hold(action)) }
+}
+
+extension UIViewController {
+    /// Marks a movie, an episode, a season or a whole show. It does not have to be in TorBox.
+    func marks(_ card: TitleCard, _ range: TitleCard.Range) -> [Choice] {
+        guard card.canMark else { return [] }
+        let marking = Titles.shared.marking(card, range)
+        var choices: [Choice] = []
+        func add(_ title: String, _ range: TitleCard.Range, _ watched: Bool) {
+            choices.append(Choice(title: title) {
+                Titles.shared.mark(card, range, watched: watched) { [weak self] in if let problem = $0 { self?.tell("Not everything was marked", problem) } }
+            })
+        }
+        if marking.offersWatched { add(card.markName(range, "watched"), range, true) }
+        if marking.offersUnwatched { add(card.markName(range, "unwatched"), range, false) }
+        if let end = marking.end, Titles.shared.marking(card, .upTo(end)).offersWatched {
+            if case .season(let season) = range { add("Mark all up to season \(season) as watched", .upTo(end), true) } else { add("Mark all up to here as watched", .upTo(end), true) }
+        }
+        return choices
+    }
+
+    /// The menu of a poster.
+    func cardMenu(_ card: TitleCard, from source: UIView) {
+        var choices = marks(card, .all)
+        if let summary = card.summary {
+            let isIn = Model.shared.local.contains(summary.id)
+            choices.append(Choice(title: isIn ? "Remove from local library" : "Add to local library") { Model.shared.set(summary, isIn: !isIn) })
+        }
+        if !choices.isEmpty { choose(card.name, from: source, choices) }
+    }
 }

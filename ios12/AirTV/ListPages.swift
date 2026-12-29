@@ -248,7 +248,7 @@ final class ResultsPage: ListPage {
         if index.section == 0 {
             let card = cards[index.row]
             cell.show(card.name, [card.isCollection ? "Videos" : card.kind == .show ? "Show" : "Movie", card.year.map(String.init)].compactMap { $0 }.joined(separator: ", "),
-                      still: card.summary?.backdrop ?? "", isWatched: card.isDone(Model.shared.positions))
+                      still: card.summary?.backdrop ?? "", isWatched: Titles.shared.isDone(card))
         } else if let host { cell.show(items[index.row], on: host) }
         return cell
     }

@@ -153,6 +153,12 @@ final class Model {
         return Dictionary(uniqueKeysWithValues: files.compactMap { FileID($0) }.compactMap { id in linkVideo(id).map { (id, $0) } })
     }
 
+    /// Only the ones that Continue Watching can show. Marks can add hundreds of others.
+    private var startedLinks: [FileID: Video] {
+        let started = positions.records.values.filter { !$0.watched && ($0.position > 0 || $0.next == true) && $0.file.hasPrefix("link:") }
+        return Dictionary(uniqueKeysWithValues: started.compactMap { FileID($0.file) }.compactMap { id in linkVideo(id).map { (id, $0) } })
+    }
+
     private func linkVideo(_ id: FileID) -> Video? {
         guard id.kind == .link else { return nil }
         let (source, record) = (source(of: id), positions[id])
@@ -294,7 +300,7 @@ final class Model {
     // MARK: Positions
 
     var continueWatching: [ShelfItem] {
-        Titles.shared.catalogue.shelf(positions, upNext, videos: library.videos, links: linkVideos) { self.source(of: $0)?.showPlace }
+        Titles.shared.catalogue.shelf(positions, upNext, videos: library.videos, links: startedLinks) { self.source(of: $0)?.showPlace }
     }
 
     var startedShows: [Int: [ShowPlay]] { Titles.shared.catalogue.startedShows(positions) { self.source(of: $0)?.showPlace } }

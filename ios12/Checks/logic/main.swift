@@ -92,6 +92,26 @@ func trakt() {
         check(model.positions[third.id]?.watched == true, "a play from Trakt")
         let told = (try? Data(contentsOf: URL(string: "http://localhost:9303/told")!)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         check(told.contains("sync/history") && told.contains("scrobble/stop"), "a play and a place that Trakt is told about")
+        marks()
+    }
+}
+/// Marks what is not in TorBox: a movie, and the episodes of a season of which only some have a file.
+func marks() {
+    let movie = titles.card(TitleSummary(id: .init(.movie, 13), name: "Outside", originalName: "Outside", overview: "", genres: [], popularity: 1))
+    let elsewhere = TitleCard(id: "movie:99", kind: .movie, name: "Outside", summary: TitleSummary(id: .init(.movie, 99), name: "Outside", originalName: "Outside", overview: "", genres: [], popularity: 1))
+    check(!movie.entries.isEmpty && !titles.isDone(elsewhere), "a movie before it is marked")
+    var said: [String?] = []
+    titles.mark(elsewhere, .all, watched: true) { said.append($0) }
+    check(said == [nil] && model.positions[FileID(linked: .init(.movie, 99), nil)]?.watched == true && titles.isDone(elsewhere), "a movie that is not in TorBox")
+    let show = titles.catalogue.card("show:11")!
+    titles.mark(show, .season(2), watched: true) { said.append($0) }
+    later(until: { said.count == 2 }) {
+        let places = (1...6).map { show.record(season: 2, episode: $0, model.positions) }
+        check(said[1] == nil && places.allSatisfy { $0?.watched == true && $0?.marked == true }, "a season that TorBox has in part")
+        check(places.map { $0!.file.hasPrefix("link:") } == [false, false, false, false, true, true], "files keep their own marks")
+        titles.mark(show, .place(.init(season: 2, episode: 6)), watched: false) { said.append($0) }
+        check(show.record(season: 2, episode: 6, model.positions)?.watched == false, "an episode that is unmarked")
+        check(model.continueWatching.allSatisfy { $0.video?.id.linkedTitle != .init(.movie, 99) }, "Continue Watching without marks")
         print("PASSED")
         exit(0)
     }
