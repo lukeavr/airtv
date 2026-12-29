@@ -6,7 +6,7 @@ For iPads that stop at iPadOS 16, such as the first 12.9-inch iPad Pro. It is th
 - `Shims/`: what came after iPadOS 16, under Apple's own names.
 - `check-symbols.py`: finds symbols that iPadOS 16 does not have. Needs a Mac.
 
-To build it, start **iPadOS 16** under Actions on the branch that you want. On a Mac: `python3 prepare.py && cd build && xcodegen generate`.
+To build it, start the workflow **iPadOS 16** under Actions on the branch that you want. On a Mac: `python3 prepare.py && cd build && xcodegen generate`.
 
 `@Observable` needs iOS 17. [swift-perception](https://github.com/pointfreeco/swift-perception) (MIT) does the same here.
 
