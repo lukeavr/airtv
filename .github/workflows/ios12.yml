@@ -17,7 +17,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check-secrets.sh
@@ -29,7 +29,7 @@ jobs:
           node ios12/Checks/codec.mjs "$RUNNER_TEMP/codec"
       - name: Test the MKV code against ffprobe
         run: |
-          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg)
           swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/matroska" ios12/Video/Matroska.swift ios12/Video/HEVCSettings.swift ios12/Checks/matroska.swift
           ios12/Checks/matroska.sh "$RUNNER_TEMP/matroska" "$RUNNER_TEMP/samples"
       - name: Test the change to VLC's picture code
@@ -37,8 +37,8 @@ jobs:
       - name: Test the library, the import and the export
         run: ios12/Checks/logic.sh
 
+  # The Macs do not wait for `check`, which a slow download server can hold up. It still has to pass.
   build:
-    needs: check
     # GitHub is often short of Macs, so both kinds are asked for. Either one's app will do, as both have Xcode 16.4.
     strategy:
       fail-fast: false
@@ -151,7 +151,6 @@ jobs:
   # Uses the app on a simulated iPad, with stand-ins for TorBox, The Movie Database and the TV. Simulated devices often hang GitHub's Macs, so this
   # only runs when it is asked for, by hand or with [screens] in the commit message.
   screens:
-    needs: check
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
     runs-on: macos-15
     timeout-minutes: 35
