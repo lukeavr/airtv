@@ -16,6 +16,7 @@ const MOVIE_PORT = 9201;
 const TRAKT_PORT = 9202;
 const SKIP_PORT = 9203;
 const SUBTITLE_PORT = 9205;
+const TWITCH_PORT = 9206;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -129,6 +130,11 @@ export function startTorBox() {
       }
       const { size } = statSync(sample);
       const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range ?? '');
+      if (url.pathname.startsWith('/video/large') && request.headers.range === 'bytes=0-0') {
+        // As large as a movie, for the question whether an addon's link leads to one.
+        response.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': 'bytes 0-0/9000000000', 'Content-Length': 1 });
+        return response.end('x');
+      }
       const from = range ? Number(range[1]) : 0;
       const to = range?.[2] ? Number(range[2]) : size - 1;
       setTimeout(() => {
@@ -145,6 +151,68 @@ export function startTorBox() {
   return box;
 }
 
+/** Twitch. Only the channels in `live` are live. The simulated TV plays a video where a real one plays the list. */
+export function startTwitch() {
+  const twitch = { live: new Set(['sample_channel']), asked: [], tokens: ['tw-access', 'tw-refresh'], entered: false, spent: [], revoked: [] };
+  twitch.server = http
+    .createServer(async (request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      if (url.pathname === '/gql') {
+        let text = '';
+        for await (const part of request) text += part;
+        const { login } = JSON.parse(text).variables;
+        twitch.asked.push({ login, headers: request.headers });
+        const pass = login === 'nobody' ? null : { value: `{"channel":"${login}"}`, signature: 'sample' };
+        return response.end(JSON.stringify({ data: { streamPlaybackAccessToken: pass } }));
+      }
+      if (url.pathname.startsWith('/oauth2/') || url.pathname.startsWith('/helix/')) {
+        let text = '';
+        for await (const part of request) text += part;
+        const body = Object.fromEntries(new URLSearchParams(text));
+        const answer = (status, reply = {}) => {
+          response.writeHead(status);
+          response.end(JSON.stringify(reply));
+        };
+        if (url.pathname === '/oauth2/device') {
+          if (body.client_id !== 'sampleclient' || body.scopes !== 'user:read:follows') return answer(400, { message: 'invalid client' });
+          return answer(200, { device_code: 'sample-device', user_code: 'ABCDEFGH', interval: 1, expires_in: 1800 });
+        }
+        if (url.pathname === '/oauth2/token') {
+          if (body.grant_type === 'refresh_token') {
+            if (body.refresh_token !== twitch.tokens[1] || twitch.spent.includes(body.refresh_token)) return answer(400, { message: 'Invalid refresh token' });
+            twitch.spent.push(body.refresh_token);
+            twitch.tokens = [`tw-access-${twitch.spent.length}`, `tw-refresh-${twitch.spent.length}`];
+          } else if (!twitch.entered) return answer(400, { message: 'authorization_pending' });
+          return answer(200, { access_token: twitch.tokens[0], refresh_token: twitch.tokens[1], expires_in: 14000 });
+        }
+        if (url.pathname === '/oauth2/validate') return answer(200, { user_id: '42', login: 'sample_viewer' });
+        if (url.pathname === '/oauth2/revoke') return twitch.revoked.push(body.token), answer(200);
+        if (request.headers.authorization !== `Bearer ${twitch.tokens[0]}` || request.headers['client-id'] !== 'sampleclient' || url.searchParams.get('user_id') !== '42') return answer(401);
+        return answer(200, { data: [
+          { user_login: 'sample_channel', user_name: 'Sample_Channel', game_name: 'Chess', title: 'A long game', viewer_count: 12345, thumbnail_url: 'https://thumb.example/{width}x{height}.jpg' },
+          { user_login: 'bad name', user_name: 'Bad' },
+        ] });
+      }
+      const channel = /hls\/(.*)\.m3u8/.exec(url.pathname)?.[1];
+      if (url.searchParams.get('sig') !== 'sample' || !twitch.live.has(channel)) {
+        response.writeHead(404);
+        return response.end('[]');
+      }
+      return response.end([
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="480p30",NAME="480p"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",VIDEO="audio_only"',
+        `http://localhost:${TWITCH_PORT}/audio.m3u8`,
+        '#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=852x480,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=30.000',
+        `http://localhost:${TWITCH_PORT}/480.m3u8`,
+        '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",FRAME-RATE=59.940',
+        `http://localhost:${TWITCH_PORT}/1080.m3u8`,
+      ].join('\n'));
+    })
+    .listen(TWITCH_PORT);
+  return twitch;
+}
+
 /** Two video files and a sample, so that the video picker has something to choose from. */
 function cachedFiles(seed) {
   return [
@@ -154,23 +222,28 @@ function cachedFiles(seed) {
   ];
 }
 
-/** A Stremio addon: its manifest and the streams it offers for `tt` IDs. */
-export function startStremio() {
-  const addon = { asked: [], streams: {}, port: 9204 };
+/** A Stremio addon: its manifest and the streams it offers for `tt` IDs. Its own links lead to the video in `leadsTo`. */
+export function startStremio(port = 9204, addonName = 'Sample Addon') {
+  const addon = { asked: [], streams: {}, port, delay: 0, played: 0, leadsTo: (count) => `http://localhost:${BOX_PORT}/video/large${count}` };
   addon.server = http
     .createServer((request, response) => {
       const url = new URL(request.url, 'http://localhost');
       addon.asked.push(url.pathname);
+      if (url.pathname.startsWith('/playback/')) {
+        addon.played += 1;
+        response.writeHead(302, { Location: addon.leadsTo(addon.played) });
+        return response.end();
+      }
       const send = (body, status = 200) => {
         response.writeHead(status, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify(body));
       };
-      if (url.pathname === '/manifest.json') return send({ id: 'org.sample.addon', name: 'Sample Addon', version: '1.0.0', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt'] });
+      if (url.pathname === '/manifest.json') return send({ id: 'org.sample.addon', name: addonName, version: '1.0.0', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt'] });
       const match = /^\/stream\/(movie|series)\/([^/]+)\.json$/.exec(url.pathname);
       if (!match) return send({}, 404);
       const streams = addon.streams[match[2]];
       if (!streams) return send({ streams: [] });
-      return send({ streams });
+      return void setTimeout(() => send({ streams }), addon.delay);
     })
     .listen(addon.port);
   return addon;
@@ -204,6 +277,8 @@ export function startMovieDatabase() {
         '/3/tv/7/recommendations': list('Similar', 1),
         '/3/trending/movie/week': list('Popular', 3),
         '/3/discover/movie': list('Old', 3),
+        // Shows have their name in another field.
+        '/3/discover/tv': url.searchParams.get('with_networks') ? { ...list('Channel', 1), results: list('Channel', 1).results.map(({ title, ...show }) => ({ ...show, name: title })) } : undefined,
         '/3/search/keyword': { results: [{ id: 1, name: 'time travel movie' }, { id: 4379, name: 'time travel' }] },
         '/3/search/multi': { page: 1, total_pages: 1, results: searched },
         '/3/tv/9': { seasons: [{ season_number: 0 }, { season_number: 1 }], credits: { cast: [] } },
@@ -348,6 +423,7 @@ export class SimulatedTV {
         AIRTV_SKIPDB: `http://localhost:${SKIP_PORT}/skipdb`,
         AIRTV_INTRODB: `http://localhost:${SKIP_PORT}/introdb`,
         AIRTV_SUBTITLES: `http://localhost:${SUBTITLE_PORT}`,
+        AIRTV_TWITCH: `http://localhost:${TWITCH_PORT}`,
         AIRTV_TMDB: `http://localhost:${MOVIE_PORT}`,
       },
     });
@@ -366,7 +442,8 @@ export class SimulatedTV {
     return reply.json();
   }
 
-  async openApp() {
+  /** `launch` is what a device gives along when it opens the app. */
+  async openApp(launch) {
     this.browser ??= await chromium.launch({
       executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
       args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
@@ -400,7 +477,11 @@ export class SimulatedTV {
       this.streams.push(request);
       return null;
     });
-    await page.addInitScript(() => {
+    if (launch) await page.addInitScript((params) => (window.webOSSystem = { launchParams: JSON.stringify(params) }), launch);
+    await page.addInitScript((stand) => {
+      // Chrome does not play Twitch's lists as the TV does.
+      const { set: setSource, get: getSource } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: getSource, set(value) { window.lastSource = value; setSource.call(this, value.includes('.m3u8') ? stand : value); } });
       const bridges = [];
       window.lunaReply = (number, line) => bridges[number].onservicecallback(line);
       window.PalmServiceBridge = function PalmServiceBridge() {
@@ -419,7 +500,7 @@ export class SimulatedTV {
         }
         set.call(this, name, value);
       };
-    });
+    }, link('channel'));
     // Plain colours instead of The Movie Database's pictures.
     await page.route('https://image.tmdb.org/**', (route) => {
       const hue = [...route.request().url()].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);

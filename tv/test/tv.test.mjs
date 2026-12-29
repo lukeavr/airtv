@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
-import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startSubtitles, startTorBox, startTrakt, until, video } from './helpers/tv.mjs';
+import { badLink, link, Remote, SimulatedTV, sleep, startMovieDatabase, startSkips, startStremio, startSubtitles, startTorBox, startTrakt, startTwitch, until, video } from './helpers/tv.mjs';
 
 const tv = new SimulatedTV();
 const ipad = new Remote();
@@ -12,7 +13,9 @@ let movies;
 let trakt;
 let skips;
 let addon;
+let slowAddon;
 let subtitles;
+let twitch;
 
 before(async () => {
   box = startTorBox();
@@ -20,7 +23,9 @@ before(async () => {
   trakt = startTrakt();
   skips = startSkips();
   addon = startStremio();
+  slowAddon = startStremio(9208, 'Slow Addon');
   subtitles = startSubtitles();
+  twitch = startTwitch();
   await tv.startService();
   await tv.openApp();
   await until('the first screen', async () => (await tv.text()).includes('Living room TV'));
@@ -38,8 +43,12 @@ after(async () => {
   skips.server.close();
   addon.server.closeAllConnections();
   addon.server.close();
+  slowAddon.server.closeAllConnections();
+  slowAddon.server.close();
   subtitles.server.closeAllConnections();
   subtitles.server.close();
+  twitch.server.closeAllConnections();
+  twitch.server.close();
 });
 
 const playing = (body) => body.status === 'playing';
@@ -77,6 +86,23 @@ test('pairing works, and the database holds no plain secret', async () => {
   assert.equal(body.storage, 'database');
   await until('the key to be saved', async () => (await ipad.hello()).body.hasKey);
   assert.ok(!readFileSync(tv.database, 'utf8').includes(ipad.secret));
+});
+
+test('the TV takes over the newest accent and wallpaper', async () => {
+  assert.equal((await ipad.hello()).body.look, 0);
+  const accent = () => tv.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  const look = { accent: '#33AAFF', onAccent: '#1D1400', picture: Buffer.from('picture').toString('base64'), art: true, changed: 2000 };
+  ipad.send('look.set', look);
+  await until('the accent', async () => (await accent()) === '#33AAFF');
+  assert.ok(await tv.page.evaluate(() => document.documentElement.classList.contains('frosted')));
+  // An older look, and one that is not a colour or a picture, change nothing.
+  ipad.send('look.set', { ...look, accent: '#000000', changed: 1000 });
+  ipad.send('look.set', { ...look, accent: 'red; }', changed: 3000 });
+  assert.equal((await ipad.hello()).body.look, 2000);
+  assert.equal(await accent(), '#33AAFF');
+  ipad.send('look.set', { ...look, accent: '#FFB020', picture: '");}', changed: 4000 });
+  await until('the plain background', () => tv.page.evaluate(() => !document.documentElement.classList.contains('frosted')));
+  assert.equal(await accent(), '#FFB020');
 });
 
 test('a handoff waits for the iPad, then starts at the same place', async () => {
@@ -246,6 +272,15 @@ test('the library arrives in parts, and playing a show starts where it was left'
   const send = (part, titles) => ipad.send('library', { version: 'one', part, parts: 2, movieKey: 'sample-movie-pass', titles });
   send(0, [show]);
   send(1, others);
+  // The local library is shown first. It is empty, and the tests of the TorBox library follow.
+  await until('the empty local library', async () => (await tv.text()).includes('Your local library is empty'));
+  assert.ok(!(await tv.text()).includes('View all 70'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
+  await tv.page.evaluate(() => document.querySelector('[data-id="source"]').click());
+  await until('the choice', async () => (await tv.text()).includes('✓ Local library'));
+  await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'TorBox library').click());
+  await until('the setting', async () => (await tv.text()).includes('Shows the TorBox library'));
+  await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('View all 70'));
   const now = Date.now();
   ipad.send('positions', {
@@ -280,7 +315,7 @@ test('the library arrives in parts, and playing a show starts where it was left'
   await tv.key('Enter');
   const state = await ipad.next('state', playing);
   assert.equal(state.file, 'torrent:7:4', 'the largest file comes first in the list');
-  assert.ok(Math.abs(state.position - 120) < 5, 'another file carries on from the same place');
+  assert.ok(Math.abs(state.position - 110) < 5, 'another file carries on from the same place, a little earlier');
 
   // Back closes the panel, then returns to the show.
   await tv.tvKey(461);
@@ -388,7 +423,7 @@ test('holding OK marks episodes, seasons and shows as watched', async () => {
   await tv.key('Enter');
   await until('the page of the show', async () => (await tv.text()).includes('High tide'));
   assert.deepEqual(await hold('episode:2:1'), [
-    'TorBox', 'Play from the beginning', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched', 'Remove from Continue Watching',
+    'Add to Library', 'TorBox', 'Play from the beginning', 'Mark as watched', 'Mark as unwatched', 'Mark all up to here as watched', 'Remove from Continue Watching',
   ]);
   ipad.received.length = 0;
   await press('Mark all up to here as watched');
@@ -418,6 +453,136 @@ test('a normal press plays, also on remotes that do not report letting go', asyn
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');
   await tv.key('Escape');
+});
+
+test('YouTube opens in its own app', async () => {
+  const shows = () => tv.page.evaluate(() => !!document.querySelector('[data-id="youtube"]'));
+  // Off until a device switches it on.
+  assert.equal(await shows(), false);
+  ipad.send('online.set', { youTube: true, changed: 2000 });
+  await until('the button', shows);
+  tv.luna.length = 0;
+  await tv.page.evaluate(() => document.querySelector('[data-id="youtube"]').click());
+  await until('the call', () => tv.luna.length === 1);
+  assert.deepEqual(tv.luna, [['launch', { id: 'youtube.leanback.v4' }]]);
+  // An older choice of another device, and one that is not a choice, change nothing.
+  ipad.send('online.set', { youTube: false, changed: 1000 });
+  ipad.send('online.set', { youTube: 'no', changed: 3000 });
+  await ipad.hello();
+  assert.equal(await shows(), true);
+  ipad.send('online.set', { youTube: false, changed: 4000 });
+  await until('no button', async () => !(await shows()));
+});
+
+test('the first page has one row of buttons, and More has the rest', async () => {
+  const row = () => tv.page.evaluate(() => Array.from(document.querySelectorAll('.options button'), (node) => node.textContent));
+  assert.deepEqual(await row(), ['Search', 'Explore', 'Settings', 'More', 'Refresh']);
+  // The choice that is known already gets what an older app left out.
+  ipad.send('online.set', { youTube: false, twitch: true, changed: 4000 });
+  await until('Twitch', async () => (await row()).includes('Twitch'));
+  ipad.send('online.set', { youTube: true, twitch: true, changed: 4100 });
+  await until('YouTube', async () => (await row()).includes('YouTube'));
+  assert.deepEqual(await row(), ['Search', 'Explore', 'YouTube', 'Twitch', 'Settings', 'More', 'Refresh']);
+  const fits = await tv.page.evaluate(() => { const all = Array.from(document.querySelectorAll('.options button'), (node) => node.getBoundingClientRect()); return all.every(({ top, right }) => top === all[0].top && right <= 1812); });
+  assert.ok(fits, 'all of them are on the screen');
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/home.png` });
+  await tv.page.evaluate(() => { document.querySelector('[data-id="more"]').focus(); document.activeElement.click(); });
+  assert.deepEqual(await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent)), ['All titles', 'Recently added', 'TV shows', 'Movies']);
+  await tv.key('Enter');
+  await until('all titles', async () => (await tv.text()).includes('All titles'));
+  await tv.key('Escape');
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'more');
+});
+
+test('a live channel can be chosen on the TV', async () => {
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  await press('twitch');
+  await tv.page.evaluate(() => document.querySelector('[data-id="channel"]').focus());
+  await tv.page.keyboard.type('not a channel');
+  await tv.key('Enter');
+  await tv.key('Enter');
+  await until('the note', async () => (await tv.text()).includes('That is not the name of a channel.'));
+  await tv.page.evaluate(() => { document.querySelector('[data-id="channel"]').value = ''; document.querySelector('[data-id="channel"]').focus(); });
+  await tv.page.keyboard.type('https://www.twitch.tv/Sample_Channel?x=1');
+  await tv.key('Enter');
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  await ipad.next('state', (body) => playing(body) && body.file === 'twitch:sample_channel');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  // It is offered again. One that is not live says so, and is not remembered.
+  await until('the channel', () => tv.page.evaluate(() => !!document.querySelector('[data-id="channel:sample_channel"]')));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitch.png` });
+  await tv.page.evaluate(() => { document.querySelector('[data-id="channel"]').value = 'nobody'; });
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitch.png` });
+  await press('watch');
+  await until('the message', async () => (await tv.text()).includes('This channel is not live.'));
+  await tv.key('Escape');
+  await until('the page', () => tv.page.evaluate(() => !!document.querySelector('[data-id="watch"]')));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('[data-id^="channel:"]').length), 1);
+  await tv.key('Escape');
+
+  // The button can open an app instead: a known one, or one whose ID is typed.
+  await press('settings');
+  await press('twitchsettings');
+  await until('the settings', async () => (await tv.text()).includes('First add your Twitch Client ID'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitchsettings.png` });
+  await press('twitchapp');
+  assert.deepEqual(await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent)), ['✓ Twitch', 'Twitch Lite', 'Twitch AdFree']);
+  await tv.key('ArrowDown');
+  await tv.key('Enter');
+  await until('the other app', async () => (await tv.text()).includes('Twitch Lite') && (await tv.text()).includes('Opens the Twitch app'));
+  const type = (text) => tv.page.evaluate((value) => { const field = document.querySelector('[data-id="appid"]'); field.value = value; field.dispatchEvent(new Event('input')); }, text);
+  // The page has been drawn again by then.
+  await sleep(500);
+  await type('no id');
+  await press('useapp');
+  await until('the note', async () => (await tv.text()).includes('That is not an app id.'));
+  await type('my.own.twitch');
+  await press('useapp');
+  await until('the typed app', async () => (await tv.text()).includes('my.own.twitch'));
+  await tv.key('Escape');
+  await tv.key('Escape');
+  tv.luna.length = 0;
+  await press('twitch');
+  await until('the call', () => tv.luna.length === 1);
+  assert.deepEqual(tv.luna, [['launch', { id: 'my.own.twitch' }]]);
+
+  // Signing in on the TV, with the number that a device gives.
+  ipad.send('online.set', { youTube: false, twitch: true, twitchClient: 'sampleclient', changed: 4150 });
+  await press('settings');
+  await press('twitchsettings');
+  await until('the sign-in', async () => (await tv.text()).includes('Sign in to see the live channels you follow'));
+  await press('twitchaccount');
+  await until('the code', async () => (await tv.text()).includes('ABCDEFGH'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/signin.png` });
+  await sleep(1500);
+  twitch.entered = true;
+  await until('the account', async () => (await tv.text()).includes('Signed in as sample_viewer'));
+  await tv.call('chooseTwitch', { opens: 'live' });
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await press('twitch');
+  const live = '[data-id="live:sample_channel"]';
+  await until('the live channel', () => tv.page.evaluate((name) => !!document.querySelector(name), live));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('[data-id^="live:"]').length), 1);
+  assert.match(await tv.page.evaluate((name) => document.querySelector(name).textContent, live), /Sample_Channel.*Chess.*12K watching.*A long game/);
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/live.png` });
+  // An old sign-in is renewed once, also when it is asked for twice at the same time.
+  twitch.tokens[0] = 'tw-newer';
+  const both = await Promise.all([tv.call('twitchLive'), tv.call('twitchLive')]);
+  assert.ok(both.every(({ live: found }) => found.length === 1));
+  assert.equal(twitch.spent.length, 1);
+  // Another device without the number does not take it away, and nothing about the account reaches a device.
+  ipad.send('online.set', { youTube: false, twitch: true, changed: 4160 });
+  assert.ok(!/tw-access|tw-refresh|sample_viewer/.test(JSON.stringify(ipad.received)));
+  await tv.call('twitchSignOut');
+  await until('the sign-out', async () => (await tv.text()).includes('Sign in to see which channels'));
+  await until('Twitch to hear of it', () => twitch.revoked.length === 1);
+  await until('the sign-in to be deleted', () => !readFileSync(tv.database, 'utf8').includes('tw-refresh'));
+  await tv.key('Escape');
+  ipad.send('online.set', { youTube: false, twitch: false, changed: 4200 });
+  await until('no Twitch', () => tv.page.evaluate(() => !document.querySelector('[data-id="twitch"]')));
 });
 
 test('Explore shows lists, more titles on the way down, and genres', async () => {
@@ -450,9 +615,46 @@ test('Explore shows lists, more titles on the way down, and genres', async () =>
   await tv.page.evaluate(() => document.querySelector('[data-id="browse-movie:movie:201"]').focus());
   await tv.key('Enter');
   await until('the page of a movie', async () => (await tv.text()).includes('Not in TorBox'));
-  await tv.key('Enter');
+  // The first button is Add to Library, so Back on the remote leaves the page.
+  await tv.key('Escape');
   await until('the list again', async () => (await focused()) === 'browse-movie:movie:201');
   await tv.key('Escape');
+  await open('library');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('Providers lists what a service has, by TV shows and movies', async () => {
+  const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const pick = (name) => tv.page.evaluate((name) => [...document.querySelectorAll('.choice button')].find((node) => node.textContent.replace('✓ ', '') === name).click(), name);
+  const chosen = () => tv.page.evaluate(() => [...document.querySelectorAll('.chosen')].map((node) => node.textContent).join());
+  const asks = (what, pattern) => until(what, () => movies.asked.some((path) => pattern.test(decodeURIComponent(path))));
+  await open('explore');
+  await open('providers');
+  await pick('BBC');
+  await asks('shows of the BBC', /discover\/tv.*with_networks=4\|332\|3\|100\|1155/);
+  await until('its page', async () => /BBC/.test(await tv.text()) && /Shows first released by BBC/.test(await tv.text()));
+  await until('a show', async () => /Channel 100/.test(await tv.text()));
+  await open('kind:movie');
+  await asks('movies of BBC Film', /discover\/movie.*with_companies=288/);
+  assert.equal(await chosen(), 'Movies');
+  await until('the genres', () => tv.page.evaluate(() => !!document.querySelector('[data-id="filter:genre"]')));
+  await open('provider');
+  await pick('Netflix');
+  await asks('movies on Netflix', /discover\/movie.*with_watch_providers=8&watch_region=ZA/);
+  assert.match(await tv.text(), /Movies on Netflix in South Africa, from JustWatch/);
+  // A filter works on top, and clearing it keeps the provider.
+  await open('filter:decade');
+  await pick('1970s');
+  await asks('the decade as well', /gte=1970-01-01.*with_watch_providers=8/);
+  await open('filter:clear');
+  assert.match(await tv.text(), /Movies on Netflix/);
+  // Showmax has only shows.
+  await open('provider');
+  await pick('Showmax');
+  await asks('shows of Showmax', /discover\/tv.*with_networks=2265/);
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="kind:movie"]')), false);
+  await tv.key('Escape');
+  await until('Explore', async () => (await tv.text()).includes('Popular 100'));
   await open('library');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
@@ -482,7 +684,8 @@ test('View all opens every title of a row, and filters narrow them down', async 
   await open('filter:clear');
   assert.equal((await names()).length, 70);
   await tv.key('Escape');
-  await open('any');
+  await open('more');
+  await tv.key('Enter');
   await choose('state', 'Unwatched');
   assert.equal((await names()).length, 70, 'the show has been started');
   await choose('state', 'Watched or not');
@@ -514,6 +717,91 @@ test('searching marks what is in TorBox, and shows the seasons of what is not', 
   await until('the page of the show in TorBox', async () => /Resume S2 E1/.test(await tv.text()));
   for (let press = 0; press < 2; press += 1) await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('the local library is shared between the TV and its devices', async () => {
+  const has = (id) => tv.page.evaluate((name) => !!document.querySelector(`[data-id="${name}"]`), id);
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  const menu = async (id) => {
+    await tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).dispatchEvent(new Event('hold')), id);
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).map((node) => node.textContent));
+  };
+  const choose = (name) => tv.page.evaluate((text) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === text).click(), name);
+  const home = async () => { while (!(await has('more'))) await tv.key('Escape'); };
+  await home();
+  await tv.call('showLibrary', { source: 'local' });
+  await until('the empty library', async () => (await tv.text()).includes('Your local library is empty'));
+
+  // A title of Explore is added on the TV, and the iPad hears of it. Without addons, its menu has nothing else.
+  ipad.received.length = 0;
+  await press('explore');
+  await until('the lists', () => has('trending-movie:movie:100'));
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Add to Library']);
+  await choose('Add to Library');
+  const [added] = (await ipad.next('local')).entries;
+  assert.equal(added.id, 'movie:100');
+  assert.equal(added.name, 'Popular 100');
+  assert.deepEqual([added.genres, added.year, added.poster], [['Drama'], 1974, '/x100.jpg']);
+  assert.ok(Math.abs(added.changed - Date.now()) < 3000);
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Remove from Library']);
+  await tv.key('Escape');
+
+  // The iPad adds a show that is in TorBox too. It keeps its files, so that it plays.
+  await home();
+  await until('the movie', () => has('movie:movie:100'));
+  ipad.send('local', { entries: [
+    { id: 'show:7', changed: Date.now(), name: 'Sea Life', year: 2020, genres: ['Animation'], themes: ['ocean'] },
+    { id: 'folder:1', changed: Date.now(), name: 'Not a title' }, { id: 'movie:5', changed: 'x', name: 'No time' }, null,
+    { id: 'movie:603', changed: Date.now(), name: 'Sample Matrix', poster: '"><script>' },
+  ] });
+  await until('the show', () => has('show:show:7'));
+  assert.ok(await has('movie:movie:603'));
+  assert.ok(!(await tv.text()).includes('Not a title') && !(await tv.text()).includes('No time'));
+  const items = await menu('show:show:7');
+  assert.match(items[0], /^Play S\d E\d$/);
+  assert.deepEqual(items.slice(1, 3), ['Remove from Library', 'TorBox']);
+  await tv.key('Escape');
+
+  // Another device, whose clock is an hour slow, gets the whole list on its own clock.
+  const slow = Date.now() - 3600000;
+  await iphone.connect();
+  iphone.received.length = 0;
+  await iphone.hello({ time: slow });
+  const { entries } = await iphone.next('local');
+  assert.deepEqual(entries.map(({ id }) => id).sort(), ['movie:100', 'movie:603', 'show:7']);
+  assert.ok(entries.every(({ changed }) => Math.abs(changed - slow) < 60000));
+  assert.equal(entries.find(({ id }) => id === 'movie:603').poster, undefined);
+
+  // It removes the movie. The TV and the iPad follow, and an old copy of it does not bring it back.
+  ipad.received.length = 0;
+  iphone.send('local', { entries: [{ id: 'movie:603', changed: Date.now() - 3600000 + 50, removed: true }] });
+  const [removed] = (await ipad.next('local')).entries;
+  assert.deepEqual([removed.id, removed.removed], ['movie:603', true]);
+  assert.ok(Math.abs(removed.changed - Date.now()) < 60000);
+  await until('the movie to go', async () => !(await has('movie:movie:603')));
+  ipad.send('local', { entries: [{ id: 'movie:603', changed: removed.changed - 30000, name: 'Sample Matrix' }] });
+  await sleep(300);
+  assert.ok(!(await has('movie:movie:603')));
+  iphone.close();
+
+  // What it is about arrives later, and is not lost when the title comes again without it.
+  ipad.send('local', { entries: [{ ...added, themes: ['heist'], language: 'en' }] });
+  await until('the themes', async () => (await tv.call('local')).entries.find(({ id }) => id === 'movie:100').themes?.[0] === 'heist');
+
+  // The page of a title has the button too. A title that was removed there leaves the library.
+  await press('movie:movie:100');
+  await until('its page', async () => (await tv.text()).includes('Remove from Library'));
+  await press('keep');
+  await until('the other button', async () => (await tv.text()).includes('Add to Library'));
+  await home();
+  await until('the movie to go', async () => !(await has('movie:movie:100')));
+  assert.ok(await has('show:show:7'));
+
+  // The TorBox library is as it was, and has the same menus.
+  await tv.call('showLibrary', { source: 'torbox' });
+  await until('the TorBox library', async () => (await tv.text()).includes('View all 70'));
+  assert.equal((await menu('movie:movie:1'))[1], 'Add to Library');
+  await tv.key('Escape');
 });
 
 test('an intro can be skipped, and the credits lead to the next video', async () => {
@@ -693,6 +981,8 @@ test('the service carries on when the app closes, and everything survives a rest
   assert.equal(body.hasKey, true);
   assert.equal(body.library, 'one');
   assert.equal(body.trakt, true);
+  const local = (await ipad.next('local')).entries;
+  assert.ok(local.some(({ id, removed }) => id === 'show:7' && !removed) && local.some(({ id, removed }) => id === 'movie:100' && removed));
   await until('the play that waited', () => trakt.plays.some(({ movie }) => movie?.ids.tmdb === 8), 15000);
   assert.equal(trakt.plays.length, 3);
   await until('the library', async () => (await tv.text()).includes('View all 70'));
@@ -725,10 +1015,12 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   assert.equal((await ipad.hello()).body.stremio[0].name, 'Sample Addon');
 
   // The addons page lists it, and Test asks its manifest again.
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Stremio addons') && (await tv.text()).includes('Sample Addon'));
   await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:test:${address}`);
   await until('the answer', async () => (await tv.text()).includes('Sample Addon is answering.'));
+  await tv.key('Escape');
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 
@@ -744,7 +1036,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   const order = await tv.page.evaluate(() => [...document.querySelectorAll('button')].map((node) => node.dataset.id));
   assert.ok(order.indexOf('back') > order.indexOf('addon-play'), 'Back is on the right of Play');
 
-  // Play asks the addons. The addon answers for IMDb's ID, not TMDB's.
+  // Play asks the addons, by IMDb's ID, which every addon knows.
   movies.asked.length = 0;
   addon.asked.length = 0;
   await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
@@ -754,8 +1046,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   assert.match(list, /18 GB/);
   assert.match(list, /4K, HDR/);
   assert.match(list, /Sample Addon/);
-  assert.ok(addon.asked.includes('/stream/movie/tmdb:603.json'), 'TMDB ID is tried first');
-  assert.ok(addon.asked.includes('/stream/movie/tt0133093.json'), 'then IMDb ID');
+  assert.deepEqual(addon.asked, ['/stream/movie/tt0133093.json'], 'one question is enough');
   assert.ok(movies.asked.some((path) => path.includes('/3/movie/603/external_ids')));
 
   // The cached stream is added with add_only_if_cached, and the TV plays it.
@@ -805,16 +1096,203 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await until('the search', async () => (await tv.text()).includes('Search'));
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
-  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  // Removing one is asked first, and Cancel keeps it.
+  const remove = () => tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  await remove();
+  assert.equal(await tv.page.evaluate(() => document.activeElement.textContent), 'Cancel');
+  await tv.key('Enter');
+  assert.equal((await tv.call('addons')).addons.length, 1);
+  await remove();
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
   await until('the addon to go', async () => (await tv.text()).includes('No addons added yet'));
   await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), 'addon:address');
   await tv.page.keyboard.type(address);
   await tv.page.evaluate(() => document.querySelector('[data-id="addon:add"]').click());
   await until('the addon to be added', async () => (await tv.text()).includes('Sample Addon was added.'));
   await tv.key('Escape');
+  await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('streams appear as each addon answers, the filters stay for the next title, and an addon’s own link plays', async () => {
+  const [address, slowAddress] = [addon, slowAddon].map(({ port }) => `http://localhost:${port}`);
+  const ids = (area) => tv.page.evaluate((area) => [...document.querySelectorAll(`${area} button`)].map((node) => node.dataset.id ?? node.textContent), area);
+  const names = () => tv.page.evaluate(() => [...document.querySelectorAll('.streams .stream .detail')].map((node) => node.textContent));
+  const click = (selector) => tv.page.evaluate((selector) => document.querySelector(selector).click(), selector);
+  const pick = async (filter, name) => {
+    await tv.page.evaluate((id) => document.querySelector(`.streams [data-id="${id}"]`).focus(), `filter:${filter}`);
+    await tv.key('Enter');
+    await tv.page.evaluate((name) => [...document.querySelectorAll('.choice:last-child .file')].find((node) => node.textContent.replace('✓ ', '') === name).click(), name);
+  };
+  const focused = () => tv.page.evaluate(() => document.activeElement.querySelector('.detail')?.textContent ?? document.activeElement.dataset.id);
+  const link = (port, name) => `http://localhost:${port}/playback/sample/${name}`;
+  addon.streams.tt0133093 = [
+    { name: '[TB⚡] Sample Addon 1080p', description: 'x\n🌐 English + Hindi', url: link(addon.port, 'a'), behaviorHints: { filename: 'Quick.1080p.mkv' } },
+    { name: '[RD⚡] Sample Addon 720p', description: 'x', url: link(addon.port, 'b'), behaviorHints: { filename: 'Quick.720p.mkv' } },
+  ];
+  slowAddon.streams.tt0133093 = [
+    { name: '[RD⚡] Slow Addon 4K', description: 'x\n📝 English', url: link(slowAddon.port, 'c'), behaviorHints: { filename: 'Slow.2160p.mkv' } },
+    { name: '[❌] Slow Addon', description: 'One of its sources did not answer.', externalUrl: 'https://example.com' },
+  ];
+  slowAddon.delay = 2500;
+  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }, { address: slowAddress, name: 'Slow Addon' }] });
+  await until('the addons to be kept', async () => (await ipad.hello()).body.stremio?.length === 2);
+  await click('[data-id="search"]');
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await click('[data-id="found:movie:603"]');
+  await until('the page of the movie', async () => (await ids('.library')).includes('addon-play'));
+  await click('[data-id="addon-play"]');
+
+  // The quick addon's streams are there while the slow one is still busy.
+  await until('the first streams', async () => (await names()).length === 2);
+  assert.deepEqual(await names(), ['Quick.1080p.mkv', 'Quick.720p.mkv']);
+  assert.match(await tv.text(), /Waiting for Slow Addon…/);
+  assert.match(await tv.text(), /🇬🇧 🇮🇳/);
+  assert.equal(await focused(), 'Quick.1080p.mkv');
+  // Once the remote has been used, the focus stays on its stream when others come in above it.
+  await tv.key('ArrowDown');
+  assert.equal(await focused(), 'Quick.720p.mkv');
+  await until('the slow streams', async () => (await names()).length === 3);
+  assert.deepEqual(await names(), ['Slow.2160p.mkv', 'Quick.1080p.mkv', 'Quick.720p.mkv'], 'the best first');
+  assert.equal(await focused(), 'Quick.720p.mkv');
+  assert.doesNotMatch(await tv.text(), /Waiting for/);
+  assert.match(await tv.text(), /Slow Addon: One of its sources did not answer\./);
+  assert.match(await tv.text(), /Real-Debrid/);
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('.stream .icon').length), 1, 'the subtitle mark');
+
+  // One service from every addon, one addon, and both at once.
+  await pick('service', 'Real-Debrid');
+  await until('the filter', async () => (await names()).length === 2);
+  assert.deepEqual(await names(), ['Slow.2160p.mkv', 'Quick.720p.mkv']);
+  assert.equal(await focused(), 'filter:service');
+  await pick('addon', 'Sample Addon');
+  await until('both filters', async () => (await names()).length === 1);
+  assert.deepEqual(await names(), ['Quick.720p.mkv']);
+  await pick('service', 'All debrid services');
+  await until('the addon only', async () => (await names()).length === 2);
+  if (process.env.SHOT) await tv.page.screenshot({ path: process.env.SHOT });
+
+  // They stay for the next time, also after the app has opened again.
+  await tv.key('Escape');
+  await until('the list to close', async () => !(await tv.page.evaluate(() => document.querySelector('.streams'))));
+  assert.deepEqual((await tv.call('addons')).filter, { addon: address });
+  slowAddon.delay = 0;
+  await click('[data-id="addon-play"]');
+  await until('the kept filter', async () => (await names()).length === 2);
+  await sleep(300);
+  assert.deepEqual(await names(), ['Quick.1080p.mkv', 'Quick.720p.mkv']);
+  await click('.streams [data-id="filter:clear"]');
+  await until('everything', async () => (await names()).length === 3);
+
+  // The addon's own link plays without TorBox adding anything, and every device can take it over.
+  box.added.length = 0;
+  ipad.received.length = 0;
+  await click('.streams [data-id="stream:1"]');
+  const started = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'link:1206:0', 20000);
+  assert.equal(started.title, 'Sample Matrix');
+  assert.equal(started.source.link, link(addon.port, 'a'));
+  assert.equal(started.source.fileName, 'Quick.1080p.mkv');
+  assert.equal(box.added.length, 0);
+  assert.equal(addon.played, 1);
+  ipad.send('control', { action: 'seek', value: 90 });
+  await ipad.next('state', (body) => body.status === 'playing' && body.position >= 89, 20000);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // It is in Continue Watching, and is asked from the addon again, from where it was left.
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await until('the card', async () => (await ids('.library')).includes('continue:link:1206:0'));
+  ipad.received.length = 0;
+  await click('[data-id="continue:link:1206:0"]');
+  const resumed = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'link:1206:0', 20000);
+  assert.ok(resumed.position >= 80, `resumed at ${resumed.position}`);
+  assert.equal(addon.played, 2);
+  // A link that has expired is replaced by following the addon's link again.
+  box.refused.add('large2');
+  const renewed = await tv.call('renew', { file: 'link:1206:0', link: 'http://localhost:9200/video/large2' });
+  assert.deepEqual([renewed.refused, renewed.link], [true, 'http://localhost:9200/video/large3']);
+  box.refused.delete('large2');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // When the addon has no video yet, the TV says so instead of playing the addon's own short video.
+  addon.leadsTo = () => `http://localhost:${addon.port}/static/downloading.mp4`;
+  await until('the card', async () => (await ids('.library')).includes('continue:link:1206:0'));
+  await click('[data-id="continue:link:1206:0"]');
+  await until('the message', async () => (await tv.text()).includes('does not lead to the video'));
+  await tv.page.evaluate(() => [...document.querySelectorAll('button')].find((node) => node.textContent === 'Choose another stream').click());
+  await until('the streams for it', async () => (await names()).length === 3);
+  await tv.key('Escape');
+  await tv.call('mark', { files: [{ file: 'link:1206:0', title: 'Sample Matrix', folder: 'Sample Matrix' }], watched: false });
+  await until('the card to go', async () => !(await ids('.library')).includes('continue:link:1206:0'));
+  ipad.send('addons', { entries: [{ id: createHash('sha256').update(slowAddress).digest('hex'), changed: Date.now(), removed: true }] });
+  await until('one addon', async () => (await ipad.hello()).body.stremio?.length === 1);
+});
+
+test('the devices of a TV share their addons', async () => {
+  const entry = (address, name, changed = Date.now()) => ({ id: createHash('sha256').update(address).digest('hex'), changed, address, name });
+  const gone = (address, changed = Date.now()) => ({ id: entry(address, '').id, changed, removed: true });
+  const known = async () => (await tv.call('addons')).addons.map(({ name }) => name);
+  const own = 'https://own.example/key';
+  await iphone.connect();
+  iphone.received.length = 0;
+  assert.equal((await iphone.hello()).body.sharesAddons, true);
+  // The iPhone gets what is there, and its own addon from before is added to it.
+  const first = await iphone.next('addons');
+  assert.ok(first.entries.some(({ name }) => name === 'Sample Addon'));
+  assert.ok(first.entries.filter(({ removed }) => removed).every((one) => !('address' in one) && !('name' in one)), 'nothing of the address of a removed addon');
+  ipad.received.length = 0;
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', 1)] });
+  assert.deepEqual((await ipad.next('addons')).entries.map(({ address, name }) => [address, name]), [[own, 'Own Addon']]);
+  assert.deepEqual(await known(), ['Sample Addon', 'Own Addon']);
+  // Removed on one device, it goes everywhere, and a list from before does not bring it back.
+  iphone.received.length = 0;
+  ipad.send('addons', { entries: [gone(own)] });
+  assert.deepEqual((await iphone.next('addons')).entries.map(({ removed, address }) => [removed, address]), [[true, undefined]]);
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', 1)] });
+  iphone.send('stremio.set', { addons: [{ address: own, name: 'Own Addon' }] });
+  // An address that does not belong to its ID is not taken.
+  iphone.send('addons', { entries: [{ ...entry(own, 'Wrong'), address: 'https://other.example' }, null, { id: 'x' }] });
+  // Nor is an empty list of an older app a removal of everything.
+  iphone.send('stremio.set', { addons: [] });
+  await iphone.hello();
+  assert.deepEqual(await known(), ['Sample Addon']);
+  // Removed on the TV, the devices hear of it, and adding it again later counts.
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', Date.now() + 1)] });
+  await until('the addon again', async () => (await known()).length === 2);
+  ipad.received.length = 0;
+  await tv.call('removeAddon', { address: own });
+  assert.equal((await ipad.next('addons')).entries[0].removed, true);
+  assert.deepEqual(await known(), ['Sample Addon']);
+  iphone.close();
+});
+
+test('a movie or episode keeps its place when it plays from another source', async () => {
+  const now = Date.now() + 500000;
+  const record = (file, position, changed, watched = false) => ({ file, title: 'Sea Life', folder: 'Sea Life', position, duration: 600, watched, changed, device: 'iPad' });
+  const start = async (file, source) => (await tv.call('open', { file, source })).handoff.position;
+  const source = { id: 'show:7', name: 'Sea Life', kind: 'show', season: 1, episode: 2, provider: 'Other Addon' };
+  // From an addon's own link to the file in TorBox, a little earlier.
+  ipad.send('positions', { records: [record('link:15:100002', 300, now)] });
+  await until('the place', async () => (await tv.call('watched')).watched['link:15:100002']?.position === 300);
+  assert.equal(await start('torrent:7:2'), 290);
+  // From there to a torrent of another addon, which the library does not know.
+  ipad.send('positions', { records: [record('torrent:7:2', 400, now + 1)] });
+  await until('the place', async () => (await tv.call('watched')).watched['torrent:7:2']?.position === 400);
+  assert.equal(await start('torrent:7:2'), 400, 'the same source starts exactly there');
+  assert.equal(await start('torrent:99:1', source), 390);
+  assert.equal(await start('torrent:99:1', { ...source, episode: 1 }) === 390, false, 'another episode has its own place');
+  // Once it was watched to the end anywhere, it starts at the beginning.
+  ipad.send('positions', { records: [record('link:15:100002', 590, now + 2, true)] });
+  await until('the mark', async () => (await tv.call('watched')).watched['link:15:100002']?.watched);
+  assert.equal(await start('torrent:7:2'), 0);
+  ipad.send('control', { action: 'stop' });
 });
 
 test('a bad addon address is refused, and an unknown one does not answer with its name', async () => {
@@ -884,7 +1362,7 @@ test('every season and episode is shown, with Specials and their length filter',
   await until('the library', async () => (await tv.text()).includes('Recently added'));
   // "Go to show" is in the episode's menu from Continue Watching, above TorBox.
   const menu = await hold('continue:torrent:8:4');
-  assert.deepEqual(menu.slice(0, 3), ['Play from the beginning', 'Go to show', 'TorBox']);
+  assert.deepEqual(menu.slice(0, 4), ['Play from the beginning', 'Remove from Library', 'Go to show', 'TorBox']);
   await tv.key('Escape');
   await tv.page.evaluate(() => document.querySelector('[data-id="continue:torrent:8:4"]').focus());
   await hold('continue:torrent:8:4');
@@ -947,8 +1425,10 @@ test('Refresh asks the paired devices to refresh the library, and fetches Explor
 });
 
 test('streams show their languages and a subtitle mark when Torrentio knows them', async () => {
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.key('Escape');
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
   await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
@@ -1181,6 +1661,60 @@ test('English subtitles are found online, lined up with the video, and can be mo
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
+test('a live channel plays without a position, and is not remembered', async () => {
+  const channel = (name) => video({ file: `twitch:${name}`, link: '', title: name, folder: 'Twitch', position: 0, duration: 0, srt: [], next: [], tracks: { audio: [], text: [] } });
+  ipad.send('handoff', channel('sample_channel'));
+  await ipad.next('started', (body) => body.file === 'twitch:sample_channel');
+  const state = await ipad.next('state', (body) => playing(body) && body.file === 'twitch:sample_channel');
+  assert.deepEqual([state.position, state.duration], [0, 0]);
+  // Nothing about the person goes to Twitch.
+  assert.equal(twitch.asked[0].headers.authorization, undefined);
+  await until('the panel', () => tv.page.evaluate(() => !!document.querySelector('[data-id="live"]')));
+  assert.equal(await tv.page.evaluate(() => !!document.querySelector('[data-id="scrub"]')), false);
+  ipad.send('control', { action: 'seek', value: 100 });
+  ipad.send('control', { action: 'pause' });
+  await ipad.next('state', (body) => body.status === 'paused');
+  const starts = twitch.asked.length;
+  ipad.send('control', { action: 'live' });
+  await ipad.next('state', (body) => body.status === 'loading');
+  await ipad.next('state', playing);
+  assert.equal(twitch.asked.length, starts + 1);
+
+  // The quality starts as the TV's own choice, and another one starts the channel again.
+  const names = ['Auto', '1080p60', '480p', 'Audio only'];
+  const source = () => tv.page.evaluate(() => window.lastSource);
+  assert.deepEqual((await ipad.next('state', playing)).quality, { names, now: 'Auto' });
+  ipad.send('control', { action: 'quality', value: '480p' });
+  assert.deepEqual((await ipad.next('state', (body) => playing(body) && body.quality.now === '480p')).quality, { names, now: '480p' });
+  assert.match(await source(), /480\.m3u8$/);
+  ipad.send('control', { action: 'quality', value: '144p' });
+  // It is kept for the next channel.
+  ipad.send('handoff', channel('sample_channel'));
+  await ipad.next('started', (body) => body.file === 'twitch:sample_channel');
+  assert.match(await source(), /480\.m3u8$/);
+  // A quality that the TV cannot play makes way for its own choice.
+  for (let tries = 0; tries < 3; tries += 1) {
+    const before = await source();
+    await tv.page.evaluate(() => (document.querySelector('video source') ?? document.querySelector('video')).dispatchEvent(new Event('error')));
+    await sleep(700);
+    if (!/480/.test(before)) break;
+  }
+  await ipad.next('state', (body) => playing(body) && body.quality.now === 'Auto');
+  assert.doesNotMatch(await source(), /480\.m3u8$/);
+  ipad.send('control', { action: 'quality', value: 'Auto' });
+  await sleep(5500);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  assert.ok(!(await tv.call('watched')).watched['twitch:sample_channel']);
+  assert.ok(!JSON.stringify(ipad.received.filter(({ type }) => type === 'positions')).includes('twitch:'));
+
+  for (const name of ['sleeping_channel', 'nobody']) {
+    ipad.send('handoff', channel(name));
+    const failed = await ipad.next('failed');
+    assert.deepEqual(failed, { file: `twitch:${name}`, reason: 'offline' });
+  }
+});
+
 test('a renamed TV shows its new name, and forgetting the last device clears the key', async () => {
   ipad.send('tv.rename', { tvName: 'Bedroom TV' });
   await until('the new name', async () => (await tv.text()).includes('Bedroom TV'));
@@ -1191,10 +1725,21 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   await ipad.connect();
   assert.equal((await ipad.hello()).body.code, 'notPaired');
   assert.equal((await iphone.hello()).body.hasKey, true, 'another device still uses the key');
-  iphone.send('device.forget');
+  // The last one is unlinked on the TV itself, which asks first.
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id^="${name}"]`).click(), id);
+  await press('settings');
+  await until('only the iPhone', () => tv.page.evaluate(() => document.querySelectorAll('[data-id^="device:"]').length === 1));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/settings.png` });
+  await press('device:');
+  await until('the question', async () => (await tv.text()).includes('No other device is linked'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/unlink.png` });
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
   await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));
+  assert.deepEqual((await tv.call('local')).entries, [], 'the local library is cleared');
+  assert.equal((await tv.call('local')).source, 'local');
   await until('the addons to be cleared', () => !readFileSync(tv.database, 'utf8').includes(`localhost:${addon.port}`));
 });
 

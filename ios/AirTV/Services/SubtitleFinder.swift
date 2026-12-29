@@ -4,7 +4,9 @@ import Foundation
 /// Only the title's IMDb ID and the episode are sent.
 @MainActor
 final class SubtitleFinder {
-    static let shared = SubtitleFinder()
+    /// The one of the profile on the screen.
+    static var shared: SubtitleFinder { Homes.shared.current.subtitles }
+    private let home: Home
 
     /// A subtitle that was on when a video was left, so that it is on again the next time.
     private struct Kept: Codable {
@@ -13,18 +15,22 @@ final class SubtitleFinder {
     }
 
     private static let keptLimit = 300
-    private let saved = SavedFile<[Kept]>("web-subtitles")
+    private let saved: SavedFile<[Kept]>
     private var kept: [Kept]
     private var known: [FileID: [FoundSubtitle]] = [:]
 
-    private init() { kept = saved.load() ?? [] }
+    init(_ home: Home) {
+        self.home = home
+        saved = home.file("web-subtitles")
+        kept = saved.load() ?? []
+    }
 
     // MARK: Finding
 
     /// Best first. Empty when there are none, and nil when the service did not answer.
     func find(for video: Video, link: String, duration: Double) async -> [FoundSubtitle]? {
         if let found = known[video.id] { return found }
-        guard let item = SkipTimes.shared.item(for: video), let imdb = await StremioStore.shared.imdbID(item.title),
+        guard let item = SkipTimes.shared.item(for: video), let imdb = await home.stremio.imdbID(item.title),
               let path = SubtitleRules.path(imdb: imdb, kind: item.title.kind, season: item.place?.season, episode: item.place?.episode) else { return [] }
         let name = video.fileName
         let result = await Task.detached(priority: .userInitiated) { await Self.search(path, fileName: name, link: link, duration: duration) }.value

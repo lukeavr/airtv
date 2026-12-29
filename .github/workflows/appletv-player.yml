@@ -1,0 +1,44 @@
+name: Apple TV player
+
+# Plays a sample in a simulated Apple TV, and prints the crash report when AirTV closes. Started by hand, or by a change to this file or its script.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/appletv-player.yml", "scripts/appletv-player.sh"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appletv-player-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  play:
+    # The usual Macs are free far more often than the ones with the newest Xcode.
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ios/build/packages
+          key: packages-${{ hashFiles('ios/project.yml', 'ios/VideoEngine/Package.swift') }}
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -version; ls -d /Applications/Xcode*.app
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcrun simctl list runtimes
+          xcrun simctl list runtimes | grep tvOS || xcodebuild -downloadPlatform tvOS
+          xcodebuild build -project AirTV.xcodeproj -scheme AirTVForAppleTV -configuration Debug \
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/tv ARCHS=arm64 \
+            -clonedSourcePackagesDirPath build/packages CODE_SIGNING_ALLOWED=NO | tee build.log | grep -E 'error:|BUILD'
+      - name: Play
+        timeout-minutes: 10
+        run: ../scripts/appletv-player.sh

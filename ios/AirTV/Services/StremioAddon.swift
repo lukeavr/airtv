@@ -22,38 +22,38 @@ struct StremioAddon: Sendable {
         return name
     }
 
-    /// The streams for one title, by The Movie Database's ID. When the addon gives none, IMDb's ID is tried if it is known.
-    /// Torrentio answers an empty list for `tmdb:` IDs rather than an error, so an empty answer also tries IMDb.
-    func streams(_ title: TitleID, season: Int?, episode: Int?, imdb: String?) async throws -> [StremioStream] {
+    /// What the addon offers for one title, and what it says besides that. IMDb's ID is asked first, because every addon knows it, and
+    /// The Movie Database's when that gives none.
+    func streams(_ title: TitleID, season: Int?, episode: Int?, imdb: String?) async throws -> (streams: [StremioStream], notes: [String]) {
         let label = name.isEmpty ? (URL(string: address)?.host ?? "") : name
-        let fromTmdb: [StremioStream]
-        var tmdbProblem: Error?
-        do {
-            let path = StremioRule.streamPath("tmdb:\(title.number)", kind: title.kind, season: season, episode: episode)
-            fromTmdb = try Self.parse(try await get(path), addon: label)
-        } catch let error as StremioError where error == .notFound || error == .badReply || error == .refused {
-            fromTmdb = []
-            tmdbProblem = StremioError.notFound
+        func ask(_ id: String) async throws -> (streams: [StremioStream], notes: [String]) {
+            let data = try await get(StremioRule.streamPath(id, kind: title.kind, season: season, episode: episode), limit: 30)
+            return (try StremioRule.parse(data, addon: label), StremioRule.notes(data))
         }
-        guard fromTmdb.isEmpty, let imdb, !imdb.isEmpty else {
-            if fromTmdb.isEmpty, let tmdbProblem { throw tmdbProblem }
-            return fromTmdb
+        var first: (streams: [StremioStream], notes: [String])?
+        if let imdb, !imdb.isEmpty {
+            do {
+                let found = try await ask(imdb)
+                if !found.streams.isEmpty || !found.notes.isEmpty { return found }
+                first = found
+            } catch StremioError.notFound {
+                // It may know the other ID.
+            }
         }
-        // IMDb's ID works for series too, with the season and episode after it.
-        let imdbPath = StremioRule.streamPath(imdb, kind: title.kind, season: season, episode: episode)
         do {
-            return try Self.parse(try await get(imdbPath), addon: label)
-        } catch {
-            // The addon knew neither ID. The empty TMDB answer is still a truthful answer.
-            if (error as? StremioError) == .notFound { return fromTmdb }
-            throw error
+            return try await ask("tmdb:\(title.number)")
+        } catch let error as StremioError {
+            // Many addons do not know The Movie Database's IDs. The empty answer to IMDb's is still a truthful answer.
+            if let first { return first }
+            throw error == .badReply || error == .refused ? StremioError.notFound : error
         }
     }
 
-    private func get(_ path: String) async throws -> Data {
+    /// An addon that searches while it is asked can need longer than 15 seconds.
+    private func get(_ path: String, limit: TimeInterval = 15) async throws -> Data {
         guard let url = URL(string: "\(address)/\(path)") else { throw StremioError.noAnswer }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = limit
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let result: (Data, URLResponse)
         do {
@@ -62,6 +62,8 @@ struct StremioAddon: Sendable {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
+        } catch let error as URLError where error.code == .appTransportSecurityRequiresSecureConnection {
+            throw StremioError.notSecure
         } catch {
             throw StremioError.noAnswer
         }
@@ -79,8 +81,85 @@ struct StremioAddon: Sendable {
         settings.timeoutIntervalForRequest = 15
         return URLSession(configuration: settings)
     }()
+}
 
-    static func parse(_ data: Data, addon: String = "") throws -> [StremioStream] {
-        try StremioRule.parse(data, addon: addon)
+/// Follows an addon's own link to the address of the video itself. That one goes to the player, and to other devices.
+/// The TV has the same rules in `tv/service/src/stremio.ts`.
+enum StreamLink {
+    /// Smaller than this is no movie or episode.
+    private static let smallest: Int64 = 10_000_000
+    /// The videos with which addons say that something is wrong are smaller than this. A larger one with such an address is played.
+    private static let noticeSize: Int64 = 25_000_000
+    private static let hops = 10
+
+    /// An addon answers with a short video of its own when it has no video yet, which must not be played as if it were the movie.
+    static func follow(_ link: String) async throws -> String {
+        guard var address = StremioRule.webLink(link) else { throw TorBoxError.ended }
+        for _ in 0...hops {
+            try Task.checkCancellation()
+            guard let url = URL(string: address) else { throw TorBoxError.ended }
+            let response: HTTPURLResponse
+            do {
+                response = try await peek(url)
+            } catch let error as URLError {
+                switch error.code {
+                case .cancelled: throw CancellationError()
+                case .notConnectedToInternet: throw TorBoxError.offline
+                // The player can open such an address, although it cannot be looked at here first.
+                case .appTransportSecurityRequiresSecureConnection: return address
+                default: throw TorBoxError.ended
+                }
+            }
+            if (300..<400).contains(response.statusCode), let place = response.value(forHTTPHeaderField: "Location") {
+                guard let next = StremioRule.webLink(URL(string: place, relativeTo: url)?.absoluteString) else { throw TorBoxError.ended }
+                address = next
+                continue
+            }
+            guard response.statusCode == 200 || response.statusCode == 206 else { throw TorBoxError.ended }
+            let type = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+            let total = response.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int64($0) }
+                ?? (response.statusCode == 200 ? response.value(forHTTPHeaderField: "Content-Length").flatMap { Int64($0) } : nil) ?? 0
+            let isNotice = StremioRule.isNotice(address) ? total < noticeSize : total > 0 && total < smallest && !type.contains("mpegurl")
+            if isNotice {
+                let waits = ["downloading", "queued", "caching"].contains { address.lowercased().contains($0) }
+                throw waits ? TorBoxError.waiting : TorBoxError.ended
+            }
+            if type.hasPrefix("text/html") || type.hasPrefix("application/json") { throw TorBoxError.ended }
+            return address
+        }
+        throw TorBoxError.ended
+    }
+
+    /// Whether the address of a video no longer works, so that the addon has to be asked for a new one.
+    static func isGone(_ address: String) async -> Bool {
+        guard let url = URL(string: address) else { return true }
+        do {
+            return [401, 403, 404, 410].contains(try await peek(url).statusCode)
+        } catch {
+            return (error as? URLError)?.code != .appTransportSecurityRequiresSecureConnection
+        }
+    }
+
+    /// Asks for the first byte only, without following a redirect. A video is never downloaded.
+    private static func peek(_ url: URL) async throws -> HTTPURLResponse {
+        var request = URLRequest(url: url)
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let (_, response) = try await session.bytes(for: request)
+        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return response
+    }
+
+    /// The service behind an addon can need a while before it gives the video.
+    private static let session: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.timeoutIntervalForRequest = 60
+        return URLSession(configuration: settings, delegate: StaysHere(), delegateQueue: nil)
+    }()
+
+    private final class StaysHere: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) { completionHandler(nil) }
     }
 }

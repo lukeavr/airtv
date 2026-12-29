@@ -22,7 +22,7 @@ struct HandoffPlan: Equatable, Sendable {
 
     /// The place among all audio tracks, counting from 0.
     var audio: Int
-    /// The place among text subtitles, or nil when they are off.
+    /// The place among the subtitles that the TV can show, or nil when they are off.
     var subtitle: Int?
     /// The chosen subtitles are English pictures, so the TV looks for English ones online that it can show.
     var findsSubtitles = false
@@ -33,6 +33,13 @@ struct HandoffPlan: Equatable, Sendable {
     private static let silentOnTV: Set = ["dts", "truehd", "mlp"]
     static let imageSubtitles: Set = ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"]
 
+    /// An Apple TV plays with the same player as this device, so nothing has to change for it.
+    init(audio: [Track], subtitles: [Track]) {
+        self.audio = audio.firstIndex(where: \.selected) ?? 0
+        subtitle = subtitles.firstIndex(where: \.selected)
+    }
+
+    /// For the LG TV.
     init(picture: String, audio tracks: [Track], subtitles: [Track]) throws(Refusal) {
         // An unknown picture is tried, because the TV says so itself when it cannot play it.
         guard picture.isEmpty || Self.pictures.contains(picture) else { throw .picture }

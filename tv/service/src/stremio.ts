@@ -1,7 +1,7 @@
 import { URL } from 'url';
-import type { StremioAddon, StreamOffer } from '../../../shared/protocol';
+import type { DebridService, StremioAddon, StreamOffer } from '../../../shared/protocol';
 import { type BoxFile, TorBox, type BoxTorrent, TorBoxError } from './torbox';
-import { fetch } from './fetch';
+import { fetch, peek } from './fetch';
 
 /**
  * Rules for Stremio addons, shared with the iPad app, which has the same ones in `ios/AirTV/Core/StremioRules.swift`.
@@ -25,7 +25,8 @@ export function normalizeAddon(text: string): string | undefined {
   if (!trimmed) return undefined;
   let url: URL;
   try {
-    url = new URL(trimmed);
+    // An addon's Install button gives the same address with Stremio's own name in front.
+    url = new URL(trimmed.replace(/^stremio:\/\//i, 'https://'));
   } catch {
     return undefined;
   }
@@ -97,9 +98,15 @@ export function torrentHash(infoHash: unknown, magnet: unknown): string | undefi
   return hexHash(found[1]) ?? base32Hash(found[1]);
 }
 
+/** An address that a video can be asked from. */
+function webLink(url: unknown): string | undefined {
+  return typeof url === 'string' && /^https?:\/\/[^/]/i.test(url.trim()) ? url.trim() : undefined;
+}
+
 /**
- * The torrent's hash and file index from a debrid link, such as
- * `/resolve/torbox/<key>/<hash>/<name>/<index>/<file>`. Torrentio with a TorBox key answers only links.
+ * The torrent's hash and file index from a link that goes through TorBox, so that AirTV can add the torrent by itself:
+ * `/resolve/torbox/<key>/<hash>/<name>/<index>/<file>` from Torrentio, and
+ * `/streaming_provider/<settings>/playback/torbox/<hash>/…` from MediaFusion. Links for other services are played as they are.
  */
 export function resolveLink(url: unknown): { hash: string; fileIndex?: number } | undefined {
   if (typeof url !== 'string' || !url) return undefined;
@@ -109,8 +116,13 @@ export function resolveLink(url: unknown): { hash: string; fileIndex?: number } 
   } catch {
     return undefined;
   }
+  const fusion = parts.indexOf('streaming_provider');
+  if (fusion >= 0) {
+    const hash = parts[fusion + 2] === 'playback' && parts[fusion + 3] === 'torbox' ? hexHash(parts[fusion + 4]) : undefined;
+    return hash ? { hash } : undefined;
+  }
   const at = parts.indexOf('resolve');
-  if (at < 0 || parts.length < at + 4) return undefined;
+  if (at < 0 || parts.length < at + 4 || parts[at + 1] !== 'torbox') return undefined;
   let hash: string | undefined;
   try {
     const value = decodeURIComponent(parts[at + 3]);
@@ -133,9 +145,19 @@ export function magnetLink(hash: string, name: string, trackers: string[]): stri
 }
 
 function seeders(text: string): number | undefined {
-  const match = /(?:👤|seeders?)\s*[:=]?\s*(\d+)/i.exec(text);
+  const match = /(?:👤|👥|🌱|⇄|seeders?)\s*[:=]?\s*(\d+)/iu.exec(text);
   return match ? Number(match[1]) : undefined;
 }
+
+/** Languages by their name, as the flag that Torrentio shows for them. */
+const FLAGS: Record<string, string> = {
+  english: '🇬🇧', japanese: '🇯🇵', russian: '🇷🇺', italian: '🇮🇹', portuguese: '🇵🇹', spanish: '🇪🇸', latino: '🇲🇽', korean: '🇰🇷', chinese: '🇨🇳',
+  taiwanese: '🇹🇼', french: '🇫🇷', german: '🇩🇪', dutch: '🇳🇱', hindi: '🇮🇳', telugu: '🇮🇳', tamil: '🇮🇳', malayalam: '🇮🇳', kannada: '🇮🇳', marathi: '🇮🇳',
+  punjabi: '🇮🇳', gujarati: '🇮🇳', bengali: '🇧🇩', polish: '🇵🇱', lithuanian: '🇱🇹', latvian: '🇱🇻', estonian: '🇪🇪', czech: '🇨🇿', slovakian: '🇸🇰', slovak: '🇸🇰',
+  slovenian: '🇸🇮', hungarian: '🇭🇺', romanian: '🇷🇴', bulgarian: '🇧🇬', serbian: '🇷🇸', croatian: '🇭🇷', ukrainian: '🇺🇦', greek: '🇬🇷', danish: '🇩🇰',
+  finnish: '🇫🇮', swedish: '🇸🇪', norwegian: '🇳🇴', turkish: '🇹🇷', arabic: '🇸🇦', persian: '🇮🇷', hebrew: '🇮🇱', vietnamese: '🇻🇳', indonesian: '🇮🇩',
+  malay: '🇲🇾', thai: '🇹🇭', multi: 'Multi Audio', '🌎': 'Multi Audio', '💃🏻': '🇲🇽',
+};
 
 const LANGUAGE_LABELS = new Set(['dubbed', 'multi audio', 'multi subs', 'dual audio']);
 
@@ -157,29 +179,51 @@ function isLanguageToken(text: string): boolean {
   return /^[A-Za-z][A-Za-z -]{2,20}$/.test(trimmed) && !/\b(?:mkv|mp4|avi|mov|webm|torrent)\b/i.test(trimmed);
 }
 
-/** The languages Torrentio names in the last line of a stream's title, such as "🇬🇧 / 🇷🇺 / Multi Subs". */
-export function streamLanguages(title: string): string[] {
-  const lines = String(title ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const last = lines[lines.length - 1] ?? '';
-  if (!last || last.includes('👤') || last.includes('💾') || last.includes('⚙')) return [];
-  const tokens = last.split('/').map((token) => token.trim()).filter(Boolean);
-  if (!tokens.length || !tokens.every(isLanguageToken)) return [];
+/** What an addon writes before a stream's subtitles. "Multi Subs" is one of Torrentio's languages instead. */
+const SUBTITLE_MARK = /📝|\bsubtitles?:|(?<!multi )\bsubs \//iu;
+const LANGUAGE_MARK = /🌐|🌎|🌍|🗣|\blanguages?:/iu;
+
+/** The languages in a part of a line. With `isMarked`, words that are no language are left out; otherwise every word has to be one. */
+function readLanguages(text: string, isMarked: boolean): string[] {
+  const tokens = text.split(/[/|,+•·]/).map((token) => token.replace(/\uFE0F/g, '').trim()).filter(Boolean).map((token) => FLAGS[token.toLowerCase()] ?? token);
+  const isKnown = (token: string) => isFlag(token) || LANGUAGE_LABELS.has(token.toLowerCase());
+  if (isMarked) return tokens.filter((token) => isKnown(token) || (isLanguageToken(token) && !/^(?:unknown|n\/a|none)$/i.test(token)));
   // A plain word on its own could be a file name, so one of them has to be a flag or an addon label.
-  if (!tokens.some((token) => isFlag(token) || LANGUAGE_LABELS.has(token.toLowerCase()))) return [];
-  return tokens.slice(0, 20);
+  return tokens.length && tokens.every(isLanguageToken) && tokens.some(isKnown) ? tokens : [];
 }
 
 /**
- * Whether subtitles are known to be available for the stream: Torrentio with a TorBox key sets `behaviorHints.videoHash`
- * to the file's OpenSubtitles hash. Streams without it get no subtitle mark.
+ * The languages of a stream, as flags where they have one. Torrentio and Comet have a line of flags, such as "🇬🇧 / 🇷🇺 / Multi Subs".
+ * MediaFusion and AIOStreams put a mark in front, such as "🌐 English + Hindi" or "Languages: English".
  */
-export function hasSubtitles(hints: Record<string, unknown>): boolean {
-  return typeof hints.videoHash === 'string' && hints.videoHash.trim() !== '';
+export function streamLanguages(title: string): string[] {
+  const lines = String(title ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).reverse();
+  for (const line of lines) {
+    if (/👤|💾|⚙/u.test(line)) continue;
+    const spoken = line.split(SUBTITLE_MARK)[0];
+    const found = readLanguages(spoken, false);
+    const mark = found.length ? null : LANGUAGE_MARK.exec(spoken);
+    const all = mark ? readLanguages(spoken.slice(mark.index + mark[0].length), true) : found;
+    if (all.length) return Array.from(new Set(all)).slice(0, 20);
+  }
+  return [];
+}
+
+/**
+ * Whether subtitles are known to be available for the stream: `behaviorHints.videoHash` is the file's OpenSubtitles hash, and
+ * AIOStreams also names the subtitles in the file. Streams without either get no subtitle mark.
+ */
+export function hasSubtitles(hints: Record<string, unknown>, text = ''): boolean {
+  if (typeof hints.videoHash === 'string' && hints.videoHash.trim() !== '') return true;
+  return text.split(/\r?\n/).some((line) => {
+    const mark = SUBTITLE_MARK.exec(line);
+    return !!mark && readLanguages(line.slice(mark.index + mark[0].length), true).length > 0;
+  });
 }
 
 function size(text: string, videoSize: unknown): number | undefined {
   if (typeof videoSize === 'number' && videoSize > 0) return videoSize;
-  for (const pattern of [/(?:💾|size)\s*[:=]?\s*([\d.,]+)\s*(TB|GB|MB)/i, /([\d.,]+)\s*(TB|GB|MB)/i]) {
+  for (const pattern of [/(?:💾|📦|size)\s*[:=]?\s*([\d.,]+)\s*(TB|GB|MB)/iu, /([\d.,]+)\s*(TB|GB|MB)/i]) {
     const match = pattern.exec(text);
     if (!match) continue;
     const number = Number(match[1].replace(',', '.'));
@@ -190,12 +234,70 @@ function size(text: string, videoSize: unknown): number | undefined {
   return undefined;
 }
 
-/** Reads an addon's answer to a stream request. Only torrents, with an info hash or a debrid resolve link, are kept. */
+/** A short video or page with which an addon says that something is wrong, such as `/static/exceptions/invalid_config.mp4`. */
+export function isNotice(url: string): boolean {
+  return /\/(?:static|videos)\/(?:[^?#]*\/)?[a-z0-9_-]+\.mp4(?:[?#]|$)/i.test(url);
+}
+
+const lineOf = (text: string) => text.replace(/https?:\/\/\S+/gi, '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(' ').slice(0, 160);
+
+/**
+ * What an addon says besides its streams: an error it shows as a stream, and how many streams AirTV has no way to play.
+ * Lines without a video that are no error, such as statistics, are left out.
+ */
+export function streamNotes(body: unknown): string[] {
+  const list = Array.isArray((body as any)?.streams) ? (body as any).streams : [];
+  const notes = new Set<string>();
+  let others = 0;
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || isPlayable(item)) continue;
+    const text = (value: unknown) => (typeof value === 'string' ? value : '');
+    const name = text(item.name);
+    const says = lineOf(text(item.title) || text(item.description)) || lineOf(name);
+    const isError = /[❌⚠🚫]|\berror\b/iu.test(name) || isNotice(text(item.url));
+    if (isError) {
+      if (says) notes.add(says);
+    } else if (item.nzbUrl || item.ytId || item.url || item.rarUrls || item.zipUrls || item['7zipUrls'] || item.tgzUrls || item.tarUrls) others += 1;
+  }
+  if (others) notes.add(others === 1 ? '1 stream is of a kind that AirTV cannot play.' : `${others} streams are of a kind that AirTV cannot play.`);
+  return Array.from(notes).slice(0, 4);
+}
+
+/** A torrent, or a link to a video that needs nothing more than the link. */
+function isPlayable(item: any): boolean {
+  const magnet = typeof item.magnet === 'string' ? item.magnet : undefined;
+  if (torrentHash(item.infoHash, magnet)) return true;
+  const link = webLink(item.url);
+  if (!link || isNotice(link) || /[❌⚠🚫]/u.test(typeof item.name === 'string' ? item.name : '')) return false;
+  // Neither the TV's player nor a handoff can send an addon's own headers along.
+  const headers = item.behaviorHints?.proxyHeaders?.request;
+  return !(headers && typeof headers === 'object' && Object.keys(headers).length);
+}
+
+/**
+ * The debrid service a stream plays through. A torrent goes to TorBox. For a link it is in the address, as with Torrentio and
+ * MediaFusion, or in the short name that addons put in the stream's name, such as `[RD+]`.
+ */
+export function streamService(item: any, hasHash: boolean, addon: string): DebridService | undefined {
+  if (hasHash) return 'torbox';
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  const path = /\/(?:resolve|playback|usenet)\/(torbox|realdebrid)\//i.exec(text(item.url))?.[1];
+  if (path) return path.toLowerCase() as DebridService;
+  const find = (words: string, short: boolean): DebridService | undefined => {
+    // "1.2 TB" is a size.
+    if (/tor ?box/i.test(words) || (short && /(?:^|[^a-z0-9.])(?<![\d.] ?)(?:TB|TRB)(?![a-z0-9])/.test(words))) return 'torbox';
+    if (/real[ -]?debrid/i.test(words) || (short && /(?:^|[^a-z0-9])RD(?![a-z0-9])/.test(words))) return 'realdebrid';
+    return undefined;
+  };
+  return find(text(item.name), true) ?? find(`${text(item.title)}\n${text(item.description)}`, false) ?? find(addon, true);
+}
+
+/** Reads an addon's answer to a stream request: torrents, and the addon's own links to a video. */
 export function parseStreams(body: unknown, addon: string): StreamOffer[] {
   if (!body || typeof body !== 'object' || !Array.isArray((body as any).streams)) throw new StremioError('badReply');
   const streams: StreamOffer[] = [];
   for (const item of (body as any).streams) {
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object' || !isPlayable(item)) continue;
     const name = typeof item.name === 'string' ? item.name : '';
     const rawTitle = typeof item.title === 'string' ? item.title : typeof item.description === 'string' ? item.description : '';
     const title = rawTitle.trim();
@@ -204,11 +306,12 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
     const magnet = typeof item.magnet === 'string' && item.magnet ? item.magnet : undefined;
     const link = resolveLink(item.url);
     const hash = torrentHash(item.infoHash, magnet) ?? link?.hash;
-    if (!hash) continue;
     const languages = streamLanguages(rawTitle);
     const all = [title, name, fileName ?? ''].join(' ');
-    const firstLine = title.split(/\r?\n/)[0].trim();
-    const title2 = firstLine || fileName || name.replace(/\n/g, ' ').trim();
+    // Comet, for one, has a picture in front of the name.
+    const firstLine = title.split(/\r?\n/)[0].replace(/^(?:📄|📁|🎬|ℹ)\uFE0F?\s*/u, '').trim();
+    // The newer `description` often begins with something else than a name.
+    const title2 = (typeof item.title === 'string' ? firstLine || fileName : fileName || firstLine) || name.replace(/\n/g, ' ').trim();
     if (!title2) continue;
     const trackers = (Array.isArray(item.sources) ? item.sources : [])
       .filter((source: unknown): source is string => typeof source === 'string' && source.startsWith('tracker:'))
@@ -219,13 +322,17 @@ export function parseStreams(body: unknown, addon: string): StreamOffer[] {
       addon,
       title: title2,
       quality: quality(all),
-      hash,
-      magnet: magnet ?? magnetLink(hash, fileName ?? title2, trackers.length ? trackers : DEFAULT_TRACKERS),
+      ...(hash
+        ? { hash, magnet: magnet ?? magnetLink(hash, fileName ?? title2, trackers.length ? trackers : DEFAULT_TRACKERS) }
+        : { link: webLink(item.url) }),
     };
+    if (!hash && /[⏳⬇]|\buncached\b|\bdownload\]/iu.test(name)) offer.waits = true;
+    const service = streamService(item, !!hash, addon);
+    if (service) offer.service = service;
     const seed = seeders(all);
     if (seed !== undefined) offer.seeders = seed;
     if (languages.length) offer.languages = languages;
-    if (hasSubtitles(hints)) offer.subtitles = true;
+    if (hasSubtitles(hints, rawTitle)) offer.subtitles = true;
     const bytes = size(all, hints.videoSize);
     if (bytes !== undefined) offer.size = bytes;
     if (fileIndex !== undefined) offer.fileIndex = fileIndex;
@@ -283,12 +390,14 @@ export class StremioError extends Error {
   }
 }
 
-const ADDON_LIMIT = 2 * 1024 * 1024;
+const ADDON_LIMIT = 8 * 1024 * 1024;
+/** An addon that searches while it is asked can need longer than other services. */
+const ADDON_TIME = 30000;
 
 async function getJSON(address: string, path: string): Promise<unknown> {
   let response;
   try {
-    response = await fetch(`${address}/${path}`, ADDON_LIMIT, { Accept: 'application/json' });
+    response = await fetch(`${address}/${path}`, ADDON_LIMIT, { Accept: 'application/json' }, { time: ADDON_TIME });
   } catch {
     throw new StremioError('noAnswer');
   }
@@ -310,8 +419,14 @@ export async function manifestName(address: string): Promise<string> {
   return name;
 }
 
-/** The streams one addon offers for a title. Tmdb's ID first; IMDb's when the addon gives none for Tmdb's. */
-export async function addonStreams(addon: StremioAddon, id: string, kind: 'movie' | 'show', season?: number, episode?: number, imdb?: string): Promise<StreamOffer[]> {
+/** What one addon answers for a title: its streams, and what it says besides them. */
+export interface AddonAnswer {
+  streams: StreamOffer[];
+  notes: string[];
+}
+
+/** The streams one addon offers for a title. IMDb's ID first, because every addon knows it; Tmdb's when that gives none. */
+export async function addonStreams(addon: StremioAddon, id: string, kind: 'movie' | 'show', season?: number, episode?: number, imdb?: string): Promise<AddonAnswer> {
   const label = addon.name || (() => {
     try {
       return new URL(addon.address).host;
@@ -319,55 +434,51 @@ export async function addonStreams(addon: StremioAddon, id: string, kind: 'movie
       return '';
     }
   })();
-  let fromTmdb: StreamOffer[] = [];
-  let tmdbNotFound = false;
-  try {
-    fromTmdb = parseStreams(await getJSON(addon.address, streamPath(`tmdb:${id}`, kind, season, episode)), label);
-  } catch (error) {
-    // Torrentio answers an empty list for tmdb: IDs rather than an error, so an empty answer also tries IMDb.
-    if (error instanceof StremioError && ['notFound', 'badReply', 'refused'].includes(error.code)) tmdbNotFound = true;
-    else throw error;
+  const ask = async (wanted: string): Promise<AddonAnswer> => {
+    const body = await getJSON(addon.address, streamPath(wanted, kind, season, episode));
+    return { streams: parseStreams(body, label), notes: streamNotes(body) };
+  };
+  let first: AddonAnswer | undefined;
+  if (imdb) {
+    try {
+      first = await ask(imdb);
+      if (first.streams.length || first.notes.length) return first;
+    } catch (error) {
+      if (!(error instanceof StremioError) || error.code !== 'notFound') throw error;
+    }
   }
-  if (fromTmdb.length || !imdb) {
-    if (!fromTmdb.length && tmdbNotFound) throw new StremioError('notFound');
-    return fromTmdb;
-  }
   try {
-    return parseStreams(await getJSON(addon.address, streamPath(imdb, kind, season, episode)), label);
+    return await ask(`tmdb:${id}`);
   } catch (error) {
-    // The addon knew neither ID. The empty Tmdb answer is still a truthful answer.
-    if (error instanceof StremioError && error.code === 'notFound') return fromTmdb;
+    // Many addons do not know Tmdb's IDs. The empty answer to IMDb's is still a truthful answer.
+    if (first) return first;
+    if (error instanceof StremioError && ['badReply', 'refused'].includes(error.code)) throw new StremioError('notFound');
     throw error;
   }
 }
 
-/** The streams every addon offers, in the order the addons were added, and what went wrong with each. */
-export async function allStreams(addons: StremioAddon[], id: string, kind: 'movie' | 'show', season?: number, episode?: number, imdb?: string): Promise<{ streams: StreamOffer[]; problems: string[] }> {
-  const results = await Promise.all(addons.map(async (addon) => {
-    try {
-      return { addon, streams: await addonStreams(addon, id, kind, season, episode, imdb) };
-    } catch (error) {
-      return { addon, streams: [] as StreamOffer[], problem: error instanceof StremioError ? error.code : 'noAnswer' };
-    }
-  }));
-  const streams: StreamOffer[] = [];
-  const problems = new Set<string>();
-  for (const result of results) {
-    streams.push(...result.streams);
-    const label = result.addon.name || 'An addon';
-    if (result.problem && result.problem !== 'notFound') {
-      const text = {
-        badUrl: 'That is not an addon address.',
-        badManifest: 'This addon did not answer with its name.',
-        badReply: 'This addon answered with something else than streams.',
-        refused: 'This addon refused the question.',
-        noAnswer: 'This addon is not responding.',
-      }[result.problem] ?? 'This addon is not responding.';
-      problems.add(`${label}: ${text}`);
-    }
+/** What the list shows for one addon: its streams, and what it says or what went wrong. */
+export async function askAddon(addon: StremioAddon, id: string, kind: 'movie' | 'show', season?: number, episode?: number, imdb?: string): Promise<{ streams: StreamOffer[]; problems: string[] }> {
+  const label = addon.name || 'An addon';
+  try {
+    const { streams, notes } = await addonStreams(addon, id, kind, season, episode, imdb);
+    return { streams, problems: notes.map((note) => `${label}: ${note}`) };
+  } catch (error) {
+    const code = error instanceof StremioError ? error.code : 'noAnswer';
+    if (code === 'notFound') return { streams: [], problems: [] };
+    const text = {
+      badUrl: 'That is not an addon address.',
+      badManifest: 'This addon did not answer with its name.',
+      badReply: 'This addon answered with something else than streams.',
+      refused: 'This addon refused the question.',
+      noAnswer: 'This addon is not responding.',
+    }[code];
+    return { streams: [], problems: [`${label}: ${text}`] };
   }
-  return { streams, problems: Array.from(problems).sort() };
 }
+
+/** A stream that TorBox can add. */
+export type TorrentOffer = StreamOffer & { hash: string; magnet: string };
 
 /** Adding a stream to TorBox: its torrent ID, and the video file to play once it is ready. */
 export interface StreamPlayable {
@@ -382,7 +493,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * A cached torrent is added only if cached and is ready at once. One that is not cached is queued, started,
  * and waited for while TorBox downloads it. `progress` is told when the wait begins.
  */
-export async function addStream(box: TorBox, stream: StreamOffer, key: string, progress: () => void = () => {}, limit = 15 * 60 * 1000): Promise<StreamPlayable> {
+export async function addStream(box: TorBox, stream: TorrentOffer, key: string, progress: () => void = () => {}, limit = 15 * 60 * 1000): Promise<StreamPlayable> {
   if (!key) throw new TorBoxError('noKey', 'NO_KEY');
   const hash = stream.hash.toLowerCase();
   const cached = (await box.cached([hash], key)).has(hash);
@@ -409,7 +520,7 @@ export async function addStream(box: TorBox, stream: StreamOffer, key: string, p
 
 /** Waits until a torrent's video file can be played, checking with TorBox a few seconds at a time.
  *  Without a torrent yet, its hash is looked for until TorBox has made it. */
-export async function waitForVideo(box: TorBox, first: BoxTorrent | undefined, stream: StreamOffer, key: string, limit = 15 * 60 * 1000): Promise<StreamPlayable> {
+export async function waitForVideo(box: TorBox, first: BoxTorrent | undefined, stream: TorrentOffer, key: string, limit = 15 * 60 * 1000): Promise<StreamPlayable> {
   const start = Date.now();
   let torrent = first;
   for (;;) {
@@ -427,5 +538,61 @@ export async function waitForVideo(box: TorBox, first: BoxTorrent | undefined, s
       // TorBox's list is only updated every ten minutes unless it is asked to be fresh.
       torrent = { ...(await box.torrent(torrent.id, key, true)), id: torrent.id };
     }
+  }
+}
+
+/** The service behind an addon can need a while before it gives the video. */
+const FOLLOW_TIME = 60000;
+const HOPS = 10;
+/** Smaller than this is no movie or episode. */
+const SMALLEST = 10_000_000;
+/** The videos with which addons say that something is wrong are smaller than this. A larger one with such an address is played. */
+const NOTICE_SIZE = 25_000_000;
+
+/**
+ * Follows an addon's own link to the address of the video itself. That one goes to the player, and to other devices.
+ * An addon answers with a short video of its own when it has no video yet, which must not be played as if it were the movie.
+ */
+export async function followLink(link: string): Promise<string> {
+  const end = Date.now() + FOLLOW_TIME;
+  let address = webLink(link);
+  if (!address) throw new TorBoxError('ended', 'NO_LINK');
+  for (let hop = 0; hop <= HOPS; hop += 1) {
+    let reply;
+    try {
+      reply = await peek(address, Math.max(1, end - Date.now()));
+    } catch {
+      throw new TorBoxError('ended', 'NO_ANSWER');
+    }
+    const { status, headers } = reply;
+    if (status >= 300 && status < 400 && headers.location) {
+      let next: string | undefined;
+      try {
+        next = webLink(new URL(headers.location, address).href);
+      } catch {
+        // Handled below.
+      }
+      if (!next) throw new TorBoxError('ended', 'BAD_REDIRECT');
+      address = next;
+      continue;
+    }
+    // A server that takes no ranges can answer 416 for an empty file only.
+    if (status !== 200 && status !== 206) throw new TorBoxError('ended', `STATUS_${status}`);
+    const size = Number(/\/(\d+)\s*$/.exec(headers['content-range'] ?? '')?.[1] ?? (status === 200 ? headers['content-length'] : undefined));
+    const isList = /mpegurl/i.test(headers['content-type'] ?? '');
+    if (isNotice(address) ? !(size >= NOTICE_SIZE) : size > 0 && size < SMALLEST && !isList) throw new TorBoxError(/downloading|queued|caching/i.test(address) ? 'waiting' : 'ended', 'NOTICE');
+    if (/^(?:text\/html|application\/json)/i.test(headers['content-type'] ?? '')) throw new TorBoxError('ended', 'NOT_A_VIDEO');
+    return address;
+  }
+  throw new TorBoxError('ended', 'REDIRECTS');
+}
+
+/** Whether the address of a video no longer works, so that the addon has to be asked for a new one. */
+export async function isGone(address: string): Promise<boolean> {
+  try {
+    const { status } = await peek(address, 15000);
+    return [401, 403, 404, 410].includes(status);
+  } catch {
+    return true;
   }
 }

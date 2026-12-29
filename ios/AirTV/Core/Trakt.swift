@@ -112,8 +112,14 @@ struct TraktMerge: Sendable {
     /// and the two clocks can differ a little; the TV uses the same five minutes to recognise a play the iPad added first.
     private static let sameMark = 5 * 60 * 1000.0
 
-    init(_ catalogue: Catalogue) {
+    /// `links` are the titles that play through an addon's own link, which are in no card.
+    init(_ catalogue: Catalogue, links: [Video] = []) {
         self.catalogue = catalogue
+        for video in links {
+            guard let item = Self.item(for: video.id, in: catalogue) else { continue }
+            items[video.id] = [item]
+            files[item, default: []].append(video)
+        }
         for card in catalogue.cards {
             for entry in card.entries {
                 let all = Self.items(of: entry, on: card)
@@ -132,6 +138,7 @@ struct TraktMerge: Sendable {
 
     /// The movie or episode in this file, when it is the only one and Trakt can know it.
     static func item(for file: FileID, in catalogue: Catalogue) -> TraktItem? {
+        if let title = file.linkedTitle { return TraktItem(title: title, place: file.linkedPlace) }
         guard let card = catalogue.card(for: file), let entry = catalogue.entry(for: file) else { return nil }
         let all = items(of: entry, on: card)
         return all.count == 1 ? all[0] : nil

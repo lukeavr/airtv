@@ -1,21 +1,5 @@
 import SwiftUI
 
-/// How long a show's Specials have to be. A Special with no length counts as any length.
-private enum SpecialLength: String, CaseIterable, Identifiable {
-    case any, short, medium, long
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .any: "Any length"
-        case .short: "Under 30 min"
-        case .medium: "30 to 60 min"
-        case .long: "Over 60 min"
-        }
-    }
-}
-
 /// A movie or show: a large picture, what it is about, its episodes and the people in it.
 struct TitleView: View {
     @Environment(AppModel.self) private var app
@@ -47,13 +31,18 @@ struct TitleView: View {
                 .padding(.bottom, 40)
             }
             .ignoresSafeArea(edges: .top)
-            .background(.black)
+            .searchesPlace()
+            .background { TitleArt(path: card.summary?.backdrop ?? card.summary?.poster) }
             .environment(\.colorScheme, .dark)
+            // Its own background and text, whatever the wallpaper is.
+            .environment(\.cardScheme, nil)
+            .environment(\.isOverWallpaper, false)
+            .containerBackground(.black, for: .navigation)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil) { menu(card) }
+                if !card.entries.isEmpty || card.summary != nil { menu(card) }
             }
             .sheet(isPresented: $fixes) {
                 FixTitleView(card: card) { chosen in
@@ -61,6 +50,7 @@ struct TitleView: View {
                     if !navigation.path.isEmpty { navigation.path.removeLast() }
                     if let new = titles.catalogue.card(chosen) { navigation.path.append(new.route) }
                 }
+                .sheetLook(isDark: true)
             }
             .stremioChoice($choice)
             .alert("Original file name", isPresented: Binding(get: { fileName != nil }, set: { if !$0 { fileName = nil } })) {
@@ -86,7 +76,7 @@ struct TitleView: View {
                 episodes[0] = await titles.episodes(title, season: 0)
             }
         } else {
-            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film")
+            ContentUnavailableView("This title is no longer in TorBox", systemImage: "film").pageBackground(isGrouped: false)
         }
     }
 
@@ -110,17 +100,7 @@ struct TitleView: View {
 
     /// The Specials whose length matches the chosen filter. Those with no known length are always shown.
     private func specials(_ card: TitleCard) -> [Int] {
-        let all = episodeNumbers(card, 0)
-        guard specialLength != .any else { return all }
-        return all.filter { number in
-            guard let minutes = episodes[0]?.first(where: { $0.number == number })?.minutes else { return true }
-            switch specialLength {
-            case .any: return true
-            case .short: return minutes < 30
-            case .medium: return minutes >= 30 && minutes <= 60
-            case .long: return minutes > 60
-            }
-        }
+        episodeNumbers(card, 0).filter { number in specialLength.fits(episodes[0]?.first { $0.number == number }?.minutes) }
     }
 
     // MARK: The top
@@ -130,8 +110,10 @@ struct TitleView: View {
             LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
         .frame(height: width == .regular ? 620 : 560)
+        // The picture fades into its own frosted copy behind the page.
+        .mask { LinearGradient(stops: [.init(color: .black, location: 0.35), .init(color: .clear, location: 0.98)], startPoint: .top, endPoint: .bottom) }
         .overlay {
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 1)],
+            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black.opacity(0.45), location: 0.75), .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .overlay(alignment: .bottomLeading) {
@@ -141,7 +123,8 @@ struct TitleView: View {
                 Text(([card.kind == .show ? "TV show" : "Movie"] + genres.prefix(3)).joined(separator: " · ")).font(.subheadline.weight(.medium))
                 facts(card)
                 buttons(card).padding(.vertical, 4)
-                if let overview = card.summary?.overview, !overview.isEmpty {
+                // A title of the local library is saved without its description.
+                if let overview = [card.summary?.overview, details?.summary.overview].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                     Text(overview)
                         .lineLimit(showsAll ? nil : 3)
                         .frame(maxWidth: 640, alignment: .leading)
@@ -194,9 +177,10 @@ struct TitleView: View {
                     .frame(minWidth: 160, minHeight: 36)
                 }
                 .buttonStyle(.glassProminent)
-                .foregroundStyle(Color.onAmber)
-                .tint(.amber)
+                .foregroundStyle(Color.onAccent)
+                .tint(.accentFill)
                 .contextMenu {
+                    LibraryButton(card.summary)
                     TorBoxButton(card: card, place: menuPlace)
                     StremioAddonsButton(choice: StremioChoice.of(card, place: menuPlace)) { choice = $0 }
                     Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
@@ -212,11 +196,13 @@ struct TitleView: View {
                     navigation.play(video)
                 }
                 .contextMenu {
+                    LibraryButton(card.summary)
                     StremioAddonsButton(choice: StremioChoice(title: id, name: card.name, season: addonSeason, episode: addonEpisode)) { choice = $0 }
                 }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
             }
+            LibraryButton(card.summary).labelStyle(.iconOnly).buttonStyle(.glass)
             if hasStarted, let video {
                 Button("From the beginning", systemImage: "backward.end.fill") { navigation.play(video, from: 0) }
                     .labelStyle(.iconOnly).buttonStyle(.glass)
@@ -236,6 +222,7 @@ struct TitleView: View {
 
     private func menu(_ card: TitleCard) -> some View {
         Menu("More", systemImage: "ellipsis") {
+            LibraryButton(card.summary)
             TorBoxButton(card: card, place: card.menuPlace(app.positions))
             StremioAddonsButton(choice: StremioChoice.of(card, place: card.menuPlace(app.positions))) { choice = $0 }
             if !card.entries.isEmpty { WatchedButtons(card: card, range: .all) }
@@ -508,19 +495,21 @@ struct FixTitleView: View {
         NavigationStack {
             List {
                 Section(text.isEmpty ? "Suggestions" : "Results") {
-                    if isLooking { ProgressView().frame(maxWidth: .infinity) }
-                    if let problem { Text(problem).foregroundStyle(.secondary) }
+                    if isLooking { ProgressView().frame(maxWidth: .infinity).cardRows() }
+                    if let problem { Text(problem).foregroundStyle(.secondary).cardRows() }
                     ForEach(results, id: \.id) { result in
                         Button { choose(result) } label: { row(result) }.foregroundStyle(.primary)
                     }
+                    .cardRows()
                 }
                 if card.summary != nil {
-                    Section { Button("Use the TorBox name instead") { choose(nil) } }
+                    Section { Button("Use the TorBox name instead") { choose(nil) }.cardRows() }
                 }
             }
+            .pageBackground()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search The Movie Database")
             .autocorrectionDisabled()
-            .navigationTitle(card.name)
+            .pageTitle(card.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
         }
@@ -550,7 +539,7 @@ struct FixTitleView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(result.name).font(.headline)
-                    if result.id == card.summary?.id { Image(systemName: "checkmark").foregroundStyle(Color.amberLine).accessibilityLabel("In use now") }
+                    if result.id == card.summary?.id { Image(systemName: "checkmark").foregroundStyle(Color.accentLine).accessibilityLabel("In use now") }
                 }
                 Text([result.id.kind == .show ? "TV show" : "Movie", result.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
                     .foregroundStyle(.secondary)

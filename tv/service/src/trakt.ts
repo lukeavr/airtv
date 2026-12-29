@@ -80,6 +80,7 @@ export class Trakt {
   private isNew = false;
   private notBefore = 0;
   private isBusy = false;
+  private timer: NodeJS.Timeout;
 
   /** `playing` gives what plays now, null when nothing does, and undefined while the TV is loading. */
   constructor(
@@ -94,7 +95,12 @@ export class Trakt {
     const old: Saved | undefined = saved.get(NAME);
     this.account = old?.account;
     this.waiting = old?.waiting ?? [];
-    setInterval(() => this.look(), pace);
+    this.timer = setInterval(() => this.look(), pace);
+  }
+
+  /** Its profile was removed. */
+  close(): void {
+    clearInterval(this.timer);
   }
 
   get isSignedIn(): boolean {

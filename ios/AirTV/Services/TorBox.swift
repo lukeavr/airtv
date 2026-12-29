@@ -16,6 +16,10 @@ enum TorBoxError: LocalizedError, Equatable {
     case refused
     /// TorBox does not have the torrent in its cache.
     case notCached
+    /// The addon's own link leads to no video.
+    case ended
+    /// The addon's service is still fetching the video.
+    case waiting
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +31,8 @@ enum TorBoxError: LocalizedError, Equatable {
         case .duplicate: "This torrent is already in TorBox."
         case .refused: "TorBox did not take this torrent."
         case .notCached: "This torrent is not cached in TorBox."
+        case .ended: "The addon’s link does not lead to the video any more. Choose a stream again."
+        case .waiting: "The debrid service is still fetching this video. Try again in a few minutes, or choose another stream."
         }
     }
 
@@ -41,6 +47,8 @@ enum TorBoxError: LocalizedError, Equatable {
         case .duplicate: "duplicate"
         case .refused: "refused"
         case .notCached: "not cached"
+        case .ended: "ended"
+        case .waiting: "waiting"
         }
     }
 }

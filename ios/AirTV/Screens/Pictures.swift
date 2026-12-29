@@ -28,7 +28,18 @@ enum Pictures {
         return image
     }
 
+    private static let frostedCopies = NSCache<NSURL, UIImage>()
+
+    /// The picture frosted and darkened, so that white text can sit on it. It is prepared once, away from the main thread.
+    static func frosted(_ url: URL) async -> UIImage? {
+        if let ready = frostedCopies.object(forKey: url as NSURL) { return ready }
+        guard let picture = await load(url), let made = await Task.detached(priority: .userInitiated, operation: { Frosting.dark(picture) }).value else { return nil }
+        frostedCopies.setObject(made, forKey: url as NSURL)
+        return made
+    }
+
     static func clear() {
+        frostedCopies.removeAllObjects()
         memory.removeAllObjects()
         disk.removeAllCachedResponses()
     }

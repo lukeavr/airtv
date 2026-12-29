@@ -2,12 +2,14 @@ import SwiftUI
 
 /// The first screen: asks for the TorBox key.
 struct WelcomeView: View {
+    @State private var imports = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Image(systemName: "play.tv.fill")
                     .font(.system(size: 56))
-                    .foregroundStyle(Color.amberLine)
+                    .foregroundStyle(Color.accentLine)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Welcome to AirTV").font(.largeTitle.bold())
@@ -15,13 +17,24 @@ struct WelcomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 KeyForm(.torbox, button: "Continue") {}
+                Button("Import settings from a file") { imports = true }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("importSettings")
             }
             .frame(maxWidth: 480, alignment: .leading)
             .padding(32)
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center)
-        .background(Color(.systemGroupedBackground))
+        .pageBackground(hasBar: false)
+        .importsSettings(isPresented: $imports)
+    }
+}
+
+/// Behind a field on a page of its own.
+struct FieldCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(Appearance.shared.showsWallpaper ? Appearance.shared.card(.page) : Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 }
 
@@ -47,7 +60,7 @@ struct KeyForm: View {
                 .submitLabel(.continue)
                 .onSubmit(check)
                 .padding()
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                .modifier(FieldCard())
                 .accessibilityIdentifier("key")
             if let problem {
                 Text(problem).foregroundStyle(.red).accessibilityIdentifier("keyProblem")
@@ -63,10 +76,10 @@ struct KeyForm: View {
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
-            .foregroundStyle(Color.onAmber)
+            .foregroundStyle(Color.onAccent)
             .disabled(text.isEmpty || isChecking)
         }
-        .tint(.amber)
+        .tint(.accentFill)
     }
 
     private func check() {

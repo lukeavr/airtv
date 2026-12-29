@@ -30,7 +30,7 @@ struct PosterCard: View {
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.footnote).foregroundStyle(Color.onBackground).lineLimit(1)
                 }
             }
             .contentShape(.rect)
@@ -70,17 +70,15 @@ struct CardMenu: ViewModifier {
     var showsMatch = true
     @State private var choice: StremioChoice?
 
-    /// Explore cards of titles that are not in TorBox, with no addons added, have nothing to offer.
-    private var hasSomething: Bool {
-        showsMatch || !card.entries.isEmpty || (StremioStore.shared.isReady && card.summary?.id != nil)
-    }
+    /// A title that The Movie Database knows can always be added to the local library.
+    private var hasSomething: Bool { showsMatch || !card.entries.isEmpty || card.summary != nil }
 
     func body(content: Content) -> some View {
         if hasSomething {
             content
                 .contextMenu {
                     LibraryCardMenu(card: card, choice: $choice)
-                    if showsMatch { MatchButton(card: card) }
+                    if showsMatch, !card.entries.isEmpty { MatchButton(card: card) }
                 }
                 .stremioChoice($choice)
         } else {
@@ -197,13 +195,14 @@ private struct NextEpisodeCard: View {
                 .clipShape(.rect(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(.secondary)
+                    Text("S\(next.season) E\(next.episode)\(release == nil ? ", not in TorBox" : "")").font(.footnote).foregroundStyle(Color.onBackground)
                 }
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .contextMenu {
+            LibraryButton(id: next.title, card?.summary)
             Button("Go to show", systemImage: "tv") { open(card) }
             StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
@@ -254,13 +253,17 @@ private struct ContinueCard: View {
     var video: Video
     /// The next episode of a show, rather than a video that was started.
     var isNext: Bool
+    @State private var choice: StremioChoice?
 
     var body: some View {
-        let titles = TitleStore.shared.catalogue
-        let card = titles.card(for: video.id)
-        let entry = titles.entry(for: video.id)
-        let name = card.flatMap { $0.isCollection ? nil : $0.name } ?? video.title
-        Button { navigation.play(video) } label: {
+        let titles = TitleStore.shared
+        let card = titles.card(of: video)
+        let place = titles.place(of: video)
+        let name = card?.name ?? video.title
+        Button {
+            // A title that played through an addon on another device is looked up with the addons here.
+            if StremioStore.shared.canOpen(video) || !StremioStore.shared.isReady { navigation.play(video) } else { choice = .of(video, name: name) }
+        } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card?.summary?.backdrop.flatMap { MovieDatabase.picture($0, .wide) }) {
                     Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
@@ -280,14 +283,17 @@ private struct ContinueCard: View {
                 .clipShape(.rect(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text(entry?.season.map { "S\($0) E\(entry?.episodes.first ?? 1)" } ?? card?.year.map(String.init) ?? " ")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(place.map { "S\($0.season) E\($0.episode)" } ?? card?.year.map(String.init) ?? " ")
+                        .font(.footnote).foregroundStyle(Color.onBackground)
                 }
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .videoMenu(video, continuing: true)
+        .stremioChoice($choice)
+        // Its picture comes from The Movie Database, because the library does not have it.
+        .task(id: video.id) { if let id = video.id.linkedTitle { await TitleStore.shared.learn(id) } }
         .accessibilityElement(children: .combine)
     }
 }

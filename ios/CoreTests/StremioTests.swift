@@ -39,6 +39,7 @@ import Testing
         #expect(link?.hash == "61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9")
         #expect(link?.fileIndex == 2)
         #expect(StremioRule.resolveLink("https://example.com/video.mp4") == nil)
+        #expect(StremioRule.resolveLink("https://example.com/resolve/realdebrid/key/61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9/Film.mkv/1") == nil)
     }
 
     @Test func magnet() {
@@ -62,8 +63,10 @@ import Testing
           {"name":"","title":""}
         ]}
         """#.utf8)
-        let streams = try StremioRule.parse(reply, addon: "An addon")
-        #expect(streams.count == 2)
+        var streams = try StremioRule.parse(reply, addon: "An addon")
+        #expect(streams.count == 3)
+        let direct = streams.removeFirst()
+        #expect(direct.link == "https://example.com/video.mp4" && direct.hash.isEmpty && direct.service == nil)
         #expect(streams[0].hash == "61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9")
         #expect(streams[0].title == "Film 1080p")
         #expect(streams[0].quality == "1080p")
@@ -145,5 +148,108 @@ import Testing
         #expect(StremioRule.pickVideo(from: files, index: 6)?.id == 3, "an infected file is skipped")
         #expect(StremioRule.pickVideo(from: [file(1, "sample.mkv", 100_000_000)], index: nil)?.id == 1, "a sample is used when it is all there is")
         #expect(StremioRule.pickVideo(from: [file(1, "Read me.txt", 10)], index: nil) == nil)
+    }
+
+    private static let hash = "61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9"
+
+    private func parse(_ streams: [[String: Any]], _ addon: String) throws -> [StremioStream] {
+        try StremioRule.parse(JSONSerialization.data(withJSONObject: ["streams": streams]), addon: addon)
+    }
+
+    @Test func otherAddonsShowTheSameThings() throws {
+        // MediaFusion with a TorBox key: the hash is in its link, so AirTV can add the torrent by itself.
+        let fusion = try parse([
+            ["name": "MediaFusion 🧲 TRB ⚡️ 1080p", "description": "🎨 HDR10 📺 WEB-DL 🎞️ hevc\n📦 4.2 GB 👤 31\n🌐 English + Hindi\n🔗 Sample source",
+             "url": "https://fusion.example/streaming_provider/D-sample/playback/torbox/\(Self.hash)/1/2", "behaviorHints": ["filename": "Sample.Show.S01E02.1080p.mkv"]],
+            ["name": "MediaFusion 🧲 TRB ⏳ 720p", "description": "📦 1 GB", "url": "https://fusion.example/streaming_provider/D-sample/playback/torbox/T-sample"],
+            ["name": "MediaFusion 🧲 RD ⚡️ 1080p", "description": "📦 1 GB", "url": "https://fusion.example/streaming_provider/D-sample/playback/realdebrid/\(Self.hash)"],
+        ], "MediaFusion")
+        #expect(fusion.map(\.hash) == [Self.hash, "", ""])
+        #expect(fusion.map { $0.link == nil } == [true, false, false])
+        #expect(fusion.map(\.service) == [.torbox, .torbox, .realdebrid])
+        #expect(fusion.map(\.waits) == [false, true, false])
+        #expect(fusion[0].title == "Sample.Show.S01E02.1080p.mkv" && fusion[0].quality == "1080p, HDR")
+        #expect(fusion[0].seeders == 31 && fusion[0].size == 4_200_000_000 && fusion[0].languages == ["🇬🇧", "🇮🇳"])
+        // AIOStreams, in its standard look and in the one after Google Drive.
+        let link = "https://aio.example/api/v1/debrid/playback/sample/-/sample/sample/Film.mkv"
+        let aio = try parse([
+            ["name": "[TB+] AIOStreams 2160p\nHDR", "description": "Film.2160p.mkv\n💾9 GB 👤4 ⚙️Sample\n🇬🇧 / 🇫🇷 Subs / 🇬🇧 / 🇪🇸", "url": link,
+             "behaviorHints": ["filename": "Film.2160p.mkv", "videoSize": 9_000_000_000]],
+            ["name": "[RD⏳] AIOStreams 1080p", "description": "🎥 WEB-DL\n📦 3 GB 👥 8\n🌎 English | Dual Audio | Unknown 📝 English | Dutch\n📁 Film.1080p.mkv", "url": link,
+             "behaviorHints": ["filename": "Film.1080p.mkv"]],
+        ], "AIOStreams")
+        #expect(aio.map(\.title) == ["Film.2160p.mkv", "Film.1080p.mkv"] && aio.map(\.quality) == ["4K, HDR", "1080p"])
+        #expect(aio.map(\.languages) == [["🇬🇧", "🇫🇷"], ["🇬🇧", "Dual Audio"]] && aio.map(\.subtitles) == [true, true])
+        #expect(aio.map(\.service) == [.torbox, .realdebrid] && aio.map(\.waits) == [false, true] && aio.map(\.seeders) == [4, 8])
+        // Comet.
+        let comet = try parse([["name": "[RD⚡] Comet 1080p", "description": "📄 Film.1080p.mkv\n📹 hevc\n👤 12 💾 2.5 GB 🔎 Sample\n🇬🇧/🌎", "url": "https://comet.example/x/playback/\(Self.hash)/0/1/n/n"]], "Comet")[0]
+        #expect(comet.title == "Film.1080p.mkv" && comet.service == .realdebrid && comet.seeders == 12 && comet.languages == ["🇬🇧", "Multi Audio"])
+        #expect(StremioRule.streamLanguages("Quality: WEB-DL\nName: Film.mkv\nSize: 2 GB | Source: x\nLanguages: English, Italian | Subtitles: English") == ["🇬🇧", "🇮🇹"])
+        #expect(!StremioRule.hasSubtitles([:], "Film\nMulti Subs / 🇬🇧"), "Multi Subs is one of Torrentio's languages")
+        #expect(try parse([["name": "Addon 1.2 TB", "title": "Film", "url": link]], "Addon")[0].service == nil, "a size is not TorBox's short name")
+        #expect(StremioRule.normalize("stremio://aio.example/stremio/sample%2Fsettings/manifest.json") == "https://aio.example/stremio/sample%2Fsettings")
+    }
+
+    @Test func whatIsWrongIsNoStream() throws {
+        let body = try JSONSerialization.data(withJSONObject: ["streams": [
+            ["name": "[❌] AIOStreams", "description": "The key for TorBox is not right.", "externalUrl": "https://github.com/"],
+            ["name": "Torrentio\nRD error", "title": "Invalid RealDebrid ApiKey/Token!", "url": "https://torrentio.strem.fun/videos/failed_access_v3.mp4"],
+            ["name": "📊 Statistics", "description": "12 streams in 3 s", "externalUrl": "stremio:///"],
+            ["name": "Newsgroups", "description": "Film", "nzbUrl": "https://example.com/film.nzb"],
+            ["name": "Needs headers", "description": "Film", "url": "https://example.com/film.mkv", "behaviorHints": ["proxyHeaders": ["request": ["Referer": "x"]]]],
+        ]])
+        #expect(try StremioRule.parse(body).isEmpty)
+        #expect(StremioRule.notes(body) == ["The key for TorBox is not right.", "Invalid RealDebrid ApiKey/Token!", "2 streams are of a kind that AirTV cannot play."])
+    }
+
+    @Test func theListAsAddonsAnswer() {
+        func stream(_ title: String, _ quality: String, seeders: Int? = nil, size: Int64? = nil, service: DebridService? = nil, waits: Bool = false) -> StremioStream {
+            StremioStream(addon: "A", title: title, quality: quality, seeders: seeders, size: size, link: "https://x/\(title)", service: service, waits: waits)
+        }
+        var list = StreamList([("https://one", "Comet"), ("https://two", "Comet"), ("https://three", "")])
+        #expect(list.answers.map(\.name) == ["Comet", "Comet 2", "three"])
+        #expect(list.waiting(.init()) == "Waiting for 3 addons…" && list.nothing(.init()) == nil)
+        list.take("https://one", [
+            stream("none", ""), stream("late", "4K, HDR", waits: true), stream("full", "1080p", seeders: 900, service: .torbox), stream("small", "4K", size: 1),
+            stream("large", "4K, HDR", size: 9), stream("seeded", "4K", seeders: 1, service: .realdebrid),
+        ], [])
+        #expect(list.rows(.init()).map(\.stream.title) == ["seeded", "large", "small", "full", "none", "late"])
+        #expect(list.waiting(.init()) == "Waiting for Comet 2 and three…")
+        list.take("https://two", [stream("other", "720p", service: .realdebrid)], ["Comet: Something."])
+        #expect(list.services(.init()) == [.torbox, .realdebrid])
+        #expect(list.rows(.init(service: .realdebrid)).map(\.stream.title) == ["seeded", "other"])
+        #expect(list.rows(.init(service: .realdebrid, addon: "https://two")).map(\.addon) == ["Comet 2"])
+        #expect(list.problems(.init(addon: "https://one")).isEmpty && list.problems(.init()).count == 1)
+        #expect(list.nothing(.init(service: .torbox, addon: "https://two")) == nil, "the addon says what is wrong")
+        list.take("https://three", [], [])
+        #expect(list.nothing(.init(addon: "https://three")) == "Nothing matches these filters.")
+        #expect(list.rows(.init(addon: "https://removed")).count == 7, "an addon that is gone does not hide everything")
+        #expect(list.next(from: "A", .init())?.title == "seeded" && list.next(from: "B", .init()) == nil)
+    }
+
+    @Test func linkedTitles() throws {
+        let movie = FileID(linked: TitleID(.movie, 603), nil)
+        #expect(movie.description == "link:1206:0" && movie.linkedTitle == TitleID(.movie, 603) && movie.linkedPlace == nil)
+        let episode = FileID(linked: TitleID(.show, 7), .init(season: 2, episode: 13))
+        #expect(episode.description == "link:15:200013" && FileID("link:15:200013") == episode)
+        #expect(episode.linkedTitle == TitleID(.show, 7) && episode.linkedPlace == .init(season: 2, episode: 13))
+        #expect(FileID("torrent:1:2")?.linkedTitle == nil && !FileID.Kind.torBox.contains(.link))
+
+        // Continue Watching has one card for the show, and Trakt hears which episode it was.
+        func video(_ id: FileID) -> Video { Video(id: id, title: "Sea Life", fileName: "", size: 0, added: .now, folder: "link:15", folderName: "Sea Life") }
+        let earlier = FileID(linked: TitleID(.show, 7), .init(season: 2, episode: 12))
+        let links = [movie: video(movie), episode: video(episode), earlier: video(earlier)]
+        var positions = Positions()
+        for (file, time) in [(movie, 1.0), (earlier, 2), (episode, 3)] {
+            positions.put(.init(file: file.description, title: "", folder: "", position: 100, duration: 1000, watched: false, changed: time, device: "x"))
+        }
+        let catalogue = Catalogue()
+        #expect(catalogue.shelf(positions, .init(), videos: [:], links: links).map(\.id) == [episode.description, movie.description])
+        let next = UpNextEpisode(show: 7, name: "Sea Life", season: 2, episode: 14, time: 9)
+        #expect(catalogue.shelf(positions, .init(episodes: [next], read: 1), videos: [:], links: links).map(\.id) == ["next:7", movie.description])
+        #expect(catalogue.name(of: video(episode)) == "Sea Life, S2 E13" && catalogue.name(of: video(movie)) == "Sea Life")
+        positions.put(.init(file: episode.description, title: "", folder: "", position: 990, duration: 1000, watched: true, changed: 4, device: "x"))
+        let news = TraktMerge(catalogue, links: Array(links.values)).toTrakt(TraktState(), positions)
+        #expect(news.plays.map(\.item) == [TraktItem(title: TitleID(.show, 7), place: .init(season: 2, episode: 13))])
     }
 }

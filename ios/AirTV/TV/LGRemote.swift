@@ -20,8 +20,17 @@ final class LGRemote {
         }
     }
 
-    func launchAirTV() async throws {
-        _ = try await call("system.launcher/launch", ["id": "app.airtv.tv"])
+    /// `handover` says that a video follows, so that AirTV does not ask who is watching.
+    func launchAirTV(handover: Bool = false) async throws {
+        let parameters: [String: Bool] = handover ? ["handover": true] : [:]
+        _ = try await call("system.launcher/launch", ["id": "app.airtv.tv", "params": parameters])
+    }
+
+    /// Opens LG's YouTube app at a video.
+    func launchYouTube(_ video: YouTubeVideo) async throws {
+        let start = video.start > 0 ? "&t=\(video.start)" : ""
+        let link = "https://www.youtube.com/tv?v=\(video.id)\(start)"
+        _ = try await call("system.launcher/launch", ["id": "youtube.leanback.v4", "params": ["contentTarget": link]])
     }
 
     /// Such as Active, Active Standby or Suspend.

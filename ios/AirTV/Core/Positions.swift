@@ -24,18 +24,43 @@ struct PositionRecord: Codable, Equatable, Sendable {
 /// Watch positions. The newest change to each file wins, whichever device made it.
 struct Positions: Codable, Equatable, Sendable {
     private(set) var records: [String: PositionRecord] = [:]
+    /// The titles that were played through an addon's own link, as their file IDs say them. It saves looking every episode up.
+    private(set) var linked: Set<Int> = []
 
     static let watchedShare = 0.9
     private static let continueAfter = 60.0
     static let continueLimit = 20
     private static let keepMissingFor = 90 * 24 * 60 * 60 * 1000.0
 
+    /// How far back another source of the same movie or episode starts, because its opening can have another length.
+    static let otherSource = 10.0
+
+    init() {}
+
+    private enum CodingKeys: CodingKey { case records }
+
+    init(from decoder: Decoder) throws {
+        records = try decoder.container(keyedBy: CodingKeys.self).decode([String: PositionRecord].self, forKey: .records)
+        for file in records.keys { note(file) }
+    }
+
+    static func == (first: Positions, second: Positions) -> Bool { first.records == second.records }
+
+    private mutating func note(_ file: String) {
+        if file.hasPrefix("link:"), let id = FileID(file) { linked.insert(id.download) }
+    }
+
     subscript(id: FileID) -> PositionRecord? { records[id.description] }
 
-    /// Where playing starts: the saved place, or the beginning of a video that has been watched.
-    func start(of id: FileID) -> Double {
-        guard let record = self[id], !record.watched else { return 0 }
-        return record.position
+    func newest(of files: some Sequence<FileID>) -> PositionRecord? { files.compactMap { self[$0] }.max { $0.changed < $1.changed } }
+
+    /// Where playing starts: the place where the movie or episode was left, or the beginning when it has been watched. `others` are the
+    /// other sources of the same one. The TV has the same rule in positions.ts.
+    func start(of id: FileID, or others: some Sequence<FileID>) -> Double { start(of: id, newest(of: [id] + Array(others))) }
+
+    func start(of id: FileID, _ record: PositionRecord?) -> Double {
+        guard let record, !record.watched else { return 0 }
+        return record.file == id.description ? record.position : max(0, record.position - Self.otherSource)
     }
 
     /// Returns whether the record was newer than the one already held.
@@ -43,6 +68,7 @@ struct Positions: Codable, Equatable, Sendable {
     mutating func put(_ record: PositionRecord) -> Bool {
         if let old = records[record.file], old.changed >= record.changed { return false }
         records[record.file] = record
+        note(record.file)
         return true
     }
 

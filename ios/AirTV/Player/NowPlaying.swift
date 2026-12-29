@@ -80,6 +80,8 @@ final class NowPlaying {
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
         ]
+        // Only a live stream is shown without a length.
+        if now.duration <= 0 { info[MPNowPlayingInfoPropertyIsLiveStream] = true }
         if now.picture != nil, let picture = extras.picture { info[MPMediaItemPropertyArtwork] = picture.artwork }
         center.nowPlayingInfo = info
         center.playbackState = now.isPlaying ? .playing : .paused
@@ -88,7 +90,7 @@ final class NowPlaying {
     /// Fetches the episode's name and the poster, once for each video. The library can find its title later, and then it runs again.
     private func fetchExtras(_ video: Video) {
         let store = TitleStore.shared
-        let title = store.catalogue.card(for: video.id)?.summary
+        let title = store.card(of: video)?.summary
         guard fetched?.video != video.id || fetched?.title != title?.id else { return }
         fetched = (video.id, title?.id)
         fetching?.cancel()
@@ -125,8 +127,12 @@ final class NowPlaying {
     private func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (MPRemoteCommandEvent) -> Void) {
         command.isEnabled = true
         let target = command.addTarget { event in
-            // The system calls this on the main thread.
-            MainActor.assumeIsolated { action(event) }
+            // The system normally calls this on the main thread. Nothing promises that, and assuming it elsewhere would end the app.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { action(event) }
+            } else {
+                DispatchQueue.main.async { action(event) }
+            }
             return .success
         }
         targets.append((command, target))

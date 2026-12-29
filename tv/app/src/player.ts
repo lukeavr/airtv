@@ -1,5 +1,6 @@
 import { type FailReason, type Handoff, IDLE, type PlaybackState, type Status, type Subtitle } from '../../../shared/protocol';
 import type { FoundSubtitle } from '../../../shared/internal';
+import { AUTO, isLive } from '../../../shared/twitch';
 import { AUTO_SUBTITLE, readWebSubtitle } from '../../../shared/subtitles';
 import { call, SERVICE } from './luna';
 import { type Cue, cueAt, parseSrt } from './srt';
@@ -17,6 +18,8 @@ const STUCK_LIMIT = 15000;
 const START_DELAY = 900;
 const LONGEST_DELAY = 3000;
 const DELAY_KEY = 'startDelay';
+/** The quality that was chosen last for live channels. */
+const QUALITY_KEY = 'twitchQuality';
 /** A video can start a few seconds early and then jump to its place. That, and changing the audio track, is waited for without sound. */
 const SETTLE_LIMIT = 2500;
 const SETTLED = 0.8;
@@ -25,6 +28,10 @@ const MEASURE_FROM = 1500;
 const MEASURE_UNTIL = 4500;
 
 type Way = 'labelled' | 'plain';
+/** What the TV calls the list of qualities that a live channel gives. */
+const LIST_TYPE = 'application/x-mpegURL';
+/** A live channel that was paused for longer than this starts again at the live moment, because its old parts are gone. */
+const LIVE_PAUSE = 20000;
 
 export interface PlayerEvents {
   changed(): void;
@@ -73,6 +80,11 @@ export class Player {
   private cueText = '';
   /** Changes with each new load, so that late answers for an old one are ignored. */
   private turn = 0;
+  private pausedAt = 0;
+  /** For live channels. One that a channel does not have counts as Auto. */
+  private quality = localStorage.getItem(QUALITY_KEY) ?? AUTO;
+  /** The TV could not play the chosen quality of this channel. */
+  private refusesQuality = false;
 
   constructor(private holder: HTMLElement, private events: PlayerEvents) {
     setInterval(() => this.tick(), TICK);
@@ -88,9 +100,42 @@ export class Player {
     this.from = Math.max(0, job.position);
     this.reported = false;
     this.renewed = false;
+    this.refusesQuality = false;
     this.wantsPlay = true;
     this.openedAt = Date.now();
-    this.load('labelled');
+    this.load(this.isLive ? 'plain' : 'labelled');
+  }
+
+  /** A live channel has no position, no length and no skipping. */
+  get isLive(): boolean {
+    return isLive(this.job?.file);
+  }
+
+  /** Goes back to the live moment. */
+  goLive(): void {
+    if (!this.job || !this.isLive || this.status === 'loading') return;
+    this.wantsPlay = true;
+    void this.renewLive();
+  }
+
+  /** Starts the live channel again in this quality, and keeps it for the next one. */
+  setQuality(name: string): void {
+    if (!this.job || !this.isLive || (name !== AUTO && !this.job.qualities?.some((one) => one.name === name))) return;
+    localStorage.setItem(QUALITY_KEY, name);
+    if (name === this.qualityNow) return;
+    this.quality = name;
+    this.refusesQuality = false;
+    this.wantsPlay = true;
+    void this.renewLive();
+  }
+
+  /** The chosen quality, when this channel has it and the TV plays it. */
+  private get chosen() {
+    return this.refusesQuality ? undefined : this.job?.qualities?.find((one) => one.name === this.quality);
+  }
+
+  private get qualityNow(): string {
+    return this.chosen?.name ?? AUTO;
   }
 
   stop(): void {
@@ -101,6 +146,7 @@ export class Player {
 
   play(): void {
     if (!this.video || this.wantsPlay) return;
+    if (this.isLive && Date.now() - this.pausedAt > LIVE_PAUSE) return this.goLive();
     this.wantsPlay = true;
     this.lastMoved = Date.now();
     this.startVideo();
@@ -110,6 +156,7 @@ export class Player {
   pause(): void {
     if (!this.video || !this.wantsPlay) return;
     this.wantsPlay = false;
+    this.pausedAt = Date.now();
     this.meeting = undefined;
     this.video.pause();
     if (this.started) this.setStatus('paused');
@@ -121,6 +168,7 @@ export class Player {
   }
 
   seek(position: number): void {
+    if (this.isLive) return;
     const { duration } = this;
     const target = Math.max(0, duration ? Math.min(position, duration - 1) : position);
     if (!this.started || !this.video) {
@@ -155,10 +203,12 @@ export class Player {
   // State
 
   get position(): number {
+    if (this.isLive) return 0;
     return this.started && this.video ? this.video.currentTime : this.from;
   }
 
   get duration(): number {
+    if (this.isLive) return 0;
     const known = this.video?.duration;
     return known && Number.isFinite(known) ? known : this.job?.duration ?? 0;
   }
@@ -176,6 +226,8 @@ export class Player {
       audio: this.audio,
       subtitle: this.subtitle,
       tracks: job.tracks,
+      ...(job.source?.link ? { source: job.source } : {}),
+      ...(job.qualities?.length ? { quality: { names: [AUTO, ...job.qualities.map(({ name }) => name)], now: this.qualityNow } } : {}),
     };
   }
 
@@ -211,7 +263,18 @@ export class Player {
     video.addEventListener('ended', mine(() => this.finish()));
     video.addEventListener('waiting', mine(() => this.started && this.wantsPlay && this.setStatus('buffering')));
     video.addEventListener('playing', mine(() => this.started && this.setStatus('playing')));
-    if (way === 'labelled') {
+    if (this.isLive) {
+      // With Auto, the TV plays the whole list and chooses the quality itself. If it does not see what kind of file it is, the second way says so.
+      const link = this.chosen?.link ?? job.link;
+      if (way === 'plain') video.src = link;
+      else {
+        const source = document.createElement('source');
+        source.setAttribute('src', link);
+        source.setAttribute('type', LIST_TYPE);
+        source.addEventListener('error', mine(() => void this.recover('error')));
+        video.appendChild(source);
+      }
+    } else if (way === 'labelled') {
       // The TV refuses files labelled as MKV, but plays the same files labelled as MP4.
       const start = { option: { transmission: { playTime: { start: Math.round(this.from * 1000) } } } };
       const source = document.createElement('source');
@@ -253,6 +316,15 @@ export class Player {
   private async recover(cause: 'error' | 'slow'): Promise<void> {
     const job = this.job;
     if (!job) return;
+    if (this.isLive) {
+      if (!this.renewed) return this.renewLive();
+      if (this.way === 'plain') return this.load('labelled');
+      if (this.chosen) {
+        this.refusesQuality = true;
+        return this.load('plain');
+      }
+      return this.fail('format');
+    }
     if (this.started) this.from = this.position || this.from;
     const wasPlaying = this.started;
     const turn = ++this.turn;
@@ -269,6 +341,20 @@ export class Player {
     if (wasPlaying && cause === 'slow') return this.load('labelled');
     if (this.way === 'labelled') return this.load('plain');
     this.fail('format');
+  }
+
+  /** Asks Twitch for a new address and starts again at the live moment. */
+  private async renewLive(): Promise<void> {
+    const job = this.job!;
+    const turn = ++this.turn;
+    this.renewed = true;
+    this.started = false;
+    this.setStatus('loading');
+    const reply = await call(`${SERVICE}/renew`, { file: job.file, link: job.link });
+    if (turn !== this.turn) return;
+    if (!reply.returnValue) return this.fail(reply.reason ?? 'twitch');
+    this.job = { ...job, link: reply.link, qualities: reply.qualities };
+    this.load('plain');
   }
 
   private fail(reason: FailReason): void {
@@ -304,7 +390,7 @@ export class Player {
     }
     if (this.status !== 'loading') return;
     // The TV first reports 0, so only a time close to the one asked for counts.
-    const near = Math.abs(time - this.from) <= NEAR;
+    const near = this.isLive || Math.abs(time - this.from) <= NEAR;
     const holding = (this.job?.playAt ?? 0) > now;
     if (near && moved && this.lastTime > 0 && !video.paused && !holding) {
       if (!this.firstMoved) {

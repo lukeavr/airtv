@@ -1,11 +1,43 @@
-import type { Control, FileRef, FailReason, Handoff, PlaybackState, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
+import type { DebridService, Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, Profile, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; stremio?: StremioAddon[]; upNext?: NextCard[] }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean; twitch?: TwitchCard; profile: string; profiles: ProfileCard[] }
+  | { event: 'look'; look?: Appearance }
   | { event: 'pairing'; code: string | null }
-  | { event: 'handoff'; handoff: Handoff }
+  | { event: 'handoff'; handoff: Handoff; profile: string }
   | { event: 'control'; control: Control };
+
+/** A profile, with its iPads and iPhones. */
+export interface ProfileCard extends Profile {
+  devices: { id: string; name: string }[];
+}
+
+/** Twitch on this TV, as one profile chose it. */
+export interface TwitchCard {
+  isOn: boolean;
+  /** What the button opens: a Twitch app, or the live channels in AirTV. */
+  opens: 'live' | 'app';
+  /** The ID of the app. Empty for Twitch's own. */
+  app: string;
+  /** The name of the account that is signed in. */
+  account?: string;
+  /** A device gave the Client ID that signing in needs. */
+  canSignIn: boolean;
+  /** The channels that played here last, newest first. */
+  channels: string[];
+}
+
+/** A followed channel that is live. */
+export interface LiveChannel {
+  channel: string;
+  /** As the channel writes it. */
+  name: string;
+  title: string;
+  game: string;
+  viewers: number;
+  picture: string;
+}
 
 /** The next episode of a show, for Continue Watching. */
 export interface NextCard extends UpNextEpisode {
@@ -34,8 +66,19 @@ export interface Watched {
   next?: boolean;
 }
 
+/** What the list of addon streams shows. It stays that way for every title, until it is changed. */
+export interface StreamFilter {
+  service?: DebridService;
+  /** The addon's address. */
+  addon?: string;
+}
+
+/** Which titles the library shows: the ones added by hand, or everything in TorBox. */
+export type LibrarySource = 'local' | 'torbox';
+
 /** What The Movie Database adds to a title's page. */
 export interface About {
+  overview?: string;
   minutes?: number;
   certificate?: string;
   cast: string[];
@@ -78,6 +121,8 @@ export interface ExploreQuery {
   /** The lowest rating, from 0 to 10. */
   rating?: number;
   language?: string;
+  /** The `id` of one of the providers in providers.ts. */
+  provider?: string;
   text?: string;
 }
 
@@ -92,6 +137,8 @@ export interface ExplorePage {
 export interface AppReport {
   visible: boolean;
   state: PlaybackState;
+  /** The profile that the video in `state` was started for. */
+  profile?: string;
   started?: { file: string; position: number; loadTime: number };
   failed?: { file: string; reason: FailReason };
 }

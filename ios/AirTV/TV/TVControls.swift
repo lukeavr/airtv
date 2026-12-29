@@ -1,10 +1,10 @@
 import MediaPlayer
 import UIKit
 
-/// Lets Control Centre, the lock screen and the volume buttons work the TV.
+/// Lets Control Centre, the lock screen and the volume buttons work the TV, YouTube's app on it, or the other iPhone or iPad that plays.
 ///
-/// iOS gives these only to an app that plays sound, so this plays silence while a video is on the TV. That also keeps AirTV
-/// running, and connected to the TV, while the device is locked.
+/// iOS gives these only to an app that plays sound, so this plays silence while a video is there. That also keeps AirTV
+/// running, and connected, while the device is locked.
 @MainActor
 final class TVControls {
     static let shared = TVControls()
@@ -23,9 +23,12 @@ final class TVControls {
     /// Another app has taken the sound. AirTV asks for it again only when it comes back on screen.
     private var hasGivenWay = false
 
+    /// What the buttons work now.
+    private var source: (any PlaybackSource)?
+    /// Everything that played at the last look, by its ID.
+    private var known: [String] = []
+
     private static let pauseLimit: TimeInterval = 30 * 60
-    /// How far one press of a volume button moves the TV's volume, which goes from 0 to 100.
-    private static let step = 2.0
     private static let presses: Float = 16
     private static let middle: Float = 0.5
 
@@ -49,20 +52,43 @@ final class TVControls {
         if isOn { centre() }
     }
 
-    /// Call this whenever the TV's state changes, and when a video opens or closes on this device.
+    /// The buttons work this one from now on, because its remote was opened.
+    func prefer(_ wanted: any PlaybackSource) {
+        guard wanted.isPlaying else { return }
+        use(wanted)
+        update()
+    }
+
+    private func use(_ new: (any PlaybackSource)?) {
+        guard new?.sourceID != source?.sourceID else { return }
+        (source, pausedSince) = (new, nil)
+        if isOn, let new { Task { await new.loadVolume() } }
+    }
+
+    /// Call this whenever the state of the TV or of another device changes, and when a video opens or closes on this device.
     func update() {
-        let tv = TVModel.shared
-        let isPaused = tv.state?.status == "paused"
+        let sources: [any PlaybackSource] = OtherDevices.shared.sources + [YouTubeSource.shared]
+        let playing = sources.filter { $0.isPlaying }
+        let new = playing.filter { !known.contains($0.sourceID) }
+        known = playing.map { $0.sourceID }
+        // What started last counts. When that ends, something else can still play.
+        if let latest = new.last {
+            use(latest)
+        } else if !known.contains(source?.sourceID ?? "") {
+            use(playing.last)
+        }
+        let isPaused = source?.state?.status == "paused"
         if !isPaused { pausedSince = nil } else if pausedSince == nil { pausedSince = .now }
         let hasRested = pausedSince.map { Date.now.timeIntervalSince($0) > Self.pauseLimit } ?? false
-        guard tv.isPlaying, !PlayerModel.shared.isInUse, !hasRested else { return stop() }
+        // Without this, a video that starts on another device would stop YouTube's page here.
+        guard let source, !PlayerModel.shared.isInUse, !YouTubeHere.shared.isPlaying, !hasRested else { return stop() }
         if !isOn { start() }
-        guard isOn, let state = tv.state else { return }
-        let place = "On \(tv.name)"
-        if let video = tv.video {
-            nowPlaying.update(video, place: place, position: tv.livePosition, duration: state.duration, isPlaying: !isPaused)
+        guard isOn, let state = source.state else { return }
+        let place = "On \(source.name)"
+        if let video = source.video {
+            nowPlaying.update(video, place: place, position: source.livePosition, duration: state.duration, isPlaying: !isPaused)
         } else {
-            nowPlaying.update(title: state.title ?? "Video", place: place, position: tv.livePosition, duration: state.duration, isPlaying: !isPaused)
+            nowPlaying.update(title: state.title ?? "Video", place: place, position: source.livePosition, duration: state.duration, isPlaying: !isPaused)
         }
     }
 
@@ -74,16 +100,18 @@ final class TVControls {
         player.numberOfLoops = -1
         guard player.play() else { return }
         silence = player
-        let tv = TVModel.shared
         nowPlaying.start(.init(
-            play: { tv.control("play") },
-            // The silence plays on while the TV is paused, so Control Centre takes AirTV to be playing and sends another pause.
-            pause: { tv.control(tv.state?.status == "paused" ? "play" : "pause") },
-            skip: { tv.seek(to: tv.livePosition + $0) },
-            seek: { tv.seek(to: $0) }
+            play: { [weak self] in self?.source?.control("play") },
+            // The silence plays on while the video is paused, so Control Centre takes AirTV to be playing and sends another pause.
+            pause: { [weak self] in
+                guard let source = self?.source else { return }
+                source.control(source.state?.status == "paused" ? "play" : "pause")
+            },
+            skip: { [weak self] in if let source = self?.source { source.seek(to: source.livePosition + $0) } },
+            seek: { [weak self] in self?.source?.seek(to: $0) }
         ))
-        EventLog.shared.add("TV controls: on")
-        Task { await tv.loadVolume() }
+        EventLog.shared.add("TV controls: on, \(source?.symbol ?? "")")
+        if let source { Task { await source.loadVolume() } }
         watchVolume(session)
     }
 
@@ -135,9 +163,9 @@ final class TVControls {
             return
         }
         guard change != 0 else { return }
-        let count = max(1, (abs(change) * Self.presses).rounded()) * (change < 0 ? -1 : 1)
+        let count = max(1, Int((abs(change) * Self.presses).rounded())) * (change < 0 ? -1 : 1)
         if UIApplication.shared.applicationState == .active { presses.here += 1 } else { presses.away += 1 }
-        TVModel.shared.changeVolume(by: Double(count) * Self.step)
+        source?.changeVolume(presses: count)
         centre()
     }
 

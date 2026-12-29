@@ -92,7 +92,7 @@ final class AppTests: XCTestCase {
         enterKey("sample-box-pass")
         open("Drakensberg holiday", "Part 1")
         waitForPosition(past: 3)
-        press("Play on TV")
+        press("Play on another device")
         takePicture("play-on")
         app.buttons["Add a TV"].firstMatch.tap()
         let address = app.textFields["Such as 192.0.2.10"]
@@ -126,11 +126,56 @@ final class AppTests: XCTestCase {
         bar.tap()
         XCTAssert(position.waitForExistence(timeout: 5))
 
-        app.buttons["Play here"].firstMatch.tap()
+        app.buttons["Play on another device"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'This device'")).firstMatch.tap()
         waitForPosition(past: 5)
         sleep(2)
         XCTAssertEqual(try askTV("status"), "stopped")
         press("close")
+    }
+
+    /// Each title is level with the buttons at the top right, and the iPhone can search from every page except Settings.
+    func testTitlesAndSearch() throws {
+        app.launchArguments = ["-reset"]
+        app.launch()
+        enterKey("sample-box-pass")
+        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+        let search = isPhone ? app.buttons["Search"].firstMatch : app.searchFields.firstMatch
+        for place in ["Library", "Continue Watching", "Recently added", "Folders"] {
+            if ["Recently added", "Folders"].contains(place) { app.buttons["More"].firstMatch.tap() }
+            app.buttons[place].firstMatch.tap()
+            let title = app.navigationBars.staticTexts[place].firstMatch
+            XCTAssert(title.waitForExistence(timeout: 10), place)
+            XCTAssert(search.waitForExistence(timeout: 5), "Search on \(place)")
+            sleep(1)
+            takePicture("title-\(place)")
+            XCTAssertEqual(title.frame.midY, search.frame.midY, accuracy: 12, "\(place) is level with search")
+        }
+        let folder = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Drakensberg holiday'")).firstMatch
+        XCTAssert(folder.waitForExistence(timeout: 15))
+        folder.tap()
+        XCTAssert(app.navigationBars["Drakensberg holiday"].waitForExistence(timeout: 5))
+        sleep(1)
+        takePicture("title-folder")
+        if isPhone {
+            search.tap()
+            let field = app.textFields["Search your videos"]
+            XCTAssert(field.waitForExistence(timeout: 5))
+            field.typeText("wedd")
+            XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Weddings'")).firstMatch.waitForExistence(timeout: 10), "A folder page searches the whole library")
+            takePicture("search-folder")
+            app.buttons["Close search"].firstMatch.tap()
+            XCTAssert(field.waitForNonExistence(timeout: 5))
+            XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Part 1'")).firstMatch.waitForExistence(timeout: 5))
+        }
+        app.buttons["Explore"].firstMatch.tap()
+        XCTAssert(app.navigationBars.staticTexts["Explore"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssert(app.navigationBars.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(search.exists)
+        sleep(1)
+        takePicture("title-Settings")
     }
 
     private func askTV(_ what: String) throws -> String {

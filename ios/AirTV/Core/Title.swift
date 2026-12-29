@@ -55,6 +55,13 @@ enum Title {
         return (replace(date, in: text, with: " "), number)
     }
 
+    /// A date that begins with the year, as in 2019-05-12, 2019.05.12 or 20190512. Other orders differ between countries.
+    static func fullDate(in text: String) -> String? {
+        let whole = text as NSString
+        guard let match = first(yearFirst, in: whole) else { return nil }
+        return (1...3).map { whole.substring(with: match.range(at: $0)) }.joined(separator: "-")
+    }
+
     /// Without signs that only keep words apart, such as `|`, `~` or a dash between spaces.
     static func undivided(_ text: String) -> String { clean(replace(divider, in: text, with: " ")) }
 
@@ -136,6 +143,7 @@ enum Title {
         #"(?i)\b(?:(?:19|20)\d{2}([ .\-]?)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([ .\-])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}"#
             + #"|\d{1,2}(?:st|nd|rd|th)? "# + month + #",? (?:19|20)\d{2}|"# + month + #" \d{1,2}(?:st|nd|rd|th)?,? (?:19|20)\d{2})\b"#
     )
+    private static let yearFirst = pattern(#"\b((?:19|20)\d{2})[ .\-]?(0[1-9]|1[0-2])[ .\-]?(0[1-9]|[12]\d|3[01])\b"#)
     private static let divider = pattern(#"[|~=+•·#;*<>_]+|(?<=\s)[-–—]+(?=\s)|-{2,}|[–—]+"#)
     private static let brackets = pattern(#"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}"#)
     private static let aboutFile = pattern(
