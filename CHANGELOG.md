@@ -18,6 +18,14 @@
 - Cards and watch positions are found directly, instead of by going through the library.
 - The problem report says how many pictures came late while scrolling, by place. **The causes are found by reading the code, not measured.**
 
+**After Luke's test of 0.38:** scrolling was not better. The problem report shows about a third of the pictures coming late, on both pages, so the app itself was too busy.
+
+- The posters of the Library and Explore are now drawn by UIKit (`ipados16/Shims/Posters.swift`). SwiftUI built every card from nothing when it scrolled into view. Now a card that leaves the screen is used again, and only the rows near the screen have cards at all.
+- A poster is made in its own size with its corners cut off, away from the main thread, so that nothing is clipped while it moves.
+- The menu of a poster is made when a finger rests on it, not before.
+- All rows of the Library have the same height, with room for two lines of name.
+- The problem report also says how busy the app was while scrolling. Many late pictures with a low number would mean that drawing is the slow part.
+
 ### Files
 
 - New: `ipados16/`, `.github/workflows/ipados16.yml`

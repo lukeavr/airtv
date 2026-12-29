@@ -16,5 +16,6 @@ To build it, start **iPadOS 16** under Actions on the branch that you want. It u
 - No translation of foreign titles on the iPad.
 - Get Wallpaper is not connected to Set AirTV Background by itself in Shortcuts.
 - iPadOS decides the room above a list and between its sections.
-- The touch and hold menu of a poster is ready a moment after scrolling stops. See `Shims/Scrolling.swift`.
+- UIKit draws the posters of the Library and Explore, for smooth scrolling: see `Shims/Posters.swift`. A change to `PosterCard`, `ExploreCard` or `CardMenu` in the main app has to be made there too.
+- In lists, the touch and hold menu of a title is ready a moment after scrolling stops. See `Shims/Scrolling.swift`.
 - The tick on a watched poster has a plain border.

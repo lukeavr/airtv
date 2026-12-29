@@ -104,7 +104,7 @@ enum PictureDecoder {
 }
 
 /// Notes in the problem report how evenly pages scroll. It only counts pictures that came late because the app was busy. When a page stutters
-/// and nothing came late, drawing is what takes too long.
+/// and nothing came late, or the app was hardly busy, drawing is what takes too long.
 @MainActor
 final class ScrollWatch: NSObject {
     static let shared = ScrollWatch()
@@ -113,6 +113,8 @@ final class ScrollWatch: NSObject {
     private var last: CFTimeInterval = 0
     private var place = ""
     private var (seconds, late, longest) = (0.0, 0, 0.0)
+    /// How long the main thread has computed, in all and since the last note. Many late pictures with little of this means that drawing is slow.
+    private var (lastWork, work) = (0.0, 0.0)
 
     /// A longer time than this is a new scroll, not a late picture.
     private static let pause = 1.0
@@ -129,6 +131,9 @@ final class ScrollWatch: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let gap = link.timestamp - last
         last = link.timestamp
+        let worked = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
+        let newWork = worked - lastWork
+        lastWork = worked
         guard gap > 0, gap < Self.pause else { return }
         let now = SharedPlayer.shared.navigation?.section.map { "\($0)" } ?? "?"
         if now != place {
@@ -136,6 +141,7 @@ final class ScrollWatch: NSObject {
             place = now
         }
         seconds += gap
+        work += newWork
         if gap > link.duration * 1.5 {
             late += Int((gap / link.duration).rounded()) - 1
             longest = max(longest, gap)
@@ -145,8 +151,8 @@ final class ScrollWatch: NSObject {
 
     private func note() {
         if seconds >= 2 {
-            EventLog.shared.add("Scrolling: \(place), \(Int(seconds)) s, \(late) pictures late, the longest wait \(Int(longest * 1000)) ms")
+            EventLog.shared.add("Scrolling: \(place), \(Int(seconds)) s, \(late) pictures late, the longest wait \(Int(longest * 1000)) ms, app busy \(Int(work / seconds * 100))%")
         }
-        (seconds, late, longest) = (0, 0, 0)
+        (seconds, late, longest, work) = (0, 0, 0, 0)
     }
 }

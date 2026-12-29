@@ -56,8 +56,31 @@ PATCHES = [
      "                    Color.black.opacity(0.6)\n"
      "                    tick(Color(.systemBackground).opacity(0.6), width: 9).onCard()\n"),
     ("AirTV/Screens/Pictures.swift", "await UIImage(data: data)?.byPreparingForDisplay()", "await PictureDecoder.decode(data)"),
-    ("AirTV/Screens/ExploreView.swift", "catalogue.card(title.id.description)\n", "CardIndex.card(title.id.description, in: catalogue)\n"),
-    ("AirTV/Screens/ExploreView.swift", "catalogue.cards.first { $0.summary?.id == title.id }", "CardIndex.card(of: title.id, in: catalogue)"),
+    # The posters of the Library and Explore are drawn by UIKit: see `Shims/Posters.swift`.
+    ("AirTV/Screens/Cards.swift",
+     "        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width * 1.5), spacing: 20, alignment: .top)], spacing: 24) {\n"
+     "            ForEach(cards) { PosterCard(card: $0) }\n"
+     "        }\n",
+     "        LibraryPosters(cards: cards, width: width)\n\n\n"),
+    ("AirTV/Screens/Cards.swift", "    private var detail: String {\n        if card.isCollection {", "    var detail: String {\n        if card.isCollection {"),
+    ("AirTV/Screens/ExploreView.swift",
+     "                    LazyHStack(alignment: .top, spacing: 18) {\n"
+     "                        ForEach(loader.titles, id: \\.id) { ExploreCard(title: $0).frame(width: width) }\n"
+     "                    }\n",
+     "                    ExplorePosters(titles: loader.titles, shape: .row(width: width))\n\n\n"),
+    ("AirTV/Screens/ExploreView.swift",
+     "            LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width), spacing: 20, alignment: .top)], spacing: 24) {\n"
+     "                ForEach(loader.titles, id: \\.id) { title in\n"
+     "                    ExploreCard(title: title).frame(width: width).onAppear {\n"
+     "                        if title.id == loader.titles.last?.id { Task { await loader.more() } }\n"
+     "                    }\n"
+     "                }\n"
+     "            }\n",
+     "            ExplorePosters(titles: loader.titles, shape: .grid(minimum: width, maximum: width)) { Task { await loader.more() } }\n\n\n\n\n\n\n"),
+    ("AirTV/Screens/Pictures.swift", "    static func load(_ url: URL) async -> UIImage? {\n",
+     "    static func data(_ url: URL) async -> Data? { guard let (data, response) = try? await session.data(from: url), "
+     "(response as? HTTPURLResponse)?.statusCode == 200 else { return nil }; return data }; static func load(_ url: URL) async -> UIImage? {\n"),
+    ("AirTV/Screens/Pictures.swift", "        memory.removeAllObjects()\n", "        memory.removeAllObjects(); PosterPictures.clear()\n"),
     ("AirTV/Services/TitleStore.swift", "catalogue.card(id) ?? TitleID(id)", "CardIndex.card(id, in: catalogue) ?? TitleID(id)"),
     # Looks a record up by the ID itself. Making its text for every file of every card takes far longer than the search.
     ("AirTV/Core/Positions.swift", "    private(set) var linked: Set<Int> = []\n",
