@@ -552,8 +552,13 @@ struct Catalogue: Equatable, Sendable {
 
     /// How a video is named outside AirTV. A file that belongs to no movie or show keeps its own name and its folder's.
     func caption(for video: Video, episodes: [EpisodeDetails] = []) -> Caption {
+        if let place = video.id.linkedPlace {
+            let number = "S\(place.season) E\(place.episode)"
+            let name = episodes.first { $0.number == place.episode }?.name ?? ""
+            return Caption(title: name.isEmpty || name == "Episode \(place.episode)" ? number : "\(number) · \(name)", detail: video.folderName)
+        }
         guard let card = card(for: video.id), !card.isCollection, let entry = entry(for: video.id) else {
-            return Caption(title: video.title, detail: video.folderName)
+            return Caption(title: video.title, detail: video.id.kind == .link ? "" : video.folderName)
         }
         guard card.kind == .show, let season = entry.season, let first = entry.episodes.first, let last = entry.episodes.last else {
             return Caption(title: card.name, detail: card.year.map(String.init) ?? "")
@@ -566,8 +571,9 @@ struct Catalogue: Equatable, Sendable {
 
     /// The same in one line, such as "Sea Life, S1 E3 · The reef".
     func name(of video: Video, episodes: [EpisodeDetails] = []) -> String {
-        guard let card = card(for: video.id), !card.isCollection else { return video.title }
         let caption = caption(for: video, episodes: episodes)
+        if video.id.linkedPlace != nil { return caption.detail.isEmpty ? caption.title : "\(caption.detail), \(caption.title)" }
+        guard let card = card(for: video.id), !card.isCollection else { return video.title }
         return card.kind == .show && !caption.detail.isEmpty ? "\(caption.detail), \(caption.title)" : caption.title
     }
 
@@ -593,6 +599,8 @@ struct Catalogue: Equatable, Sendable {
     func continuing(_ videos: [Video], _ positions: Positions) -> [Video] {
         var seen: Set<String> = []
         return videos.filter { video in
+            // A title that plays through an addon's link takes the place of its older files, and the other way round.
+            if let title = video.id.linkedTitle { return seen.insert(title.description).inserted }
             guard let place = places[video.id] else { return true }
             let card = cards[place.card]
             if card.isCollection { return true }

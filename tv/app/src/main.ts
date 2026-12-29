@@ -46,6 +46,8 @@ const PROBLEMS: Record<FailReason, string> = {
   cancelled: 'Adding to Torbox was cancelled.',
   offline: 'This channel is not live.',
   twitch: 'Twitch did not give a stream. Try again, or open the Twitch app.',
+  ended: 'The addon’s link does not lead to the video any more. Choose a stream again.',
+  waiting: 'The debrid service is still fetching this video. Try again in a few minutes, or choose another stream.',
   // These two are only for the iPad or iPhone that handed over.
   busy: 'The TV could not play this video.',
   noProfile: 'The TV could not play this video.',
@@ -60,9 +62,13 @@ let cards: Card[] = [];
 let code: string | null = null;
 let retry: () => void = () => {};
 let problem: FailReason = 'format';
+/** The title whose addon link could not be opened, so that another stream can be chosen. */
+let failedLink: { file: string; name: string } | undefined;
 let serviceFailed = false;
 /** What is being added to TorBox, for the adding screen. */
 let addingTitle = '';
+/** The chosen stream is a link from its addon, and does not go to TorBox. */
+let isLinkOpening = false;
 /** Until the library is here, or it is certain that there is none, the screen shows only the app's icon. */
 let isStarting = true;
 let startTimer = 0;
@@ -258,7 +264,16 @@ async function openFile(request: FileRef & Partial<PlayRequest>): Promise<void> 
   if (reply.returnValue) return begin(reply.handoff);
   problem = reply.reason ?? 'torbox';
   retry = () => void openFile(request);
+  failedLink = { file: request.file, name: request.folder || request.title };
   show('error');
+}
+
+/** Asks the addons again, for a title whose link leads nowhere. */
+function streamButton(): HTMLElement | undefined {
+  const failed = failedLink;
+  if (!failed || (problem !== 'ended' && problem !== 'waiting')) return undefined;
+  const again = library.streamsFor(failed.file, failed.name);
+  return again && button('pill', () => (stop(), again()), 'Choose another stream');
 }
 
 /** Says something over the video for a moment. */
@@ -323,6 +338,7 @@ async function addStream(request: StreamRequest): Promise<void> {
   player.stop();
   forgetParts();
   addingTitle = request.title;
+  isLinkOpening = !!request.stream.link;
   show('adding');
   const { current } = profiles;
   const reply = await call(`${SERVICE}/playStream`, request);
@@ -500,7 +516,7 @@ function drawAdding(): void {
     el(
       'main',
       'page centred',
-      el('div', 'headline', el('span', 'spinner'), el('h1', '', 'Adding to Torbox, please wait.'), el('p', '', addingTitle)),
+      el('div', 'headline', el('span', 'spinner'), el('h1', '', isLinkOpening ? 'Opening the stream, please wait.' : 'Adding to Torbox, please wait.'), el('p', '', addingTitle)),
     ),
   );
 }
@@ -595,7 +611,7 @@ function drawError(): void {
       'main',
       'page centred',
       el('h1', '', PROBLEMS[problem] ?? PROBLEMS.format),
-      el('div', 'row', first(button('pill', () => retry(), 'Try again')), button('pill', stop, 'Back')),
+      el('div', 'row', first(button('pill', () => retry(), 'Try again')), streamButton(), button('pill', stop, 'Back')),
     ),
   );
 }

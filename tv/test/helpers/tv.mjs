@@ -130,6 +130,11 @@ export function startTorBox() {
       }
       const { size } = statSync(sample);
       const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range ?? '');
+      if (url.pathname.startsWith('/video/large') && request.headers.range === 'bytes=0-0') {
+        // As large as a movie, for the question whether an addon's link leads to one.
+        response.writeHead(206, { 'Content-Type': 'video/x-matroska', 'Content-Range': 'bytes 0-0/9000000000', 'Content-Length': 1 });
+        return response.end('x');
+      }
       const from = range ? Number(range[1]) : 0;
       const to = range?.[2] ? Number(range[2]) : size - 1;
       setTimeout(() => {
@@ -180,23 +185,28 @@ function cachedFiles(seed) {
   ];
 }
 
-/** A Stremio addon: its manifest and the streams it offers for `tt` IDs. */
-export function startStremio() {
-  const addon = { asked: [], streams: {}, port: 9204 };
+/** A Stremio addon: its manifest and the streams it offers for `tt` IDs. Its own links lead to the video in `leadsTo`. */
+export function startStremio(port = 9204, addonName = 'Sample Addon') {
+  const addon = { asked: [], streams: {}, port, delay: 0, played: 0, leadsTo: (count) => `http://localhost:${BOX_PORT}/video/large${count}` };
   addon.server = http
     .createServer((request, response) => {
       const url = new URL(request.url, 'http://localhost');
       addon.asked.push(url.pathname);
+      if (url.pathname.startsWith('/playback/')) {
+        addon.played += 1;
+        response.writeHead(302, { Location: addon.leadsTo(addon.played) });
+        return response.end();
+      }
       const send = (body, status = 200) => {
         response.writeHead(status, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify(body));
       };
-      if (url.pathname === '/manifest.json') return send({ id: 'org.sample.addon', name: 'Sample Addon', version: '1.0.0', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt'] });
+      if (url.pathname === '/manifest.json') return send({ id: 'org.sample.addon', name: addonName, version: '1.0.0', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt'] });
       const match = /^\/stream\/(movie|series)\/([^/]+)\.json$/.exec(url.pathname);
       if (!match) return send({}, 404);
       const streams = addon.streams[match[2]];
       if (!streams) return send({ streams: [] });
-      return send({ streams });
+      return void setTimeout(() => send({ streams }), addon.delay);
     })
     .listen(addon.port);
   return addon;

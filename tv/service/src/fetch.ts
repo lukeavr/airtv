@@ -10,7 +10,7 @@ interface Reply {
 }
 
 /** Fetches up to `limit` bytes, following redirects. A `send` with a method is sent once, to this address only. */
-export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, send: { method?: string; body?: string | Buffer } = {}, hops = 0): Promise<Reply> {
+export function fetch(address: string, limit: number, headers: http.OutgoingHttpHeaders = {}, send: { method?: string; body?: string | Buffer; time?: number } = {}, hops = 0): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const url = new URL(address);
     const request = (url.protocol === 'http:' ? http : https).request(url, { headers, method: send.method }, (response) => {
@@ -39,11 +39,30 @@ export function fetch(address: string, limit: number, headers: http.OutgoingHttp
       response.on('end', finish);
       response.on('error', reject);
     });
-    const timer = setTimeout(() => request.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), TIME_LIMIT);
+    const timer = setTimeout(() => request.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), send.time ?? TIME_LIMIT);
     request.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
     request.end(send.body);
+  });
+}
+
+/** Asks for the first byte only, and answers with the headers without following a redirect. A video is never downloaded. */
+export function peek(address: string, time: number): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(address);
+    const request = (url.protocol === 'http:' ? http : https).request(url, { headers: { Range: 'bytes=0-0' } }, (response) => {
+      clearTimeout(timer);
+      resolve({ status: response.statusCode ?? 0, headers: response.headers });
+      response.on('error', () => {});
+      request.destroy();
+    });
+    const timer = setTimeout(() => request.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), time);
+    request.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    request.end();
   });
 }

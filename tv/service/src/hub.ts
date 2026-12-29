@@ -2,15 +2,16 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport, LibrarySource, NextCard } from '../../../shared/internal';
-import { type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type PlaybackState, type PositionRecord, type Title, VERSION } from '../../../shared/protocol';
+import { type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type PlaybackState, type PositionRecord, type StreamSource, type Title, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { cleanName, type Home, MAX_PROFILES, newGroup, newProfile } from './home';
 import { itemOf } from './library';
 import { MESSAGE_SIZE } from './local';
 import { log } from './log';
-import { Viewing } from './positions';
+import { type Positions, Viewing } from './positions';
 import { type Config, type Device, type Extras, FIRST, type StoredProfile } from './store';
-import type { Look } from './trakt';
+import type { Item, Look } from './trakt';
+import { linkedItem } from '../../../shared/streams';
 import { isLive, twitchChannel } from '../../../shared/twitch';
 import { type Twitch, TwitchError } from './twitch';
 
@@ -20,6 +21,23 @@ const CODE_TRIES = 5;
 const MAX_DEVICES = 20;
 const CHECK_EVERY = 10000;
 const SAVE_EVERY = 5000;
+/** The addon links that are kept, for the titles that were watched last. */
+const LINKS = 100;
+
+/** The movie or episode that plays through an addon's own link. Its ID says which one it is. */
+function linked(file: string): Item | undefined {
+  const item = linkedItem(file);
+  return item && { kind: item.kind, number: item.number, season: item.season, episodes: item.kind === 'show' ? [item.episode!] : [] };
+}
+
+/** Forgets the addon links of titles that were watched long ago, so that the settings stay small. */
+function keepNewest(sources: Record<string, StreamSource>, current: string, positions: Positions): Record<string, StreamSource> {
+  const links = Object.keys(sources).filter((file) => sources[file].link && file !== current);
+  if (links.length < LINKS) return sources;
+  const time = (file: string) => positions.get(file)?.changed ?? 0;
+  const old = new Set(links.sort((a, b) => time(b) - time(a)).slice(LINKS - 1));
+  return Object.fromEntries(Object.entries(sources).filter(([file]) => !old.has(file)));
+}
 
 interface Link {
   socket: WebSocket;
@@ -466,7 +484,7 @@ export class Hub {
     if (!video.source) return;
     const sources = home.settings.sources ?? {};
     if (JSON.stringify(sources[video.file]) === JSON.stringify(video.source)) return;
-    home.settings.sources = { ...sources, [video.file]: video.source };
+    home.settings.sources = keepNewest({ ...sources, [video.file]: video.source }, video.file, home.positions);
     home.saveSettings();
   }
 
@@ -561,7 +579,7 @@ export class Hub {
     const { finished } = this;
     if (!finished || this.isTold) return;
     this.isTold = true;
-    const item = this.home.library.item(finished.file);
+    const item = this.home.library.item(finished.file) ?? linked(finished.file);
     if (item) this.home.trakt?.finished(item, finished.changed, finished.duration);
   }
 
@@ -572,7 +590,7 @@ export class Hub {
     if (state.status === 'loading' || state.status === 'buffering') return undefined;
     const duration = state.duration || current?.duration || 0;
     if (state.status !== 'playing' || !current || state.file !== current.file || !duration) return null;
-    const item = home.library.item(current.file);
+    const item = home.library.item(current.file) ?? linked(current.file);
     return item && item.episodes.length < 2 ? { item, position: state.position, duration, watched: this.viewing.watched } : null;
   }
 

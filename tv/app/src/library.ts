@@ -1,6 +1,6 @@
-import type { About, Card, ExploreQuery, LibrarySource, NextCard } from '../../../shared/internal';
+import type { About, Card, ExploreQuery, LibrarySource, NextCard, StreamFilter } from '../../../shared/internal';
 import type { FileRef, Profile, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
-import { languageLine } from '../../../shared/streams';
+import { bestFirst, languageLine, linkedItem, SERVICES } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
@@ -63,6 +63,19 @@ export interface StreamOptions {
   prefer?: string;
 }
 
+/** What the addons offer for one title or episode. Each addon's answer is added when it comes. */
+interface StreamList extends StreamOptions {
+  title: Title;
+  place?: Place;
+  answers: { address: string; name: string; isDone: boolean; offers: StreamOffer[]; problems: string[] }[];
+  /** What the list shows now, in this order. */
+  shown: StreamOffer[];
+  /** The button that had the focus before the options of a filter opened. */
+  focus?: string;
+  /** The remote has been used, so the focus stays where it was put. */
+  isTouched: boolean;
+}
+
 const PICTURES = 'https://image.tmdb.org/t/p';
 const ROW = 24;
 const ACROSS = 7;
@@ -107,16 +120,9 @@ export class LibraryScreens {
   /** A list over the page: what can be done with a title, or its files. */
   private choosing?: { heading: string; items: () => HTMLElement[] };
   /** The streams the addons offer for one title or episode, over its page. */
-  private streams?: {
-    title: Title;
-    place?: Place;
-    loading: boolean;
-    offers: StreamOffer[];
-    problems: string[];
-    audio?: number;
-    subtitle?: string;
-    prefer?: string;
-  };
+  private streams?: StreamList;
+  /** What that list shows. The service keeps it, so that it is the same for the next title. */
+  private streamFilter: StreamFilter = {};
 
   constructor(
     private stage: HTMLElement,
@@ -142,7 +148,7 @@ export class LibraryScreens {
     const { watched } = await call(`${SERVICE}/watched`);
     if (watched) this.titles.watched = watched;
     const addons = await call(`${SERVICE}/addons`);
-    if (addons.returnValue) this.addons = addons.addons ?? [];
+    if (addons.returnValue) Object.assign(this, { addons: addons.addons ?? [], streamFilter: addons.filter ?? {} });
     await this.local.refresh(local);
     if (version !== this.version || !version) {
       const list: Title[] = [];
@@ -188,13 +194,14 @@ export class LibraryScreens {
 
   /** Returns false when there is nothing to go back to. */
   back(): boolean {
-    if (this.streams) {
-      this.streams = undefined;
+    // The options of a filter lie over the streams.
+    if (this.choosing) {
+      this.choosing = undefined;
       this.draw();
       return true;
     }
-    if (this.choosing) {
-      this.choosing = undefined;
+    if (this.streams) {
+      this.streams = undefined;
       this.draw();
       return true;
     }
@@ -242,13 +249,15 @@ export class LibraryScreens {
     content.classList.add('library');
     // The page of a title lies over a frosted copy of it.
     content.classList.toggle('titled', !!this.art);
+    const place = this.streams && this.streamFocus(this.streams);
     this.stage.replaceChildren(
       ...(this.art ? [this.art] : []),
       content,
-      ...(this.choosing ? [this.drawChoice(this.choosing)] : []),
       ...(this.streams ? [this.drawStreams(this.streams)] : []),
+      ...(this.choosing ? [this.drawChoice(this.choosing)] : []),
     );
-    const overlay = this.streams ? '.streams' : this.choosing ? '.choice' : null;
+    if (place && !this.choosing) return place();
+    const overlay = this.choosing ? '.choice:last-child' : null;
     if (overlay) this.focus(this.stage.querySelector<HTMLElement>(`${overlay} [data-first]`) ?? this.stage.querySelector<HTMLElement>(`${overlay} button`));
     else this.focus(this.find(page.focus) ?? this.stage.querySelector<HTMLElement>('[data-first]') ?? this.stage.querySelector<HTMLElement>(FIRST_CHOICE));
   }
@@ -264,28 +273,71 @@ export class LibraryScreens {
       const first = this.about.get(`${title.id}/${chosen}`)?.episodes[0]?.number ?? this.titles.episodes(title, chosen)[0] ?? this.about.get(`${title.id}/`)?.episodes[0]?.number ?? 1;
       wanted = { season: chosen, episode: first };
     }
-    const state = { title, place: wanted, loading: true, offers: [] as StreamOffer[], problems: [] as string[], ...options };
+    const state: StreamList = {
+      title,
+      place: wanted,
+      answers: this.addons.map(({ address, name }) => ({ address, name: name || 'Stremio addon', isDone: false, offers: [], problems: [] })),
+      shown: [],
+      isTouched: false,
+      ...options,
+    };
+    // Two of the same addon, each with a service of its own, are told apart.
+    state.answers.forEach((answer, index) => {
+      const before = state.answers.slice(0, index).filter(({ address }) => this.addons.find((addon) => addon.address === address)?.name === answer.name).length;
+      if (before) answer.name += ` ${before + 1}`;
+    });
     this.choosing = undefined;
     this.streams = state;
     this.draw();
-    void call(`${SERVICE}/streams`, { id: title.id, season: wanted?.season, episode: wanted?.episode }).then((reply) => {
-      if (this.streams !== state) return;
-      state.loading = false;
-      if (!reply.returnValue) {
-        state.problems = ['The addons could not be asked.'];
-      } else {
-        // The highest quality first, then the most seeders, then the largest.
-        state.offers = (reply.streams ?? []).slice().sort(byQuality);
-        state.problems = reply.problems ?? [];
+    for (const answer of state.answers) {
+      void call(`${SERVICE}/streams`, { id: title.id, season: wanted?.season, episode: wanted?.episode, addon: answer.address }).then((reply) => {
+        if (this.streams !== state) return;
+        answer.isDone = true;
+        answer.offers = reply.returnValue ? (reply.streams ?? []).slice().sort(bestFirst) : [];
+        answer.problems = reply.returnValue ? reply.problems ?? [] : [`${answer.name}: The addon could not be asked.`];
         // For the next episode of a video that came from an addon, its own stream is taken straight away when it has one.
-        const same = state.prefer ? state.offers.find((offer) => offer.addon === state.prefer) : undefined;
+        const { service, addon } = this.chosenStreams(state);
+        const mayPick = !state.isTouched && !this.choosing && (!addon || addon === answer.address);
+        const same = state.prefer && mayPick ? answer.offers.find((offer) => offer.addon === state.prefer && !offer.waits && (!service || offer.service === service)) : undefined;
         if (same) return this.pickStream(same);
-      }
-      this.draw();
-    });
+        this.draw();
+      });
+    }
   }
 
-  private drawStreams(state: NonNullable<LibraryScreens['streams']>): HTMLElement {
+  /** The filter as it can be used for this title: an addon that has been removed since no longer counts. */
+  private chosenStreams({ answers }: StreamList): StreamFilter {
+    const { service, addon } = this.streamFilter;
+    return { service, addon: answers.some(({ address }) => address === addon) ? addon : undefined };
+  }
+
+  private setStreamFilter(filter: StreamFilter): void {
+    this.streamFilter = filter;
+    void call(`${SERVICE}/filterStreams`, filter);
+  }
+
+  /** Remembers where the focus is, and puts it back on the same stream at the same height once more streams have come in. */
+  private streamFocus(state: StreamList): () => void {
+    const list = this.stage.querySelector<HTMLElement>('.streams .files');
+    const active = document.activeElement as HTMLElement | null;
+    const id = list?.contains(active) ? active!.dataset.id : undefined;
+    const offer = id?.startsWith('stream:') ? state.shown[Number(id.slice(7))] : undefined;
+    const height = id ? active!.getBoundingClientRect().top : 0;
+    if (id) state.focus = id;
+    return () => {
+      const at = offer ? state.shown.indexOf(offer) : -1;
+      const wanted = !state.isTouched ? undefined : at >= 0 ? `stream:${at}` : state.focus;
+      const next = this.stage.querySelector<HTMLElement>('.streams .files')!;
+      // Clear goes away once it has been pressed.
+      const node = wanted ? next.querySelector<HTMLElement>(`[data-id="${wanted}"]`) ?? (wanted === 'filter:clear' ? next.querySelector<HTMLElement>('[data-id="filter:service"]') : null) : null;
+      if (node && id) {
+        node.focus({ preventScroll: true });
+        next.scrollTop += node.getBoundingClientRect().top - height;
+      } else this.focus(node ?? next.querySelector<HTMLElement>('[data-first]') ?? next.querySelector<HTMLElement>('button'));
+    };
+  }
+
+  private drawStreams(state: StreamList): HTMLElement {
     const size = (bytes?: number) => {
       if (!bytes) return '';
       const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -298,42 +350,66 @@ export class LibraryScreens {
       return `${value >= 100 || unit === 0 ? Math.round(value) : value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
     };
     const heading = `${state.title.name}${state.place ? `, S${state.place.season} E${state.place.episode}` : ''}`;
-    let body: HTMLElement[];
-    if (state.loading) {
-      body = [
-        el('div', 'line', el('span', 'quiet', 'Looking for streams…')),
-        this.line([first(this.focusable('streams:back', button('pill', () => this.back(), 'Back')))]),
-      ];
-    } else if (!state.offers.length) {
-      body = [
-        ...state.problems.map((problem) => el('div', 'line', el('span', 'quiet', problem))),
-        el('div', 'line', el('span', 'quiet', state.problems.length ? '' : 'The addons have nothing for this title.')),
-        this.line([first(this.focusable('streams:back', button('pill', () => this.back(), 'Back')))]),
-      ];
-    } else {
-      body = state.offers.map((offer, index) => {
-        const rest = [size(offer.size), offer.quality, offer.addon].filter(Boolean).join('  ·  ');
-        const node = this.focusable(
-          `stream:${index}`,
-          button(
-            'stream',
-            () => this.pickStream(offer),
-            el('span', 'detail', offer.title),
-            el(
-              'span',
-              'quiet facts',
-              offer.seeders !== undefined && el('span', 'peers', `👤 ${offer.seeders}`),
-              offer.languages?.length ? el('span', 'languages', languageLine(offer.languages)) : undefined,
-              offer.subtitles && icon('subtitles'),
-              rest && el('span', 'rest', rest),
-            ),
+    const chosen = this.chosenStreams(state);
+    const asked = state.answers.filter(({ address }) => !chosen.addon || address === chosen.addon);
+    const waiting = asked.filter(({ isDone }) => !isDone);
+    const problems = asked.flatMap((answer) => answer.problems);
+    const all = asked.flatMap(({ name, offers }) => offers.map((offer) => ({ name, offer }))).filter(({ offer }) => !chosen.service || offer.service === chosen.service);
+    all.sort((a, b) => bestFirst(a.offer, b.offer));
+    state.shown = all.map(({ offer }) => offer);
+    const services = (['torbox', 'realdebrid'] as const).filter((service) => service === chosen.service || state.answers.some(({ offers }) => offers.some((offer) => offer.service === service)));
+    // The page under the list keeps its own place.
+    const { focus } = this.page;
+    const filters = this.filters<StreamFilter>(
+      [
+        { id: 'service', name: 'Debrid service', all: 'All debrid services', options: services.map((value) => ({ value, name: SERVICES[value] })) },
+        { id: 'addon', name: 'Addon', all: 'All addons', options: state.answers.map(({ address, name }) => ({ value: address, name })) },
+      ],
+      chosen,
+      (filter) => {
+        state.isTouched = true;
+        this.page.focus = focus;
+        this.setStreamFilter(filter);
+      },
+    );
+    const rows = all.map(({ name, offer }, index) => {
+      const rest = [size(offer.size), offer.quality, offer.service && SERVICES[offer.service], name].filter(Boolean).join('  ·  ');
+      const node = this.focusable(
+        `stream:${index}`,
+        button(
+          'stream',
+          () => this.pickStream(offer),
+          el('span', 'detail', offer.title),
+          el(
+            'span',
+            'quiet facts',
+            offer.seeders !== undefined && el('span', 'peers', `👤 ${offer.seeders}`),
+            offer.languages?.length ? el('span', 'languages', languageLine(offer.languages)) : undefined,
+            offer.subtitles && icon('subtitles'),
+            rest && el('span', 'rest', offer.waits ? `${rest}  ·  Not ready yet` : rest),
           ),
-        );
-        return this.line([index === 0 ? first(node) : node]);
-      });
-      body.push(this.line([this.focusable('streams:back', button('pill', () => this.back(), 'Back'))]));
-    }
-    return el('div', 'choice streams', el('div', 'files', el('h2', '', heading), ...(state.problems.length && state.offers.length && !state.loading ? state.problems.map((problem) => el('p', 'quiet', problem)) : []), ...body));
+        ),
+      );
+      return this.line([index === 0 ? first(node) : node]);
+    });
+    const names = waiting.map(({ name }) => name);
+    const wait = names.length ? `Waiting for ${names.length > 2 ? `${names.length} addons` : names.join(' and ')}…` : '';
+    const isFiltered = !!(chosen.service || chosen.addon);
+    const nothing = rows.length || names.length || problems.length ? '' : isFiltered ? 'Nothing matches these filters.' : 'The addons have nothing for this title.';
+    const back = this.focusable('streams:back', button('pill', () => this.back(), 'Back'));
+    return el(
+      'div',
+      'choice streams',
+      el(
+        'div',
+        'files',
+        el('h2', '', heading),
+        filters,
+        ...[wait, ...problems, nothing].filter(Boolean).map((text) => el('p', 'quiet', text)),
+        ...rows,
+        this.line([rows.length ? back : first(back)]),
+      ),
+    );
   }
 
   private pickStream(offer: StreamOffer): void {
@@ -1037,7 +1113,61 @@ export class LibraryScreens {
     this.markFiles(title, title.files.filter((other) => this.isStarted(other)), false);
   }
 
+  /** A title that plays through an addon's own link, as the library, Explore or The Movie Database know it. */
+  private linkedTitle(card: Card): { title: Title; place?: Place } | undefined {
+    const item = linkedItem(card.file);
+    if (!item) return undefined;
+    const id = `${item.kind}:${item.number}`;
+    const found = this.titles.list.find((title) => title.id === id || title.id.startsWith(`${id}@`)) ?? this.explore.seen.get(id) ?? this.local.get(id);
+    if (!found) {
+      const title: Title = { id, kind: item.kind, name: card.folder || card.title, added: 0, files: [] };
+      this.explore.seen.set(id, title);
+      void call(`${SERVICE}/details`, { id }).then((reply) => {
+        if (!reply.details) return;
+        this.explore.seen.set(id, { ...title, ...reply.details, name: reply.details.name ?? title.name });
+        if (this.page.name === 'home') this.changed();
+      });
+    }
+    return { title: found ?? this.explore.seen.get(id)!, place: item.kind === 'show' ? { season: item.season!, episode: item.episode! } : undefined };
+  }
+
+  /** Opens the streams for a title that played through an addon's own link, when the addons can be asked for it. */
+  streamsFor(file: string, name: string): (() => void) | undefined {
+    const known = this.linkedTitle({ file, title: name, folder: name, position: 0, duration: 0, changed: 0 });
+    return known && this.canAddon(known.title) ? () => this.findStreams(known.title, known.place) : undefined;
+  }
+
+  /** The card of a title that plays through an addon's own link, which is asked for the video again. */
+  private linkCard(card: Card, { title, place }: { title: Title; place?: Place }): HTMLElement {
+    const node = button(
+      'still',
+      () => this.play({ file: card.file, title: card.title, folder: card.folder, next: [] }),
+      el('span', 'picture', el('span', 'tile', title.name), title.backdrop && picture(title.backdrop, 'w780'), track(card.duration ? card.position / card.duration : 0)),
+      el('span', 'name', title.name),
+      el('span', 'left', (place ? `S${place.season} E${place.episode}, ` : '') + (card.next ? 'Next episode' : timeLeft(card.duration - card.position))),
+    );
+    first(this.focusable(`continue:${card.file}`, node));
+    const mark = (watched: boolean) => {
+      this.choosing = undefined;
+      this.draw();
+      void call(`${SERVICE}/mark`, { files: [{ file: card.file, title: card.title, folder: card.folder }], watched });
+    };
+    return this.withMenu(node, () => this.show(title.name + (place ? `, S${place.season} E${place.episode}` : ''), () =>
+      [
+        this.item('Play from the beginning', () => this.play({ file: card.file, title: card.title, folder: card.folder, position: 0, next: [] })),
+        this.item(title.kind === 'show' ? 'Go to show' : 'Go to movie', () => {
+          this.choosing = undefined;
+          this.openShow(title);
+        }),
+        this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
+        this.item('Mark as watched', () => mark(true)),
+        this.item('Remove from Continue Watching', () => mark(false)),
+      ].filter(Boolean) as HTMLElement[]));
+  }
+
   private continueCard(card: Card): HTMLElement {
+    const linked = this.linkedTitle(card);
+    if (linked) return this.linkCard(card, linked);
     const known = this.titles.of(card.file);
     const file = known?.file;
     const label = file?.season === undefined ? '' : `S${file.season} E${file.episodes![0]}, `;
@@ -1120,7 +1250,7 @@ export class LibraryScreens {
   }
 
   private show(heading: string, items: () => HTMLElement[]): void {
-    if (!this.choosing) this.remember();
+    if (!this.choosing && !this.streams) this.remember();
     this.choosing = { heading, items };
     this.draw();
   }
@@ -1280,7 +1410,8 @@ export class LibraryScreens {
   // Remote
 
   move(direction: Direction, isHeld: boolean): void {
-    const area = this.streams || this.choosing ? this.stage.querySelector('.choice')! : this.stage;
+    if (this.streams) this.streams.isTouched = true;
+    const area = this.streams || this.choosing ? this.stage.querySelector('.choice:last-child')! : this.stage;
     const from = document.activeElement as HTMLElement | null;
     const line = from?.closest<HTMLElement>('.line');
     if (!from || !line) return this.focus(area.querySelector<HTMLElement>(FIRST_CHOICE));
@@ -1336,11 +1467,6 @@ export class LibraryScreens {
 function first<Node extends HTMLElement>(node: Node): Node {
   node.dataset.first = '';
   return node;
-}
-
-/** The best stream first: the highest quality, then the most seeders, then the largest. */
-function byQuality(a: StreamOffer, b: StreamOffer): number {
-  return Number(!a.quality) - Number(!b.quality) || (b.seeders ?? -1) - (a.seeders ?? -1) || (b.size ?? 0) - (a.size ?? 0);
 }
 
 /** Darkens a picture, with an amber tick with a black border in its corner. */

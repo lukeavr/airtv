@@ -865,7 +865,7 @@ final class PlayerSession: Identifiable {
         work?.cancel()
         work = Task {
             let recently = renewedAt.map { Date.now.timeIntervalSince($0) < 60 } ?? false
-            if !recently, let link = try? await app.link(to: video.id), await TorBox.isRefused(link) {
+            if !recently, let link = try? await app.link(to: video.id), await video.id.kind == .link ? StreamLink.isGone(link) : TorBox.isRefused(link) {
                 guard !Task.isCancelled else { return }
                 log("Link refused, asking for a new one")
                 renewedAt = .now

@@ -32,7 +32,7 @@ extension PlaybackSource {
     /// A video is there, even when it is paused.
     var isPlaying: Bool { state.map { !["idle", "ended", "error"].contains($0.status) } ?? false }
 
-    var video: Video? { state?.file.flatMap(FileID.init).flatMap { AppModel.shared.library.videos[$0] } }
+    var video: Video? { state?.file.flatMap(FileID.init).flatMap { AppModel.shared.video($0) } }
 
     /// The live channel that plays there.
     var channel: TwitchChannel? { state?.file.flatMap { TwitchChannel(file: $0) } }

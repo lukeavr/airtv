@@ -1,5 +1,32 @@
 # Changelog
 
+## The addons' own links, and stream filters (0.34, Apple TV 0.9, LG TV 0.15.0)
+
+### What changed
+
+- **All apps:** a stream that is not a torrent for TorBox plays from the addon's own link. This is meant to make AIOStreams, Comet and MediaFusion work with a TorBox key, and any addon with a Real-Debrid key. The key stays in the addon. Continue Watching, watched marks, Trakt, skip times, next episode, subtitles and moving between devices work as for other videos.
+- **All apps:** the list of streams opens at once and fills as each addon answers.
+- **All apps:** two filters at the top of that list, debrid service and addon, with the look of the filters in the Library and Explore. They are remembered for every title, and for each profile on the TVs.
+- **All apps:** languages, subtitle mark, peers and size are also read from MediaFusion, AIOStreams and Comet, and each stream shows its debrid service.
+- **All apps:** addon faults fixed. IMDb IDs are asked first, because most addons know nothing else. An addon has 30 seconds to answer. An addon's error messages are shown as messages. Addresses that begin with `stremio://` can be pasted.
+- **iPhone, iPad and Apple TV:** an addon on the internet whose address begins with `http` is refused with an explanation. The LG TV takes it.
+
+### Files
+
+- New: `Core/StreamList.swift`
+- `Core/StremioRules.swift`, `FileID.swift`, `Catalogue.swift`, `UpNext.swift`, `Trakt.swift`, `CardMenus.swift`, `Services/StremioAddon.swift`, `StremioStore.swift`, `TorBox.swift`, `AppModel.swift`, `TitleStore.swift`, `TraktStore.swift`
+- `Messages.swift`, `TVModel.swift`, `OtherDevice.swift`, `PlaybackSource.swift`, `PlayerSession.swift`, `SessionControl.swift`, `NowPlaying.swift`, `StremioView.swift`, `Filters.swift`, `Cards.swift`, `LibraryView.swift`, `RemoteView.swift`
+- `AppleTV/PickerScreens.swift`, `LibraryScreens.swift`, `Cards.swift`, `TVPlayback.swift`
+- `shared/protocol.ts`, `internal.ts`, `streams.ts`, `tv/service/src/stremio.ts`, `fetch.ts`, `main.ts`, `hub.ts`, `home.ts`, `store.ts`, `moviedb.ts`, `tv/app/src/library.ts`, `main.ts`, `titles.ts`, `player.ts`
+
+### Test steps
+
+See `airtv-stream-providers-test.md`.
+
+### What has not run on a device
+
+All of it. The LG TV app and the shared rules have passed their tests on a computer, with made-up addons. No real addon or debrid account was used. The screens of the iPhone, iPad and Apple TV have not been compiled or tried.
+
 ## Profiles on the TVs (0.33, Apple TV 0.8, LG TV 0.14.0)
 
 ### What changed

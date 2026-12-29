@@ -27,7 +27,7 @@ export type Subtitle = string;
 
 export interface Handoff {
   /**
-   * Permanent ID, such as `torrent:123:4`. A live channel on Twitch is `twitch:<channel>`. That one has an empty `link`, because each TV
+   * Permanent ID, such as `torrent:123:4`, or `link:…` for a title that plays through an addon's own link (see `linkFile`). A live channel on Twitch is `twitch:<channel>`. That one has an empty `link`, because each TV
    * asks Twitch for its own, and no position or duration.
    */
   file: string;
@@ -61,6 +61,13 @@ export interface StreamSource {
   episode?: number;
   /** The addon's own name, when the stream came from an addon. */
   provider?: string;
+  /**
+   * The addon's own link, for a video that plays through the addon (`link:…`). Each device follows it to the video, also when the
+   * video's link has expired. It can hold the addon's settings, so it is never logged.
+   */
+  link?: string;
+  /** The name of the video's file, when the addon says it. */
+  fileName?: string;
 }
 
 export type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
@@ -75,6 +82,8 @@ export interface PlaybackState {
   audio: number;
   subtitle: Subtitle;
   tracks: Tracks;
+  /** Where a video that plays through an addon came from, so that another device can take it over. */
+  source?: StreamSource;
   /** The name of another profile whose video plays. Its devices alone hear what it is, so the rest says that nothing plays. */
   busy?: string;
 }
@@ -186,6 +195,10 @@ export type ErrorCode =
   | 'profile';
 
 export type FailReason = 'format' | 'link' | 'gone' | 'noKey' | 'torbox' | 'appClosed' | 'noCache' | 'refused' | 'cancelled' | 'offline' | 'twitch'
+  /** The addon's link no longer leads to a video. */
+  | 'ended'
+  /** The addon is still fetching the video. */
+  | 'waiting'
   /** Another profile's video plays on the TV. The same `handoff` with `replaces` takes its place. */
   | 'busy'
   /** This device has not chosen a profile yet. */
@@ -293,7 +306,10 @@ export interface StremioAddon {
   name: string;
 }
 
-/** One stream a Stremio addon offers for a title. A torrent, by its hash. */
+/** The debrid services that the streams can be filtered by. */
+export type DebridService = 'torbox' | 'realdebrid';
+
+/** One stream a Stremio addon offers for a title: a torrent, by its hash, or the addon's own link to the video. */
 export interface StreamOffer {
   /** The addon's own name. */
   addon: string;
@@ -308,10 +324,16 @@ export interface StreamOffer {
   subtitles?: boolean;
   /** In bytes. */
   size?: number;
-  /** The torrent's hash, in lowercase hex. */
-  hash: string;
-  /** The magnet link to give to TorBox. */
-  magnet: string;
+  /** The torrent's hash, in lowercase hex. Left out for a link. */
+  hash?: string;
+  /** The magnet link to give to TorBox. Left out for a link. */
+  magnet?: string;
+  /** The addon's own link to the video. Left out for a torrent. */
+  link?: string;
+  /** The debrid service it plays through, when that is known. AirTV gives every torrent to TorBox. */
+  service?: DebridService;
+  /** The addon says that its service still has to fetch the video. */
+  waits?: boolean;
   /** The video file inside the torrent, when the addon says which one. */
   fileIndex?: number;
   fileName?: string;

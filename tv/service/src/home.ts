@@ -70,6 +70,9 @@ export class Home {
   /** Without a device, a profile keeps no sign-ins. */
   signOut(): void {
     Object.assign(this.settings, { torboxKey: '', stremio: [] });
+    // An addon's address and its links can hold a key.
+    delete this.settings.streamFilter;
+    for (const [file, source] of Object.entries(this.settings.sources ?? {})) if (source.link) delete this.settings.sources![file];
     this.library.clear();
     this.local.clear();
     this.upNext.clear();

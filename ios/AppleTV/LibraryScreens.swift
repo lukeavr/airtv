@@ -177,19 +177,38 @@ struct FilterRow<Content: View>: View {
     }
 }
 
+/// Which of the addon streams the list shows. Both choices stay for every title until they are changed.
+struct StreamFilterBar: View {
+    @Binding var filter: StreamFilter
+    var list: StreamList
+
+    var body: some View {
+        // An addon that has been removed since is no choice any more.
+        let chosen = Binding(get: { list.usable(filter) }, set: { filter = $0 })
+        FilterRow(count: chosen.wrappedValue.count, clear: { filter = StreamFilter() }) {
+            FilterMenu("Debrid service", all: "All debrid services", chosen.service, list.services(filter), showsAlways: true) { $0.name }
+            FilterMenu("Addon", all: "All addons", chosen.addon, list.answers.map(\.address)) { address in
+                list.answers.first { $0.address == address }?.name ?? "Stremio addon"
+            }
+        }
+    }
+}
+
 struct FilterMenu<Value: Hashable>: View {
     var title: String
     var all: String
     @Binding var chosen: Value?
     var values: [Value]
+    /// Also without anything to choose yet.
+    var showsAlways: Bool
     var name: (Value) -> String
 
-    init(_ title: String, all: String, _ chosen: Binding<Value?>, _ values: [Value], name: @escaping (Value) -> String) {
-        (self.title, self.all, _chosen, self.values, self.name) = (title, all, chosen, values, name)
+    init(_ title: String, all: String, _ chosen: Binding<Value?>, _ values: [Value], showsAlways: Bool = false, name: @escaping (Value) -> String) {
+        (self.title, self.all, _chosen, self.values, self.showsAlways, self.name) = (title, all, chosen, values, showsAlways, name)
     }
 
     var body: some View {
-        if !values.isEmpty || chosen != nil {
+        if !values.isEmpty || chosen != nil || showsAlways {
             Menu {
                 Picker(title, selection: $chosen) {
                     Text(all).tag(Value?.none)

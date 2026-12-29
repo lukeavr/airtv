@@ -389,11 +389,13 @@ private struct VideoMenu: ViewModifier {
         content
             .contextMenu {
                 let record = app.positions[video.id]
-                let catalogue = TitleStore.shared.catalogue
-                let card = catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
-                let place = catalogue.entry(for: video.id).flatMap(\.place)
+                let card = TitleStore.shared.card(of: video)
+                let place = TitleStore.shared.place(of: video)
+                let isLink = video.id.kind == .link
                 if continuing {
-                    Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    if StremioStore.shared.canOpen(video) {
+                        Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
+                    }
                     LibraryButton(card?.summary)
                     if let card, card.kind == .show {
                         Button("Go to show", systemImage: "tv") { navigation.path.append(card.route) }
@@ -402,11 +404,11 @@ private struct VideoMenu: ViewModifier {
                     LibraryButton(card?.summary)
                 }
                 TorBoxButton(card: card, place: place)
-                StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
+                StremioAddonsButton(choice: isLink ? .of(video, name: card?.name ?? video.folderName) : .of(card, place: place)) { choice = $0 }
                 if !continuing {
                     Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
                 }
-                if let card {
+                if let card, !isLink {
                     WatchedButtons(card: card, range: place.map { .place($0) } ?? .all)
                 } else if record?.watched == true {
                     Button("Mark as unwatched", systemImage: "circle") { app.mark(video, watched: false) }

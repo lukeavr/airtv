@@ -37,6 +37,11 @@ struct StremioChoice: Equatable, Hashable, Sendable {
         guard let card, let id = card.summary?.id else { return nil }
         return StremioChoice(title: id, name: card.name, season: place?.season, episode: place?.episode)
     }
+
+    /// A title that plays through an addon's own link.
+    static func of(_ video: Video, name: String) -> StremioChoice? {
+        video.id.linkedTitle.map { StremioChoice(title: $0, name: name, season: video.id.linkedPlace?.season, episode: video.id.linkedPlace?.episode) }
+    }
 }
 
 /// How long a show's Specials have to be. A Special with no length counts as any length.

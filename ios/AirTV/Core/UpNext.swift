@@ -212,6 +212,7 @@ struct ShowPlace: Equatable, Sendable {
 
 extension Catalogue {
     func showPlace(of file: FileID) -> ShowPlace? {
+        if let title = file.linkedTitle, let place = file.linkedPlace { return ShowPlace(show: title.number, season: place.season, episodes: [place.episode]) }
         guard let card = card(for: file), !card.isCollection, let id = card.summary?.id, id.kind == .show,
               let entry = entry(for: file), let season = entry.season, !entry.episodes.isEmpty else { return nil }
         return ShowPlace(show: id.number, season: season, episodes: entry.episodes)
@@ -228,12 +229,13 @@ extension Catalogue {
     }
 
     /// Continue Watching: what was started, and the next episode of each show from Trakt's Up Next. Each show has one card, for
-    /// whatever happened last. `source` knows videos from addons that the library could not match. The TV has the same rules in titles.ts.
+    /// whatever happened last. `source` knows videos from addons that the library could not match, and `links` are the titles that play
+    /// through an addon's own link. The TV has the same rules in titles.ts.
     func shelf(
-        _ positions: Positions, _ upNext: UpNextList, videos: [FileID: Video], source: (FileID) -> ShowPlace? = { _ in nil }
+        _ positions: Positions, _ upNext: UpNextList, videos: [FileID: Video], links: [FileID: Video] = [:], source: (FileID) -> ShowPlace? = { _ in nil }
     ) -> [ShelfItem] {
         let find = { (records: [PositionRecord]) in
-            continuing(records.compactMap { FileID($0.file).flatMap { videos[$0] } }, positions)
+            continuing(records.compactMap { FileID($0.file).flatMap { videos[$0] ?? links[$0] } }, positions)
         }
         guard let episodes = upNext.shown else {
             // Without Trakt's list, AirTV's own next episodes count.

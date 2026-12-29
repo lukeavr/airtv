@@ -1,3 +1,4 @@
+import type { StreamFilter } from '../../../shared/internal';
 import type { PositionRecord, Profile, StreamSource, Tracks, FileRef } from '../../../shared/protocol';
 import { errorName, log } from './log';
 
@@ -22,6 +23,8 @@ export interface Settings {
   stremio: { address: string; name: string }[];
   /** Where videos that were added from Stremio came from, by their file ID. */
   sources?: Record<string, StreamSource>;
+  /** What the list of addon streams was last set to show. */
+  streamFilter?: StreamFilter;
 }
 
 /** What belongs to the TV. The settings in it are those of the first profile, as before there were profiles. */

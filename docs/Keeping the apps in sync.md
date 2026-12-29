@@ -21,7 +21,9 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Choosing the library | `SettingsView.swift` | `SourceMenu` in `AppleTV/LibraryScreens.swift` | `chooseLibrary` in `tv/app/src/library.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
-| Choosing a file or a stream | `Screens/WatchedMenu.swift`, `StremioView.swift` | `AppleTV/PickerScreens.swift` | `tv/app/src/main.ts` |
+| Choosing a file or a stream | `Screens/WatchedMenu.swift`, `StremioView.swift` | `AppleTV/PickerScreens.swift` | `StreamList` in `tv/app/src/library.ts`, `main.ts` |
+| Filters of the stream list | `StreamFilterBar` in `Screens/Filters.swift` | `StreamFilterBar` in `AppleTV/LibraryScreens.swift` | `StreamList` in `tv/app/src/library.ts` |
+| Reading what an addon answers, and following its links | `Core/StremioRules.swift`, `StreamList.swift`, `Services/StremioAddon.swift` | the same files | `tv/service/src/stremio.ts`, `shared/streams.ts` |
 | Player controls | `Screens/PlayerView.swift` | `AppleTV/PlayerScreen.swift`, `TVPlayback.swift` | `tv/app/src/player.ts` |
 | Pairing, handoff and control | `TV/TVModel.swift`; between iPhones and iPads `Devices` | `AppleTV/Hub.swift` | `tv/service/src/hub.ts` |
 | What a remote sees and can do | `Player/SessionControl.swift` | the same file | `tv/app/src/player.ts` |
@@ -44,6 +46,7 @@ Rules in `Core` also exist in TypeScript for the LG TV. The handover document li
 - Profiles are only on the TVs. An iPhone or iPad belongs to one person, and is linked to one profile on each TV.
 - When an iPhone or iPad opens AirTV on the LG TV to hand over a video, nobody is asked who is watching. An Apple TV cannot be told why it is opened, so the question can show there for a few seconds, and goes when the video arrives.
 - When the last device of a profile is forgotten, the LG TV keeps the profile's watch history and the Apple TV clears it, as before there were profiles.
+- The LG TV takes addons whose address begins with `http`. The iPhone, iPad and Apple TV take them only from the home network, because Apple's rules for connections stay as strict as they are.
 - Control between iPhones and iPads is only in that app. A TV plays what it is sent, and its own screens do not offer to move a video.
 
 ## For every change

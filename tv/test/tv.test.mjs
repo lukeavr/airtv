@@ -12,6 +12,7 @@ let movies;
 let trakt;
 let skips;
 let addon;
+let slowAddon;
 let subtitles;
 let twitch;
 
@@ -21,6 +22,7 @@ before(async () => {
   trakt = startTrakt();
   skips = startSkips();
   addon = startStremio();
+  slowAddon = startStremio(9208, 'Slow Addon');
   subtitles = startSubtitles();
   twitch = startTwitch();
   await tv.startService();
@@ -40,6 +42,8 @@ after(async () => {
   skips.server.close();
   addon.server.closeAllConnections();
   addon.server.close();
+  slowAddon.server.closeAllConnections();
+  slowAddon.server.close();
   subtitles.server.closeAllConnections();
   subtitles.server.close();
   twitch.server.closeAllConnections();
@@ -914,7 +918,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   const order = await tv.page.evaluate(() => [...document.querySelectorAll('button')].map((node) => node.dataset.id));
   assert.ok(order.indexOf('back') > order.indexOf('addon-play'), 'Back is on the right of Play');
 
-  // Play asks the addons. The addon answers for IMDb's ID, not TMDB's.
+  // Play asks the addons, by IMDb's ID, which every addon knows.
   movies.asked.length = 0;
   addon.asked.length = 0;
   await tv.page.evaluate(() => document.querySelector('[data-id="addon-play"]').click());
@@ -924,8 +928,7 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   assert.match(list, /18 GB/);
   assert.match(list, /4K, HDR/);
   assert.match(list, /Sample Addon/);
-  assert.ok(addon.asked.includes('/stream/movie/tmdb:603.json'), 'TMDB ID is tried first');
-  assert.ok(addon.asked.includes('/stream/movie/tt0133093.json'), 'then IMDb ID');
+  assert.deepEqual(addon.asked, ['/stream/movie/tt0133093.json'], 'one question is enough');
   assert.ok(movies.asked.some((path) => path.includes('/3/movie/603/external_ids')));
 
   // The cached stream is added with add_only_if_cached, and the TV plays it.
@@ -985,6 +988,123 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await until('the addon to be added', async () => (await tv.text()).includes('Sample Addon was added.'));
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
+test('streams appear as each addon answers, the filters stay for the next title, and an addon’s own link plays', async () => {
+  const [address, slowAddress] = [addon, slowAddon].map(({ port }) => `http://localhost:${port}`);
+  const ids = (area) => tv.page.evaluate((area) => [...document.querySelectorAll(`${area} button`)].map((node) => node.dataset.id ?? node.textContent), area);
+  const names = () => tv.page.evaluate(() => [...document.querySelectorAll('.streams .stream .detail')].map((node) => node.textContent));
+  const click = (selector) => tv.page.evaluate((selector) => document.querySelector(selector).click(), selector);
+  const pick = async (filter, name) => {
+    await tv.page.evaluate((id) => document.querySelector(`.streams [data-id="${id}"]`).focus(), `filter:${filter}`);
+    await tv.key('Enter');
+    await tv.page.evaluate((name) => [...document.querySelectorAll('.choice:last-child .file')].find((node) => node.textContent.replace('✓ ', '') === name).click(), name);
+  };
+  const focused = () => tv.page.evaluate(() => document.activeElement.querySelector('.detail')?.textContent ?? document.activeElement.dataset.id);
+  const link = (port, name) => `http://localhost:${port}/playback/sample/${name}`;
+  addon.streams.tt0133093 = [
+    { name: '[TB⚡] Sample Addon 1080p', description: 'x\n🌐 English + Hindi', url: link(addon.port, 'a'), behaviorHints: { filename: 'Quick.1080p.mkv' } },
+    { name: '[RD⚡] Sample Addon 720p', description: 'x', url: link(addon.port, 'b'), behaviorHints: { filename: 'Quick.720p.mkv' } },
+  ];
+  slowAddon.streams.tt0133093 = [
+    { name: '[RD⚡] Slow Addon 4K', description: 'x\n📝 English', url: link(slowAddon.port, 'c'), behaviorHints: { filename: 'Slow.2160p.mkv' } },
+    { name: '[❌] Slow Addon', description: 'One of its sources did not answer.', externalUrl: 'https://example.com' },
+  ];
+  slowAddon.delay = 2500;
+  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }, { address: slowAddress, name: 'Slow Addon' }] });
+  await until('the addons to be kept', async () => (await ipad.hello()).body.stremio?.length === 2);
+  await click('[data-id="search"]');
+  await tv.page.keyboard.type('matrix');
+  await until('the result', async () => (await tv.text()).includes('Sample Matrix'));
+  await click('[data-id="found:movie:603"]');
+  await until('the page of the movie', async () => (await ids('.library')).includes('addon-play'));
+  await click('[data-id="addon-play"]');
+
+  // The quick addon's streams are there while the slow one is still busy.
+  await until('the first streams', async () => (await names()).length === 2);
+  assert.deepEqual(await names(), ['Quick.1080p.mkv', 'Quick.720p.mkv']);
+  assert.match(await tv.text(), /Waiting for Slow Addon…/);
+  assert.match(await tv.text(), /🇬🇧 🇮🇳/);
+  assert.equal(await focused(), 'Quick.1080p.mkv');
+  // Once the remote has been used, the focus stays on its stream when others come in above it.
+  await tv.key('ArrowDown');
+  assert.equal(await focused(), 'Quick.720p.mkv');
+  await until('the slow streams', async () => (await names()).length === 3);
+  assert.deepEqual(await names(), ['Slow.2160p.mkv', 'Quick.1080p.mkv', 'Quick.720p.mkv'], 'the best first');
+  assert.equal(await focused(), 'Quick.720p.mkv');
+  assert.doesNotMatch(await tv.text(), /Waiting for/);
+  assert.match(await tv.text(), /Slow Addon: One of its sources did not answer\./);
+  assert.match(await tv.text(), /Real-Debrid/);
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('.stream .icon').length), 1, 'the subtitle mark');
+
+  // One service from every addon, one addon, and both at once.
+  await pick('service', 'Real-Debrid');
+  await until('the filter', async () => (await names()).length === 2);
+  assert.deepEqual(await names(), ['Slow.2160p.mkv', 'Quick.720p.mkv']);
+  assert.equal(await focused(), 'filter:service');
+  await pick('addon', 'Sample Addon');
+  await until('both filters', async () => (await names()).length === 1);
+  assert.deepEqual(await names(), ['Quick.720p.mkv']);
+  await pick('service', 'All debrid services');
+  await until('the addon only', async () => (await names()).length === 2);
+  if (process.env.SHOT) await tv.page.screenshot({ path: process.env.SHOT });
+
+  // They stay for the next time, also after the app has opened again.
+  await tv.key('Escape');
+  await until('the list to close', async () => !(await tv.page.evaluate(() => document.querySelector('.streams'))));
+  assert.deepEqual((await tv.call('addons')).filter, { addon: address });
+  slowAddon.delay = 0;
+  await click('[data-id="addon-play"]');
+  await until('the kept filter', async () => (await names()).length === 2);
+  await sleep(300);
+  assert.deepEqual(await names(), ['Quick.1080p.mkv', 'Quick.720p.mkv']);
+  await click('.streams [data-id="filter:clear"]');
+  await until('everything', async () => (await names()).length === 3);
+
+  // The addon's own link plays without TorBox adding anything, and every device can take it over.
+  box.added.length = 0;
+  ipad.received.length = 0;
+  await click('.streams [data-id="stream:1"]');
+  const started = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'link:1206:0', 20000);
+  assert.equal(started.title, 'Sample Matrix');
+  assert.equal(started.source.link, link(addon.port, 'a'));
+  assert.equal(started.source.fileName, 'Quick.1080p.mkv');
+  assert.equal(box.added.length, 0);
+  assert.equal(addon.played, 1);
+  ipad.send('control', { action: 'seek', value: 90 });
+  await ipad.next('state', (body) => body.status === 'playing' && body.position >= 89, 20000);
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // It is in Continue Watching, and is asked from the addon again, from where it was left.
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await until('the card', async () => (await ids('.library')).includes('continue:link:1206:0'));
+  ipad.received.length = 0;
+  await click('[data-id="continue:link:1206:0"]');
+  const resumed = await ipad.next('state', (body) => body.status === 'playing' && body.file === 'link:1206:0', 20000);
+  assert.ok(resumed.position >= 80, `resumed at ${resumed.position}`);
+  assert.equal(addon.played, 2);
+  // A link that has expired is replaced by following the addon's link again.
+  box.refused.add('large2');
+  const renewed = await tv.call('renew', { file: 'link:1206:0', link: 'http://localhost:9200/video/large2' });
+  assert.deepEqual([renewed.refused, renewed.link], [true, 'http://localhost:9200/video/large3']);
+  box.refused.delete('large2');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+
+  // When the addon has no video yet, the TV says so instead of playing the addon's own short video.
+  addon.leadsTo = () => `http://localhost:${addon.port}/static/downloading.mp4`;
+  await until('the card', async () => (await ids('.library')).includes('continue:link:1206:0'));
+  await click('[data-id="continue:link:1206:0"]');
+  await until('the message', async () => (await tv.text()).includes('does not lead to the video'));
+  await tv.page.evaluate(() => [...document.querySelectorAll('button')].find((node) => node.textContent === 'Choose another stream').click());
+  await until('the streams for it', async () => (await names()).length === 3);
+  await tv.key('Escape');
+  await tv.call('mark', { files: [{ file: 'link:1206:0', title: 'Sample Matrix', folder: 'Sample Matrix' }], watched: false });
+  await until('the card to go', async () => !(await ids('.library')).includes('continue:link:1206:0'));
+  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }] });
+  await until('one addon', async () => (await ipad.hello()).body.stremio?.length === 1);
 });
 
 test('a bad addon address is refused, and an unknown one does not answer with its name', async () => {

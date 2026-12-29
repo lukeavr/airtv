@@ -107,14 +107,18 @@ private struct ContinueCard: View {
     var isNext: Bool
 
     var body: some View {
-        let catalogue = TitleStore.shared.catalogue
-        let card = catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
-        let place = catalogue.entry(for: video.id)?.place
+        let card = TitleStore.shared.card(of: video)
+        let place = TitleStore.shared.place(of: video)
+        let choice = video.id.kind == .link ? StremioChoice.of(video, name: card?.name ?? video.folderName) : .of(card, place: place)
+        let canOpen = StremioStore.shared.canOpen(video)
         let record = app.positions[video.id]
         let name = card?.name ?? video.title
         let number = place.map { "S\($0.season) E\($0.episode)" }
         let left = isNext ? "Next episode" : record.map { timeLeft($0.timeLeft) }
-        Button { TVPlayback.shared.play(video) } label: {
+        Button {
+            // A title that played through an addon on another device is looked up with the addons here.
+            if let choice, !canOpen, StremioStore.shared.isReady { navigation.open(.streams(choice)) } else { TVPlayback.shared.play(video) }
+        } label: {
             VStack(alignment: .leading, spacing: 0) {
                 CardPicture(url: card?.summary?.backdrop.flatMap { MovieDatabase.picture($0, .wide) }, size: Measure.still, share: isNext ? nil : record?.share) {
                     NameTile(name: name)
@@ -125,16 +129,22 @@ private struct ContinueCard: View {
         }
         .buttonStyle(CardButton())
         .contextMenu {
-            Button("Play from the beginning", systemImage: "backward.end") { TVPlayback.shared.play(video, from: 0) }
+            if canOpen { Button("Play from the beginning", systemImage: "backward.end") { TVPlayback.shared.play(video, from: 0) } }
             LibraryButton(card?.summary)
             if let card {
                 if card.kind == .show { Button("Go to show", systemImage: "tv") { navigation.open(.title(card.id)) } }
                 FilesButton(card: card, place: place)
-                AddonsButton(choice: .of(card, place: place))
-                MarkButtons(card: card, range: place.map { .place($0) } ?? .all)
+                AddonsButton(choice: choice)
+                if video.id.kind != .link {
+                    MarkButtons(card: card, range: place.map { .place($0) } ?? .all)
+                } else {
+                    Button("Mark as watched", systemImage: "checkmark.circle") { app.mark(video, watched: true) }
+                }
             }
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
         }
+        // Its picture comes from The Movie Database, because the library does not have it.
+        .task(id: video.id) { if let id = video.id.linkedTitle { await TitleStore.shared.learn(id) } }
         .accessibilityElement(children: .combine)
     }
 }

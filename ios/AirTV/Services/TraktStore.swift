@@ -306,7 +306,8 @@ final class TraktStore {
         defer { if isSignedIn { remember(new) } }
         try await readUpNext(client, &new, token)
         let catalogue = home.titles.catalogue
-        let merge = await Task.detached(priority: .utility) { TraktMerge(catalogue) }.value
+        let links = Array(home.stremio.videos.values)
+        let merge = await Task.detached(priority: .utility) { TraktMerge(catalogue, links: links) }.value
         let records = merge.fromTrakt(new, home.app.positions, knowsNext: home.app.upNext.episodes != nil)
         if home.app.merge(records) { home.tv.sendAllPositions() }
 

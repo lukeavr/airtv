@@ -55,7 +55,7 @@ final class AppModel {
         positions = positionsFile.load() ?? Positions()
         upNext = upNextFile.load() ?? UpNextList()
         folderTracks = tracksFile.load() ?? [:]
-        for kind in FileID.Kind.allCases {
+        for kind in FileID.Kind.torBox {
             if let saved = file(for: kind).load() {
                 downloads[kind] = saved
                 hasLibrary = true
@@ -98,7 +98,7 @@ final class AppModel {
 
     func clearSavedData() {
         removeKey()
-        for kind in FileID.Kind.allCases { file(for: kind).delete() }
+        for kind in FileID.Kind.torBox { file(for: kind).delete() }
         downloads = [:]
         hasLibrary = false
         problems = []
@@ -149,7 +149,7 @@ final class AppModel {
         var failures: [(kind: FileID.Kind, error: TorBoxError)] = []
         var hasChanged = false
         await withTaskGroup(of: LoadedList.self) { group in
-            for kind in FileID.Kind.allCases {
+            for kind in FileID.Kind.torBox {
                 group.addTask {
                     do { return LoadedList(kind: kind, result: .success(try await torbox.downloads(kind, fresh: fresh))) }
                     catch { return LoadedList(kind: kind, result: .failure(error)) }
@@ -177,7 +177,7 @@ final class AppModel {
             }
         }
         if hasChanged { await rebuild() }
-        if failures.count < FileID.Kind.allCases.count { hasLibrary = true }
+        if failures.count < FileID.Kind.torBox.count { hasLibrary = true }
         isOffline = failures.contains { $0.error == .offline }
         needsNewKey = failures.contains { $0.error == .key }
         problems = failures.filter { $0.error != .offline && $0.error != .key }
@@ -185,11 +185,11 @@ final class AppModel {
             .map { "\($0.kind.title) could not be loaded. \($0.error.localizedDescription)" }
         if failures.isEmpty {
             refreshed = .now
-            positions.prune(existing: Set(library.videos.keys.map(\.description)), now: Self.now)
+            positions.prune(existing: Set(library.videos.keys.map(\.description)).union(home.stremio.sources.keys), now: Self.now)
         }
     }
 
-    private var allDownloads: [Download] { FileID.Kind.allCases.flatMap { downloads[$0] ?? [] } }
+    private var allDownloads: [Download] { FileID.Kind.torBox.flatMap { downloads[$0] ?? [] } }
 
     /// Arranges the library again, away from the main thread so that the screen stays smooth.
     func rebuild() async {
@@ -249,10 +249,13 @@ final class AppModel {
 
     // MARK: Links
 
+    /// A video in the library, or a title that plays through an addon's own link.
+    func video(_ id: FileID) -> Video? { library.videos[id] ?? home.stremio.video(id) }
+
     /// A link to a file. Links are kept in memory only, for less than the 3 hours that TorBox allows.
     func link(to id: FileID, renew: Bool = false) async throws -> String {
         if !renew, let saved = links[id], Date.now.timeIntervalSince(saved.time) < Self.linkLife { return saved.link }
-        let link = try await TorBox(key: key).link(to: id)
+        let link = if id.kind == .link { try await home.stremio.follow(id) } else { try await TorBox(key: key).link(to: id) }
         links[id] = (link, .now)
         return link
     }
@@ -260,7 +263,7 @@ final class AppModel {
     // MARK: Positions
 
     var continueWatching: [ShelfItem] {
-        home.titles.catalogue.shelf(positions, upNext, videos: library.videos) { home.stremio.source(of: $0)?.showPlace }
+        home.titles.catalogue.shelf(positions, upNext, videos: library.videos, links: home.stremio.videos) { home.stremio.source(of: $0)?.showPlace }
     }
 
     var startedShows: [Int: [ShowPlay]] {

@@ -1191,6 +1191,7 @@ final class TVModel: PlaybackSource {
             // Each reading is off by a different amount, so the position moves only part of the way.
             if isSmooth { new.position = livePosition + (new.position - livePosition) * 0.3 }
         }
+        StremioStore.shared.learn(from: new)
         stateRead = .now
         state = new
         TVControls.shared.update()
@@ -1215,6 +1216,8 @@ final class TVModel: PlaybackSource {
         case .refused("offline"): TwitchFailure.offline.text
         case .refused("twitch"): "Twitch did not give \(name) a stream. You can keep watching here."
         case .refused("gone"): "This video is no longer in TorBox."
+        case .refused("ended"): TorBoxError.ended.localizedDescription
+        case .refused("waiting"): TorBoxError.waiting.localizedDescription
         case .refused("noKey"): "The TV does not have your TorBox key. Send it from Settings."
         case .refused("noProfile"): "Choose your profile on \(name) first, in Settings, under TV."
         case .refused("profile"): "That profile is no longer on \(name), or there are eight already."

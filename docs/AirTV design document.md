@@ -2,11 +2,11 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.0**
+**Version 15.1**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
-From version 12.0, read-only Stremio add-ons can play a title that is not in TorBox.
+From version 12.0, read-only Stremio add-ons can play a title that is not in TorBox. From version 15.1, they can play from the add-on’s own links too, also with Real-Debrid.
 
 Decisions D1 to D19 are settled. The screen mockups (D9) are approved. The TV tests (D8) proved the connection and playback, but the wake method in D4 failed, so D16 replaces it. You approved version 1.0 on 25 Dec 2026. Version 1.1 records your change to waking: the iPad keeps playing until the TV starts. Version 2.0 adds your notes from testing the player: gestures, Control Centre and picture in picture. Version 2.1 changes how picture in picture works, after your test of it. Version 3.0 shows the library as movies and shows, on the TV as well. The functional spec is written against it.
 
@@ -82,6 +82,7 @@ The limits behind D3 and D4 are documented: webOS apps [cannot see embedded subt
 | --- | --- | --- | --- | --- |
 | D21 | Where do profiles live, and what does an iPhone or iPad have to do with them? | On the TVs only. Each iPhone and iPad is linked to one profile on a TV | A TV is shared and a phone is not. It keeps two people’s history apart without a sign-in or a PIN | Accepted |
 | D22 | Which iPhones and iPads may control each other? | Those of the same profile on the same TV, recognised by a key that the TV gives them. Without a TV, those with the same TorBox key | It also works while the TV is off, and two people with one TorBox account stay apart | Accepted |
+| D23 | How should AirTV support MediaFusion, AIOStreams and Real-Debrid? | Play the add-ons’ own links. A torrent that is meant for TorBox is still added to TorBox. | One change makes all of them work in all three apps, and AirTV needs no Real-Debrid key. A direct connection to Real-Debrid stays possible later; it would add a second library to keep up. | Accepted |
 
 **Smaller defaults, used unless you object**
 
@@ -237,9 +238,9 @@ The app has six places, and two more for YouTube and Twitch. A Liquid Glass bar 
 
 **First run.** Enter the TorBox key, see your files, and start watching. TV pairing is offered the first time you tap the TV icon.
 
-**Stremio addons.** Settings has a Stremio addons row where add-ons are added by address, tested and removed. An add-on’s own name is shown once it answers. The add-ons go to the TV and are kept there, like the key for The Movie Database. A title that is not in TorBox shows **Play** in place of “Not in TorBox” when any add-on is added. Play opens the title’s streams, each with its title, quality, seeders, size, languages and add-on; the languages sit right of the peers, at most three then a count, and a subtitle icon shows when the add-on gives a `videoHash`. A chosen stream is added to TorBox: a cached one is ready at once, and an uncached one is queued, started and waited for. The stream list, the TorBox file list and the “Adding to Torbox, please wait.” screen are dark when opened from a title’s page or the player, and follow the device’s setting everywhere else. Where a video came from an addon, its title number, season, episode and the addon’s name are kept with the video, so skip times and the next episode can be found without it being in the library. Addresses, streams and titles are never logged.
+**Stremio addons.** Settings has a Stremio addons row where add-ons are added by address, tested and removed. An add-on’s own name is shown once it answers. The add-ons go to the TV and are kept there, like the key for The Movie Database. A title that is not in TorBox shows **Play** in place of “Not in TorBox” when any add-on is added. The list fills as each add-on answers. At its top are two filters in the look of the Library’s: debrid service and add-on, remembered for every title. Play opens the title’s streams, each with its title, quality, seeders, size, languages and add-on; the languages sit right of the peers, at most three then a count, and a subtitle icon shows when the add-on gives a `videoHash`. A chosen stream is added to TorBox: a cached one is ready at once, and an uncached one is queued, started and waited for. The stream list, the TorBox file list and the “Adding to Torbox, please wait.” screen are dark when opened from a title’s page or the player, and follow the device’s setting everywhere else. Where a video came from an addon, its title number, season, episode and the addon’s name are kept with the video, so skip times and the next episode can be found without it being in the library. Addresses, streams and titles are never logged.
 
-Torrentio, set up with a TorBox key, answers only debrid links of the form `resolve/torbox/<key>/<hash>/<name>/<index>/<file>`, with no info hash of its own. AirTV reads the hash and file index from that link, so those streams can be added to TorBox like any other torrent. The add-on’s own direct links, such as its error videos, are ignored. On the iPad and iPhone the only play mark on an Explore card is the one at the top right of the picture, shown when the title is in TorBox; the card opens the title’s page, where Play is offered.
+Torrentio, set up with a TorBox key, answers only debrid links of the form `resolve/torbox/<key>/<hash>/<name>/<index>/<file>`, with no info hash of its own. AirTV reads the hash and file index from that link, so those streams can be added to TorBox like any other torrent. An add-on’s error videos are recognised and shown as a message. From version 15.1, any other link plays directly (D23): the debrid key stays in the add-on, nothing is added to TorBox, and the link is followed again each time the video starts because debrid links expire. On the iPad and iPhone the only play mark on an Explore card is the one at the top right of the picture, shown when the title is in TorBox; the card opens the title’s page, where Play is offered.
 
 ## TV app
 
@@ -427,6 +428,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 15.1 | 29 Dec 2026 | Add-ons’ own links play, also with Real-Debrid. The stream list fills as add-ons answer and has two filters. D23 added, D18 extended. | You chose it after the stream provider investigation, and asked for the filters | D18, D23 |
 | 15.0 | 29 Dec 2026 | Profiles on the TVs, each with its own data and linked devices. Control between iPhones and iPads goes by profile. D21 and D22 added. | You asked for it | D21, D22 |
 | 14.4 | 29 Dec 2026 | A local library of titles that you add yourself, beside the TorBox library and shown first. A main TV and its devices share it. D20 added. | You asked for it | D20 |
 | 14.3 | 28 Dec 2026 | YouTube and Twitch have their own places in the bottom bar, each with a switch in Settings that is off at first. While either is on, Watching is under More. The TVs show their YouTube button only while YouTube is on. | You asked for it after testing build 0.29 | None |

@@ -157,6 +157,7 @@ final class OtherDevice: PlaybackSource {
 
     private func read(_ new: Message.State) {
         let wasPlaying = isPlaying
+        StremioStore.shared.learn(from: new)
         positionRead = .now
         state = new
         if wasPlaying, !isPlaying, !isMoving { OtherDevices.shared.ended(self) }
@@ -378,6 +379,8 @@ final class OtherDevice: PlaybackSource {
         case .refused("away"): "Open AirTV on \(name), then try again."
         case .refused("busy"): "Close the list or page that is open over AirTV on \(name), then try again."
         case .refused("gone"): "This video is no longer in TorBox."
+        case .refused("ended"): TorBoxError.ended.localizedDescription
+        case .refused("waiting"): TorBoxError.waiting.localizedDescription
         case .refused("offline"): TwitchFailure.offline.text
         case .refused("link"): "\(name) could not open this video. Try again in a moment."
         default: "\(name) did not take the video. It goes on where it was."

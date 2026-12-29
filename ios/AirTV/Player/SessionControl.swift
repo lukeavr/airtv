@@ -27,7 +27,8 @@ extension PlayerSession {
         return Message.State(
             status: status, file: video.id.description, title: home.titles.name(of: video), folder: video.folderName,
             position: position, duration: duration, audio: audio.firstIndex(where: \.selected) ?? 0, subtitle: subtitle,
-            tracks: .init(audio: audio.map(track), text: text.map(track))
+            tracks: .init(audio: audio.map(track), text: text.map(track)),
+            source: video.id.kind == .link ? home.stremio.handoffSource(of: video.id) : nil
         )
     }
 
@@ -159,13 +160,13 @@ extension Video {
         let app = AppModel.shared
         if !handoff.link.isEmpty { app.take(link: handoff.link, for: id) }
         if let source = handoff.source { StremioStore.shared.take(source, for: id) }
-        if let known = app.library.videos[id] {
+        if let known = app.video(id) {
             self = known
         } else {
             self.init(
                 id: id, title: handoff.title, fileName: handoff.title, size: 0, added: .now, folder: handoff.folder, folderName: handoff.folder
             )
-            Task { await app.refreshNow() }
+            if id.kind != .link { Task { await app.refreshNow() } }
         }
     }
 }

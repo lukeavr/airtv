@@ -80,7 +80,7 @@ struct RemoteView: View {
 
     /// The picture of the title that the TV plays, when this device knows it.
     private var art: String? {
-        let summary = source.video.flatMap { TitleStore.shared.catalogue.card(for: $0.id) }?.summary
+        let summary = source.video.flatMap { TitleStore.shared.card(of: $0) }?.summary
         return summary?.backdrop ?? summary?.poster
     }
 

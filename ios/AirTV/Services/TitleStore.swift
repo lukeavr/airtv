@@ -372,8 +372,9 @@ final class TitleStore {
         var texts = names.flatMap { Title.queries(for: $0) }
         if let language = Translator.language(of: names[0]), let english = await Translator.translate(names[0], from: language).name { texts.insert(english, at: 0) }
         // Single words come last, the longest first, because they say most.
-        texts += Set(names.flatMap { Guess.plain($0).split(separator: " ") }).filter { $0.count > 3 && !$0.allSatisfy(\.isNumber) }
-            .sorted { ($0.count, $1) > ($1.count, $0) }.prefix(4).map(String.init)
+        let words: [String] = names.flatMap { Guess.plain($0).split(separator: " ").map(String.init) }
+        let telling: Set<String> = Set(words).filter { $0.count > 3 && !$0.allSatisfy(\.isNumber) }
+        texts += telling.sorted { ($0.count, $1) > ($1.count, $0) }.prefix(4)
         var (tried, found): (Set<String>, [TitleID: TitleSummary]) = ([], [:])
         for text in texts where found.count < 20 && tried.insert(text.lowercased()).inserted {
             for title in try await explore(.search(text), page: 1).titles { found[title.id] = title }
@@ -425,7 +426,7 @@ final class TitleStore {
 
     /// The names of the episodes, when they have been loaded.
     private func episodes(for video: Video) -> [EpisodeDetails] {
-        guard let id = catalogue.card(for: video.id)?.summary?.id, let season = catalogue.entry(for: video.id)?.season else { return [] }
+        guard let id = video.id.linkedTitle ?? catalogue.card(for: video.id)?.summary?.id, let season = place(of: video)?.season else { return [] }
         return episodes[Self.name(id, season)] ?? []
     }
 
@@ -441,6 +442,16 @@ final class TitleStore {
             TitleCard(id: id, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         }
     }
+
+    /// The movie or show that a video belongs to, also when it plays through an addon's own link. Nil for a video of a folder.
+    func card(of video: Video) -> TitleCard? {
+        if let id = video.id.linkedTitle {
+            return card(id.description) ?? TitleCard(id: id.description, kind: id.kind, name: video.folderName)
+        }
+        return catalogue.card(for: video.id).flatMap { $0.isCollection ? nil : $0 }
+    }
+
+    func place(of video: Video) -> TitleCard.Place? { video.id.linkedPlace ?? catalogue.entry(for: video.id)?.place }
 
     /// Looks up a show that is not in the library, so that its page can open and its picture shows.
     @discardableResult

@@ -109,8 +109,20 @@ export class MovieDatabase {
     return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
   }
 
+  /** Every addon is asked at once, and they all need the same answer. */
+  private asking = new Map<string, Promise<string | undefined>>();
+
   /** The title's IMDb ID, such as `tt0133093`, for addons that do not take The Movie Database's ID. */
-  async imdb(id: string, key: string): Promise<string | undefined> {
+  imdb(id: string, key: string): Promise<string | undefined> {
+    const waiting = this.asking.get(id);
+    if (waiting) return waiting;
+    const asked = this.findImdb(id, key);
+    this.asking.set(id, asked);
+    void asked.then(() => this.asking.delete(id));
+    return asked;
+  }
+
+  private async findImdb(id: string, key: string): Promise<string | undefined> {
     const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id)) ?? [];
     if (!key || !kind) return undefined;
     const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}/external_ids`;

@@ -1,4 +1,5 @@
 import type { Card, NextCard, Watched } from '../../../shared/internal';
+import { linkedItem, linkFile } from '../../../shared/streams';
 import type { FileRef, Release, Title, TitleFile } from '../../../shared/protocol';
 
 export interface Place {
@@ -199,6 +200,16 @@ export class Titles {
     return last.sort((a, b) => b.time - a.time).slice(0, count).map(({ title }) => title);
   }
 
+  /** Which title and episode a file is: one from the library, or a title that plays through an addon's own link. */
+  private identity(file: string): { id: string; show?: number; season?: number; episodes?: number[] } | undefined {
+    const known = this.of(file);
+    if (known) return { id: known.title.id.replace(/@\d+$/, ''), show: this.show(known.title), season: known.file.season, episodes: known.file.episodes };
+    const item = linkedItem(file);
+    if (!item) return undefined;
+    const isShow = item.kind === 'show';
+    return { id: `${item.kind}:${item.number}`, show: isShow ? item.number : undefined, season: item.season, episodes: isShow ? [item.episode!] : undefined };
+  }
+
   /** The show's number in The Movie Database. A year can follow it, on a card of its own. */
   private show(title: Title): number | undefined {
     return title.kind === 'show' ? Number(/^show:(\d+)(?:@\d+)?$/.exec(title.id)?.[1]) || undefined : undefined;
@@ -216,22 +227,23 @@ export class Titles {
       const number = this.show(title);
       if (number) shows.set(number, [...(shows.get(number) ?? []), title]);
     }
+    const isDone = (file: string, since: number) => !!this.watched[file]?.watched && this.watched[file].changed > since;
     const wanted = new Map<number, NextCard>();
     for (const next of upNext) {
       // Trakt hears of an episode a moment after it was finished here.
       const isFinished = shows.get(next.show)?.some((title) =>
-        this.versions(title, next).some(({ file }) => this.watched[file]?.watched && this.watched[file].changed > next.time));
+        this.versions(title, next).some(({ file }) => isDone(file, next.time))) || isDone(linkFile({ kind: 'show', number: next.show, season: next.season, episode: next.episode }), next.time);
       if (!isFinished) wanted.set(next.show, next);
     }
     const all: { item: ShelfItem; time: number }[] = [];
     const seen = new Set<number>();
     for (const card of started) {
-      const known = this.of(card.file);
-      const number = known && this.show(known.title);
+      const known = this.identity(card.file);
+      const number = known?.show;
       if (known && number) {
         if (seen.has(number)) continue;
         const next = wanted.get(number);
-        const isSame = next && known.file.season === next.season && known.file.episodes?.includes(next.episode);
+        const isSame = next && known.season === next.season && known.episodes?.includes(next.episode);
         if (next && !isSame && next.time > card.changed) continue;
         seen.add(number);
       }
@@ -250,13 +262,19 @@ export class Titles {
     const seen = new Set<string>();
     return cards.filter((card) => {
       const known = this.of(card.file);
-      // Once there is a library, a video outside it can no longer be played, or was only a test.
-      if (!known) return !this.list.length;
+      const id = this.identity(card.file)?.id;
+      if (!known) {
+        // Once there is a library, a video outside it can no longer be played, or was only a test. An addon's link still can.
+        if (!id) return !this.list.length;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      }
       if (known.title.kind === 'folder') return true;
       const { title, file } = known;
       const place = file.season === undefined ? undefined : { season: file.season, episode: file.episodes![0] };
-      if (this.record(title, place) !== this.watched[card.file] || seen.has(title.id)) return false;
-      seen.add(title.id);
+      if (this.record(title, place) !== this.watched[card.file] || seen.has(id!)) return false;
+      seen.add(id!);
       return true;
     });
   }

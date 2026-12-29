@@ -14,12 +14,13 @@ import { errorName, log, recentEvents } from './log';
 import { chapters } from './mkv';
 import { MovieDatabase } from './moviedb';
 import { Skips } from './skips';
-import { type Config, DatabaseStore } from './store';
+import { type Config, DatabaseStore, type Settings } from './store';
 import { Subtitles } from './subtitles';
-import { addStream, allStreams, manifestName, normalizeAddon, StremioError } from './stremio';
+import { addStream, askAddon, followLink, isGone, manifestName, normalizeAddon, StremioError } from './stremio';
 import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
 import { Twitch, TwitchError } from './twitch';
+import { linkedItem, linkFile } from '../../../shared/streams';
 import { twitchChannel } from '../../../shared/twitch';
 
 const service = new Service('app.airtv.tv.service');
@@ -157,10 +158,15 @@ method('renameProfile', ({ hub }, { id, name }) => hub.renameProfile(String(id),
 
 method('removeProfile', ({ hub }, { id }) => hub.removeProfile(String(id)));
 
+/** A link to a video: from TorBox, or by following the addon's own link that was kept with the title. */
+function linkTo(file: string, settings: Settings): Promise<string> {
+  return linkedItem(file) ? followLink(settings.sources?.[file]?.link ?? '') : torbox.link(file, settings.torboxKey);
+}
+
 /** Starts a video that the TV already knows, with a link it asks for itself. */
 method('open', async ({ hub, home, settings, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
   const channel = twitchChannel(file);
-  const link = channel ? await twitch.address(channel) : await torbox.link(file, settings.torboxKey);
+  const link = channel ? await twitch.address(channel) : await linkTo(file, settings);
   const known = positions.get(file);
   const handoff: Handoff = {
     file,
@@ -243,7 +249,16 @@ method('refresh', ({ hub }) => {
 // Stremio addons
 
 /** The addons kept on the TV. */
-method('addons', ({ settings }) => ({ addons: settings.stremio ?? [] }));
+method('addons', ({ settings }) => ({ addons: settings.stremio ?? [], filter: settings.streamFilter ?? {} }));
+
+/** Keeps what the list of streams shows, for every title from now on. */
+method('filterStreams', ({ settings, home }, { service, addon }) => {
+  settings.streamFilter = {
+    ...(service === 'torbox' || service === 'realdebrid' ? { service } : {}),
+    ...(typeof addon === 'string' && addon ? { addon } : {}),
+  };
+  home.saveSettings();
+});
 
 /** Checks a new addon's address and name, and keeps it. Returns the addon's name. */
 method('addAddon', async ({ settings, home }, { address }) => {
@@ -275,25 +290,26 @@ method('testAddon', async ({ settings, home }, { address }) => {
   return { name };
 });
 
-/** The streams the addons offer for one title, with what went wrong for each. */
-method('streams', async ({ settings, library }, { id, season, episode }) => {
-  const addons = settings.stremio ?? [];
-  if (!addons.length) return { streams: [], problems: [] };
-  const imdb = await movies.imdb(String(id ?? ''), library.movieKey);
+/** The streams one addon offers for a title, with what went wrong. The app asks every addon at once, and shows each answer as it comes. */
+method('streams', async ({ settings, library }, { id, season, episode, addon: address }) => {
+  const addon = (settings.stremio ?? []).find((other) => other.address === address);
   const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id ?? '')) ?? [];
-  if (!number) return { streams: [], problems: [] };
-  const { streams, problems } = await allStreams(
-    addons,
+  if (!addon || !number) return { streams: [], problems: [] };
+  const imdb = await movies.imdb(String(id), library.movieKey);
+  return askAddon(
+    addon,
     number,
     kind === 'show' ? 'show' : 'movie',
     Number.isInteger(season) ? Number(season) : undefined,
     Number.isInteger(episode) ? Number(episode) : undefined,
     imdb,
   );
-  return { streams, problems };
 });
 
-/** Adds a chosen stream to TorBox, waits for its video, and starts it with a link the TV asks for. */
+/** What The Movie Database says about a title, for a card of a title that is not in the library. */
+method('details', async ({ library }, { id }) => ({ details: await movies.title(String(id ?? ''), library.movieKey) }));
+
+/** Starts a chosen stream: a torrent is added to TorBox first, and an addon's own link is followed to its video. */
 method('playStream', async ({ settings, hub, home, positions }, { stream, title, id, name, season, episode, audio, subtitle }: {
   stream: StreamOffer;
   id?: string;
@@ -304,24 +320,34 @@ method('playStream', async ({ settings, hub, home, positions }, { stream, title,
   audio?: number;
   subtitle?: string;
 }) => {
-  if (!stream || typeof stream.magnet !== 'string' || typeof stream.hash !== 'string' || !/^[a-f0-9]{40}$/i.test(stream.hash)) {
-    throw Object.assign(new Error('bad stream'), { code: 'BAD_STREAM' });
+  const { hash, magnet } = stream ?? {};
+  const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id ?? '')) ?? [];
+  let video: { file: string; link: string; name: string; folder: string };
+  if (typeof stream?.link === 'string' && number) {
+    const file = linkFile({ kind: kind as 'movie' | 'show', number: Number(number), season: Number(season) || 0, episode: Number(episode) || 0 });
+    video = { file, link: await followLink(stream.link), name: stream.fileName || stream.title, folder: name || title || stream.title };
+  } else {
+    if (typeof magnet !== 'string' || typeof hash !== 'string' || !/^[a-f0-9]{40}$/i.test(hash)) {
+      throw Object.assign(new Error('bad stream'), { code: 'BAD_STREAM' });
+    }
+    if (!settings.torboxKey) throw new TorBoxError('noKey', 'NO_KEY');
+    const playable = await addStream(torbox, { ...stream, hash, magnet }, settings.torboxKey);
+    const file = `torrent:${playable.torrent.id}:${playable.file.id}`;
+    video = { file, link: await torbox.link(file, settings.torboxKey), name: playable.file.name.split('/').pop() || stream.title, folder: playable.torrent.name };
   }
-  if (!settings.torboxKey) throw new TorBoxError('noKey', 'NO_KEY');
-  const playable = await addStream(torbox, stream, settings.torboxKey);
-  const file = `torrent:${playable.torrent.id}:${playable.file.id}`;
-  const link = await torbox.link(file, settings.torboxKey);
+  const { file, link } = video;
   // A video that was played before carries on from where it was left.
   const known = positions.get(file);
   const source: StreamSource | undefined = /^(movie|show):\d+(?:@\d+)?$/.test(String(id ?? ''))
-    ? { id: String(id), name: name || title || playable.torrent.name, kind: String(id).startsWith('show:') ? 'show' : 'movie',
-      season: Number.isInteger(season) ? Number(season) : undefined, episode: Number.isInteger(episode) ? Number(episode) : undefined, provider: stream.addon || undefined }
+    ? { id: String(id), name: name || title || video.folder, kind: String(id).startsWith('show:') ? 'show' : 'movie',
+      season: Number.isInteger(season) ? Number(season) : undefined, episode: Number.isInteger(episode) ? Number(episode) : undefined, provider: stream.addon || undefined,
+      ...(stream.link ? { link: stream.link, fileName: stream.fileName } : {}) }
     : undefined;
   const handoff: Handoff = {
     file,
     link,
-    title: title || playable.file.name.split('/').pop() || stream.title,
-    folder: playable.torrent.name,
+    title: title || video.name,
+    folder: video.folder,
     position: known && !known.watched ? known.position : 0,
     duration: known?.duration ?? 0,
     audio: Number.isInteger(audio) ? Number(audio) : known?.extras?.audio ?? 0,
@@ -343,8 +369,8 @@ method('explore', ({ library }, { query, page }) => movies.explore(query, Number
 method('renew', async ({ settings }, { file, link }) => {
   const channel = twitchChannel(file);
   if (channel) return { refused: true, link: await twitch.address(channel) };
-  if (!(await torbox.isRefused(link))) return { refused: false };
-  return { refused: true, link: await torbox.link(file, settings.torboxKey) };
+  if (!(await (linkedItem(file) ? isGone(link) : torbox.isRefused(link)))) return { refused: false };
+  return { refused: true, link: await linkTo(file, settings) };
 });
 
 /** The text of a separate subtitle file, or of one found online. */
@@ -358,7 +384,7 @@ method('findSubtitles', async ({ library, settings }, { file, link, folder, dura
   const id = String(file);
   const item = library.item(id) ?? itemOf(settings.sources?.[id]);
   const imdb = item && (await movies.imdb(`${item.kind}:${item.number}`, library.movieKey));
-  const name = library.title(id)?.files.find((other) => other.file === id)?.name ?? String(folder ?? '');
+  const name = library.title(id)?.files.find((other) => other.file === id)?.name ?? settings.sources?.[id]?.fileName ?? String(folder ?? '');
   return { found: await subtitles.find(item, imdb, { file: id, link: String(link ?? ''), name, duration: Number(duration) || 0 }) };
 });
 

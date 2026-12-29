@@ -216,6 +216,7 @@ final class TVPlayback {
         switch code {
         case "gone": "gone"
         case "key": "noKey"
+        case "ended", "waiting": code
         case "offline", "link": "link"
         case "not responding", "limit": "torbox"
         default: "format"

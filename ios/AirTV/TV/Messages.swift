@@ -145,6 +145,10 @@ enum Message {
         var season: Int?
         var episode: Int?
         var provider: String?
+        /// The addon's own link, for a video that plays through the addon. It can hold the addon's settings, so it is never logged.
+        var link: String?
+        /// The name of the video's file, when the addon says it.
+        var fileName: String?
     }
 
     struct Handoff: Codable {
@@ -178,6 +182,8 @@ enum Message {
         var audio: Int
         var subtitle: String
         var tracks: Tracks
+        /// Where a video that plays through an addon came from, so that another device can take it over.
+        var source: StreamSource? = nil
         /// The name of another profile whose video plays there. What it is stays with that profile.
         var busy: String? = nil
     }

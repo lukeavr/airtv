@@ -253,13 +253,17 @@ private struct ContinueCard: View {
     var video: Video
     /// The next episode of a show, rather than a video that was started.
     var isNext: Bool
+    @State private var choice: StremioChoice?
 
     var body: some View {
-        let titles = TitleStore.shared.catalogue
-        let card = titles.card(for: video.id)
-        let entry = titles.entry(for: video.id)
-        let name = card.flatMap { $0.isCollection ? nil : $0.name } ?? video.title
-        Button { navigation.play(video) } label: {
+        let titles = TitleStore.shared
+        let card = titles.card(of: video)
+        let place = titles.place(of: video)
+        let name = card?.name ?? video.title
+        Button {
+            // A title that played through an addon on another device is looked up with the addons here.
+            if StremioStore.shared.canOpen(video) || !StremioStore.shared.isReady { navigation.play(video) } else { choice = .of(video, name: name) }
+        } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card?.summary?.backdrop.flatMap { MovieDatabase.picture($0, .wide) }) {
                     Image(systemName: "play.rectangle").font(.largeTitle).foregroundStyle(.secondary)
@@ -279,7 +283,7 @@ private struct ContinueCard: View {
                 .clipShape(.rect(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Text(entry?.season.map { "S\($0) E\(entry?.episodes.first ?? 1)" } ?? card?.year.map(String.init) ?? " ")
+                    Text(place.map { "S\($0.season) E\($0.episode)" } ?? card?.year.map(String.init) ?? " ")
                         .font(.footnote).foregroundStyle(Color.onBackground)
                 }
             }
@@ -287,6 +291,9 @@ private struct ContinueCard: View {
         }
         .buttonStyle(.plain)
         .videoMenu(video, continuing: true)
+        .stremioChoice($choice)
+        // Its picture comes from The Movie Database, because the library does not have it.
+        .task(id: video.id) { if let id = video.id.linkedTitle { await TitleStore.shared.learn(id) } }
         .accessibilityElement(children: .combine)
     }
 }

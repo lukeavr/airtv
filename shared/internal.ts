@@ -1,4 +1,4 @@
-import type { Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, Profile, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
+import type { DebridService, Appearance, Control, FileRef, FailReason, Handoff, PlaybackState, Profile, StremioAddon, Subtitle, Title, UpNextEpisode } from './protocol';
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
@@ -38,6 +38,13 @@ export interface Watched {
   changed: number;
   /** The next episode to watch after a play added on another device. */
   next?: boolean;
+}
+
+/** What the list of addon streams shows. It stays that way for every title, until it is changed. */
+export interface StreamFilter {
+  service?: DebridService;
+  /** The addon's address. */
+  addon?: string;
 }
 
 /** Which titles the library shows: the ones added by hand, or everything in TorBox. */

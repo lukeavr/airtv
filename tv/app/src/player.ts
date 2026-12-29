@@ -199,6 +199,7 @@ export class Player {
       audio: this.audio,
       subtitle: this.subtitle,
       tracks: job.tracks,
+      ...(job.source?.link ? { source: job.source } : {}),
     };
   }
 

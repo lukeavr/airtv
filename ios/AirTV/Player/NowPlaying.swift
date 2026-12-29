@@ -90,7 +90,7 @@ final class NowPlaying {
     /// Fetches the episode's name and the poster, once for each video. The library can find its title later, and then it runs again.
     private func fetchExtras(_ video: Video) {
         let store = TitleStore.shared
-        let title = store.catalogue.card(for: video.id)?.summary
+        let title = store.card(of: video)?.summary
         guard fetched?.video != video.id || fetched?.title != title?.id else { return }
         fetched = (video.id, title?.id)
         fetching?.cancel()

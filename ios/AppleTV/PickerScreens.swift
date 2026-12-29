@@ -52,15 +52,18 @@ struct FilesScreen: View {
     }
 }
 
-/// The streams that the addons offer for a title or an episode, and the wait while a chosen one is added to TorBox.
+/// The streams that the addons offer for a title or an episode, as each of them answers, and the wait while a chosen one is added to
+/// TorBox or opened.
 struct StreamsScreen: View {
     var choice: StremioChoice
     /// Plays the video once it has been added to TorBox.
     var play: (Video) -> Void
 
-    @State private var streams: [StremioStream] = []
-    @State private var problems: [String] = []
-    @State private var isLooking = true
+    /// Nil until the addons have been asked.
+    @State private var found: StreamList?
+    @State private var hasAsked = false
+    /// Something was chosen by hand, so that no stream is taken at once any more.
+    @State private var isTouched = false
     /// The stream being added, while it is being added or after it failed.
     @State private var adding: StremioStream?
     @State private var failure: String?
@@ -77,25 +80,30 @@ struct StreamsScreen: View {
     }
 
     private var list: some View {
-        TitledPage(title: choice.name + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), spacing: 20, isLazy: true) {
-            if isLooking {
+        let store = StremioStore.shared
+        let (list, filter) = (found ?? store.emptyList, store.filter)
+        let rows = list.rows(filter)
+        return TitledPage(title: choice.name + (place.map { " S\($0.season) E\($0.episode)" } ?? ""), spacing: 20, isLazy: true) {
+            // The filters are always there, which also gives the remote's Back button something to work with.
+            StreamFilterBar(filter: Binding(get: { store.filter }, set: { (isTouched, store.filter) = (true, $0) }), list: list)
+            if let waiting = list.waiting(filter) {
                 HStack(spacing: 20) {
                     ProgressView()
-                    Text("Looking for streams…").font(.system(size: 32))
+                    Text(waiting).font(.system(size: 30))
                 }
-                // Gives the remote's Back button something to work with.
-                .focusable()
-            } else if streams.isEmpty {
-                Text(problems.isEmpty ? "The addons have nothing for this title." : problems.joined(separator: "\n")).font(.system(size: 32)).focusable()
-            } else {
-                ForEach(problems, id: \.self) { Text($0).font(.system(size: 26)).foregroundStyle(Color.quiet) }
-                ForEach(streams) { stream in Button { choose(stream) } label: { line(stream) }.buttonStyle(LineButton()) }
             }
+            ForEach(list.problems(filter), id: \.self) { Text($0).font(.system(size: 26)).foregroundStyle(Color.quiet) }
+            if let nothing = list.nothing(filter) { Text(nothing).font(.system(size: 32)) }
+            ForEach(rows) { row in Button { choose(row.stream) } label: { line(row) }.buttonStyle(LineButton()) }
         }
     }
 
-    private func line(_ stream: StremioStream) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func line(_ row: StreamList.Row) -> some View {
+        let stream = row.stream
+        let facts = [
+            stream.size.map { $0.formatted(.byteCount(style: .file)) } ?? "", stream.quality, stream.service?.name ?? "", row.addon, stream.waits ? "Not ready yet" : "",
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 24) {
                 Text(StremioStore.describe(stream)).font(.system(size: 32, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 0)
@@ -104,7 +112,7 @@ struct StreamsScreen: View {
                 if stream.subtitles { Image(systemName: "captions.bubble").accessibilityLabel("Subtitles") }
             }
             .font(.system(size: 28))
-            Text([stream.size.map { $0.formatted(.byteCount(style: .file)) } ?? "", stream.quality, stream.addon].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+            Text(facts.filter { !$0.isEmpty }.joined(separator: "  ·  "))
                 .font(.system(size: 26)).opacity(0.75)
         }
     }
@@ -119,7 +127,7 @@ struct StreamsScreen: View {
                 }
             } else {
                 LoadingSymbol()
-                Text("Adding to Torbox, please wait.").font(.system(size: 42, weight: .semibold))
+                Text(stream.link == nil ? "Adding to Torbox, please wait." : "Opening the stream, please wait.").font(.system(size: 42, weight: .semibold))
                 Button("Cancel") { cancel() }
             }
         }
@@ -134,7 +142,8 @@ struct StreamsScreen: View {
     }
 
     private func look() async {
-        guard isLooking else { return }
+        guard !hasAsked else { return }
+        hasAsked = true
         var wanted = choice.season.map { TitleCard.Place(season: $0, episode: choice.episode ?? 1) }
         // A show needs an episode. Without one, its first season and episode are used.
         if choice.title.kind == .show, wanted == nil, let details = await TitleStore.shared.details(choice.title),
@@ -143,22 +152,22 @@ struct StreamsScreen: View {
         }
         guard !Task.isCancelled else { return }
         place = wanted
-        let found = await StremioStore.shared.streams(of: choice.title, season: wanted?.season, episode: wanted?.episode)
-        guard !Task.isCancelled else { return }
-        (streams, problems, isLooking) = (StremioRule.sorted(found.streams), found.problems, false)
-        // A next episode prefers the addon that the current one came from.
-        if let provider = choice.provider, let match = streams.first(where: { $0.addon == provider }) { choose(match) }
+        await StremioStore.shared.streams(of: choice.title, season: wanted?.season, episode: wanted?.episode) { list in
+            found = list
+            // A next episode prefers the addon that the current one came from.
+            if let provider = choice.provider, !isTouched, adding == nil, let match = list.next(from: provider, StremioStore.shared.filter) { choose(match) }
+        }
     }
 
     private func choose(_ stream: StremioStream) {
         work?.cancel()
-        (adding, failure) = (stream, nil)
+        (adding, failure, isTouched) = (stream, nil, true)
         work = Task {
             do {
                 let video = try await StremioStore.shared.addPlayable(stream, titleName: choice.name, id: choice.title, season: place?.season, episode: place?.episode)
                 if !Task.isCancelled { play(video) }
             } catch {
-                if !Task.isCancelled { failure = (error as? TorBoxError)?.localizedDescription ?? "The video could not be added." }
+                if !Task.isCancelled { failure = (error as? TorBoxError)?.localizedDescription ?? (stream.link == nil ? "The video could not be added." : "The stream could not be opened.") }
             }
         }
     }
