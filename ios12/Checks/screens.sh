@@ -21,7 +21,6 @@ limit 900 xcodebuild build-for-testing -project AirTV12.xcodeproj -scheme AirTV1
 say built
 
 node Checks/standins.mjs > standins.log 2>&1 &
-node ../ios/Fixtures/tv.mjs >> tv.log 2>&1 &
 
 # The memory after the first videos of a launch and after the last. Without a leak they are about the same.
 check_memory() { python3 - "$1" << 'END'
@@ -39,6 +38,9 @@ device=$1
 result=0
 rm -rf build/pictures test.log
 touch build/started
+# Each iPad gets a TV of its own, which starts afresh.
+node ../ios/Fixtures/tv.mjs > tv.log 2>&1 &
+tv=$!
 limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "slow to start"
 say "device ready"
 TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit $3 xcodebuild test-without-building \
@@ -48,7 +50,7 @@ grep -q "Test Case" test.log || tail -30 test.log | cut -c1-400
 grep -E "error:|Test Case|Synthesize|: Tap |rash" test.log | cut -c1-200 | tail -300
 grep -E "^Test Case.*(passed|failed)|: error:" test.log
 limit 30 xcrun simctl io "$device" screenshot build/pictures/99-last.png > /dev/null 2>&1
-tail -5 tv.log
+head -12 tv.log | cut -c1-300
 events="$(xcrun simctl get_app_container "$device" app.airtv.ios12 data)/Library/Application Support/events.txt"
 cat "$events"
 [ -n "$4" ] || check_memory "$events" || result=1
@@ -75,6 +77,7 @@ for picture in build/pictures/*.png; do
   echo "PICTURE $2-$(basename "$picture") $(base64 -i "${picture%.png}.jpg" | tr -d '\n')"
 done
 xcrun simctl shutdown "$device"
+kill $tv; wait $tv
 echo "RESULT of $2: $result"
 return $result
 }

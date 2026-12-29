@@ -12,6 +12,10 @@ final class ScreenTests: XCTestCase {
 
     // XCTest runs these in the order of their names. The first one leaves its settings for the others.
 
+    override func tearDown() {
+        if testRun?.hasSucceeded == false { take("91-failed-" + name.filter(\.isNumber)) }
+    }
+
     func test1Everything() {
         app.launch()
         // A file with settings comes in, as if by AirDrop.
@@ -223,6 +227,8 @@ final class ScreenTests: XCTestCase {
     private func play(_ number: Int) {
         let episode = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '\(number). The tide \(number)'")).firstMatch
         if !episode.exists {
+            // The library moves while its parts come in, and a tap then opens something else.
+            sleep(2)
             app.collectionViews.staticTexts["Tide Pools"].firstMatch.tap()
             sleep(2)
             for _ in 1...4 where !episode.waitForExistence(timeout: 2) { app.swipeUp() }
