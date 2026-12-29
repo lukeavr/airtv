@@ -16,7 +16,12 @@ concurrency:
 
 jobs:
   play:
-    runs-on: xcode-27
+    # GitHub often has no Mac with the newest Xcode free, and either one shows a crash.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [xcode-27, macos-26]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     defaults:
       run:
@@ -30,13 +35,14 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          xcodebuild -version; ls -d /Applications/Xcode*.app
           which xcodegen || brew install xcodegen
           xcodegen generate
           xcrun simctl list runtimes
           xcrun simctl list runtimes | grep tvOS || xcodebuild -downloadPlatform tvOS
           xcodebuild build -project AirTV.xcodeproj -scheme AirTVForAppleTV -configuration Debug \
             -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/tv ARCHS=arm64 \
-            -clonedSourcePackagesDirPath build/packages CODE_SIGNING_ALLOWED=NO | grep -E 'error:|BUILD'
+            -clonedSourcePackagesDirPath build/packages CODE_SIGNING_ALLOWED=NO | tee build.log | grep -E 'error:|BUILD'
       - name: Play
         timeout-minutes: 10
         run: ../scripts/appletv-player.sh
