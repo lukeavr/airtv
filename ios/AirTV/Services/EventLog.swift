@@ -27,6 +27,9 @@ final class EventLog {
         #endif
     }
 
+    /// The last events of the visit before this one.
+    var earlierEvents: [String] { earlier }
+
     func add(_ text: String) {
         let line = LogFile.line(text)
         events.append(line)

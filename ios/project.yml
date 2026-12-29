@@ -24,7 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.38"
+        MARKETING_VERSION: "0.40"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]
@@ -76,12 +76,15 @@ targets:
       - AirTV/Resources
     dependencies:
       - package: VideoEngine
+      # Named here because the code uses only what AVKit adds to a window. The linker does not count that as use, and leaves AVKit out.
+      # The app then closes when a video starts.
+      - sdk: AVKit.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.tv
         PRODUCT_NAME: AirTV
         PRODUCT_MODULE_NAME: AirTVForAppleTV
-        MARKETING_VERSION: "0.11"
+        MARKETING_VERSION: "0.12"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]

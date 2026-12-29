@@ -5,6 +5,8 @@ import SwiftUI
 struct TVApp: App {
     @Environment(\.scenePhase) private var phase
 
+    init() { CrashNote.start() }
+
     var body: some Scene {
         WindowGroup {
             ProfileRoot()
@@ -22,8 +24,54 @@ struct TVApp: App {
     @MainActor private static func arrive() {
         TVModel.shared.listen()
         TraktStore.shared.returned()
+        #if DEBUG
+        // The player's test in a simulator: takes the library of the stand-in for TorBox, and plays its first video.
+        if ProcessInfo.processInfo.environment["AIRTV_PLAYS"] != nil { return playSample() }
+        #endif
         Task { await AppModel.shared.refreshIfOld() }
     }
+
+    #if DEBUG
+    @MainActor private static var hasPlayedSample = false
+
+    @MainActor private static func playSample() {
+        guard !hasPlayedSample else { return }
+        hasPlayedSample = true
+        Task {
+            try? await AppModel.shared.useKey("sample-box-pass")
+            let videos = AppModel.shared.library.videos.values.sorted { $0.id.description < $1.id.description }
+            guard videos.count > 1 else { return print("Event: no sample") }
+            let playback = TVPlayback.shared
+            // Chosen on the Apple TV, with subtitles, a pause and a skip.
+            playback.play(videos[0], from: 0)
+            await watchSample("chosen here", 8)
+            if let subtitles = playback.session?.subtitleTracks.first { playback.session?.chooseSubtitles(subtitles) }
+            await watchSample("with subtitles", 4)
+            playback.control("pause", number: nil, text: nil)
+            await watchSample("paused", 2)
+            playback.control("play", number: nil, text: nil)
+            playback.control("seek", number: 2, text: nil)
+            await watchSample("after a skip", 4)
+            // Handed over by an iPad, while the first one plays, and again after stopping.
+            let handoff = Message.Handoff(file: videos[1].id.description, link: "", title: "Sample", position: 3, duration: 60, deviceName: "iPad")
+            playback.open(handoff)
+            await watchSample("handed over", 8)
+            playback.stop()
+            await watchSample("stopped", 2)
+            playback.open(handoff)
+            await watchSample("handed over again", 6)
+            print("Event: sample finished")
+        }
+    }
+
+    @MainActor private static func watchSample(_ name: String, _ seconds: Int) async {
+        for _ in 0..<seconds {
+            try? await Task.sleep(for: .seconds(1))
+            let state = PlayerModel.shared.state
+            print("Event: \(name), position \(state.position), \(TVPlayback.shared.state.status), \(state.failure ?? "no failure")")
+        }
+    }
+    #endif
 
     /// tvOS stops the app a moment after it has left the screen. The position is saved and the paired devices are told before that.
     @MainActor private static func leave() {
@@ -61,7 +109,7 @@ enum Page: Hashable {
     /// Everything, one kind, or what is neither a movie nor a show.
     case all(Guess.Kind?), others
     case title(String)
-    case explore, search, providers, settings, addons, twitch, twitchSettings
+    case explore, search, providers, settings, addons, twitch, twitchSettings, crash
     case list(ExploreList)
     /// The files of a movie, a show or one episode.
     case files(String, TitleCard.Place?)
@@ -126,6 +174,7 @@ struct RootScreen: View {
                         case .addons: AddonsScreen()
                         case .twitch: TwitchScreen()
                         case .twitchSettings: TwitchSettingsScreen()
+                        case .crash: CrashScreen()
                         case .list(let list): ExploreListScreen(list: list)
                         case .files(let id, let place): FilesScreen(id: id, place: place)
                         case .streams(let choice):

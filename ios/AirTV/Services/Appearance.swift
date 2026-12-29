@@ -313,6 +313,9 @@ final class Appearance {
         return Color(UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 
+    /// The same in one fixed mode.
+    func card(_ depth: FrostDepth, isDark: Bool) -> Color { Color(cardColour(depth, dark: isDark)) }
+
     private func cardColour(_ depth: FrostDepth, dark: Bool) -> UIColor {
         let clear = depth == .place ? details?.plan.clear : nil
         let opacity = max((dark ? clear?.darkCardOpacity : clear?.lightCardOpacity) ?? FrostPlan.cardOpacity, increaseContrast ? 0.92 : 0)

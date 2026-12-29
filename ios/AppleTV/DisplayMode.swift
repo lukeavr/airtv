@@ -10,7 +10,13 @@ enum DisplayMode {
 
     private static var manager: AVDisplayManager? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.flatMap(\.windows).first { $0.isKeyWindow }?.avDisplayManager ?? scenes.first?.windows.first?.avDisplayManager
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first else { return nil }
+        // AVKit adds this to every window. Asking a window without it would end the app, and a video can do without a change of the TV.
+        guard window.responds(to: #selector(getter: UIWindow.avDisplayManager)) else {
+            EventLog.shared.add("Picture: the TV cannot be asked, AVKit is missing")
+            return nil
+        }
+        return window.avDisplayManager
     }
 
     /// Whether the TV has to change for this video.

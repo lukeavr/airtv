@@ -1,0 +1,57 @@
+name: Apple TV
+
+# Builds only the Apple TV app, for a real one, on the usual Macs, which are free far more often than the ones with the newest Xcode. The iOS build makes it too.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["ios/AppleTV/**", ".github/workflows/appletv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appletv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: ../scripts/check-secrets.sh
+      - name: Build
+        run: |
+          set -o pipefail
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild build -project AirTV.xcodeproj -scheme AirTVForAppleTV -configuration Release \
+            -destination 'generic/platform=tvOS' -derivedDataPath build/tv \
+            -clonedSourcePackagesDirPath build/packages \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee build-tv.log | grep -E 'error:|BUILD'
+      - name: Package
+        run: |
+          app=build/tv/Build/Products/Release-appletvos/AirTV.app
+          test -f "$app/Assets.car"
+          # Without AVKit, the app closes when a video starts.
+          otool -L "$app/AirTV" | grep AVKit
+          mkdir -p build/tv-ipa/Payload
+          cp -R "$app" build/tv-ipa/Payload/
+          (cd build/tv-ipa && zip -qry ../AirTV-AppleTV.ipa Payload)
+          plutil -p "$app/Info.plist" | grep -E 'ShortVersion|MinimumOS|DTSDKName'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirTV-AppleTV-ipa
+          path: ios/build/AirTV-AppleTV.ipa
+          retention-days: 30
+      # Turns the places in a crash note into names.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-AppleTV
+          path: ios/build/tv/Build/Products/Release-appletvos/AirTV.app.dSYM
+          retention-days: 30

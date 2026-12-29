@@ -141,6 +141,7 @@ struct FilesView: View {
                 }
             }
         }
+        .cardList()
     }
 
     private func sorted(_ entries: [TitleCard.Entry]) -> [Video] { entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) } }
