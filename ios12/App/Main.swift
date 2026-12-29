@@ -175,8 +175,8 @@ final class VideoList: UITableViewController, UISearchResultsUpdating {
         let video = shown[indexPath.row]
         let sheet = UIAlertController(title: video.name, message: video.hint, preferredStyle: .actionSheet)
         func add(_ title: String, _ action: @escaping () -> Void) { sheet.addAction(UIAlertAction(title: title, style: .default) { _ in action() }) }
-        add("Play here") { self.play(video, isFast: false) }
-        add("Play here, faster decoding") { self.play(video, isFast: true) }
+        add("Play here") { self.play(video, isApple: true) }
+        add("Play here, VLC's own decoder") { self.play(video, isApple: false) }
         add("Test Apple's decoder") {
             self.link(video) { self.top.present(AppleDecoder(link: $0, size: video.size, hint: video.hint), animated: true) }
         }
@@ -201,25 +201,28 @@ final class VideoList: UITableViewController, UISearchResultsUpdating {
         }
     }
 
-    private func play(_ video: Video, isFast: Bool) {
+    private func play(_ video: Video, isApple: Bool) {
         link(video) { link in
-            let start = { self.top.present(EnginePlayer(link: link, hint: video.hint, isFast: isFast), animated: true) }
-            if let reason = video.problem { return self.warn(video, reason, from: "name", tryAnyway: start) }
-            guard !video.isH264 else { return start() }
-            // The name may leave it out, but the file itself knows.
+            // The file itself knows more than its name.
             self.navigationItem.prompt = "Checking the video"
             Fetch.part(of: link, from: 0, count: 1_000_000) { result in
                 self.navigationItem.prompt = nil
-                guard case .success(let head) = result, let track = Matroska.track(in: head), let reason = track.problem else { return start() }
-                self.warn(video, reason, from: "file", tryAnyway: start)
+                let track = (try? result.get()).flatMap { Matroska.track(in: $0) }
+                // Only MKV files tell. For the others, a name with HDR in it means the usual kind.
+                let transfer = track.map { $0.transfer ?? 0 } ?? (video.name.lowercased().contains("hdr") ? 16 : 0)
+                let start = {
+                    self.top.present(EnginePlayer(link: link, hint: video.hint, isApple: isApple, transfer: transfer), animated: true)
+                }
+                guard let reason = track.map({ $0.problem }) ?? video.problem else { return start() }
+                self.warn(video, reason, from: track == nil ? "name" : "file", tryAnyway: start)
             }
         }
     }
 
     private func warn(_ video: Video, _ reason: String, from source: String, tryAnyway: @escaping () -> Void) {
         Report.add("Warning shown: \(reason), known from the \(source)")
-        let words = "It is \(reason), which this iPad can't play well." + (tv.isConnected ? "" : " Connect to the TV to play it there.")
-        let alert = UIAlertController(title: "This video probably won't show here", message: words, preferredStyle: .alert)
+        let words = "It is \(reason), which is too much for this iPad." + (tv.isConnected ? "" : " Connect to the TV to play it there.")
+        let alert = UIAlertController(title: "This video probably won't play well here", message: words, preferredStyle: .alert)
         if tv.isConnected { alert.addAction(UIAlertAction(title: "Play on the TV", style: .default) { _ in self.playOnTV(video) }) }
         alert.addAction(UIAlertAction(title: "Try it here", style: .default) { _ in tryAnyway() })
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))

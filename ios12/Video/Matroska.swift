@@ -11,6 +11,17 @@ enum Matroska {
         var height = 0
         /// Bytes that the file leaves out of the start of every picture.
         var missing = Data()
+        /// How brightness is stored, if the file says so outside the video itself.
+        var statedTransfer: Int?
+        /// The Dolby Vision profile. Profile 5 has no ordinary HDR picture in it, so its colors come out wrong.
+        var dolbyProfile: Int?
+        var isDolbySettings = false
+
+        /// 16 is PQ (HDR10), 18 is HLG. The file's own word comes first, then the decoder's settings.
+        var transfer: Int? {
+            if let stated = statedTransfer, stated != 2 { return stated }
+            return isHEVC ? HEVCSettings.transfer(settings) : nil
+        }
 
         var isHEVC: Bool { codec == "V_MPEGH/ISO/HEVC" }
         var isH264: Bool { codec == "V_MPEG4/ISO/AVC" }
@@ -36,7 +47,7 @@ enum Matroska {
         guard head.starts(with: [0x1A, 0x45, 0xDF, 0xA3]) else { return nil }
         var tracks: [Track] = []
         var isVideo: [Bool] = []
-        walk(head, from: 0, into: [0x1853_8067, 0x1654_AE6B, 0xAE, 0xE0, 0x6D80, 0x6240, 0x5034]) { id, place in
+        walk(head, from: 0, into: [0x1853_8067, 0x1654_AE6B, 0xAE, 0xE0, 0x6D80, 0x6240, 0x5034, 0x55B0, 0x41E4]) { id, place in
             if id == 0xAE {
                 tracks.append(Track())
                 isVideo.append(false)
@@ -51,6 +62,9 @@ enum Matroska {
             case 0x63A2: tracks[last].settings = Data(head[place])
             case 0xB0: tracks[last].width = number(head, place)
             case 0xBA: tracks[last].height = number(head, place)
+            case 0x55BA: tracks[last].statedTransfer = number(head, place)
+            case 0x41E7: tracks[last].isDolbySettings = [0x6476_6343, 0x6476_7643].contains(number(head, place))
+            case 0x41ED: if tracks[last].isDolbySettings, place.count > 2 { tracks[last].dolbyProfile = Int(head[place.lowerBound + 2] >> 1) }
             case 0x4255: tracks[last].missing = Data(head[place])
             default: break
             }

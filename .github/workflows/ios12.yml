@@ -30,8 +30,10 @@ jobs:
       - name: Test the MKV code against ffprobe
         run: |
           which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/matroska" ios12/Video/Matroska.swift ios12/Checks/matroska.swift
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/matroska" ios12/Video/Matroska.swift ios12/Video/HEVCSettings.swift ios12/Checks/matroska.swift
           ios12/Checks/matroska.sh "$RUNNER_TEMP/matroska" "$RUNNER_TEMP/samples"
+      - name: Test the change to VLC's picture code
+        run: cc -Wall -Werror -Iios12/Engine -o "$RUNNER_TEMP/shader" ios12/Engine/Shader.c ios12/Checks/shader.c && "$RUNNER_TEMP/shader"
       - uses: actions/upload-artifact@v4
         with:
           name: samples
@@ -72,6 +74,20 @@ jobs:
           lipo ios12/Vendor/MobileVLCKit.framework/MobileVLCKit -thin arm64 -output "$RUNNER_TEMP/thin"
           mv "$RUNNER_TEMP/thin" ios12/Vendor/MobileVLCKit.framework/MobileVLCKit
           strings -a ios12/Vendor/MobileVLCKit.framework/MobileVLCKit | grep -E '^Lavc[0-9]' | sort -u
+
+      - name: Check that the engine still has the places that the app changes
+        run: |
+          engine=ios12/Vendor/MobileVLCKit.framework/MobileVLCKit
+          otool -Iv "$engine" > "$RUNNER_TEMP/symbols"
+          for name in glShaderSource VTIsHardwareDecodeSupported; do grep " _$name$" "$RUNNER_TEMP/symbols"; done
+          strings -a "$engine" > "$RUNNER_TEMP/strings"
+          for text in 'gl_FragColor = result * FillColor;' 'void main(void) {' 'Coefficients' 'videotoolbox-hw-decoder-only' \
+            'videotoolbox-cvpx-chroma' "device doesn't support HEVC" 'built with support for libplacebo'; do
+            grep -F -m1 -- "$text" "$RUNNER_TEMP/strings" || { echo "FAILED: the engine lacks: $text"; exit 1; }
+          done
+          cc -Wall -Iios12/Engine -dynamiclib -DLIBRARY -framework VideoToolbox -framework CoreMedia -install_name "$RUNNER_TEMP/MobileVLCKit" -o "$RUNNER_TEMP/MobileVLCKit" ios12/Checks/redirect.c
+          cc -Wall -Iios12/Engine -framework VideoToolbox -framework CoreMedia -o "$RUNNER_TEMP/redirect" ios12/Checks/redirect.c ios12/Engine/*.c "$RUNNER_TEMP/MobileVLCKit"
+          "$RUNNER_TEMP/redirect"
 
       - name: Build
         working-directory: ios12

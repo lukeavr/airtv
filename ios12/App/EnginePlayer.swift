@@ -18,7 +18,8 @@ final class EnginePlayer: UIViewController {
 
     private let link: URL
     private let hint: String
-    private let isFast: Bool
+    private let isApple: Bool
+    private let transfer: Int
     private let player = VLCMediaPlayer()
     private var media: VLCMedia?
     private let picture = UIView()
@@ -34,8 +35,8 @@ final class EnginePlayer: UIViewController {
     private var hasFailed = false
     private let log = DecoderLog()
 
-    init(link: URL, hint: String, isFast: Bool) {
-        (self.link, self.hint, self.isFast) = (link, hint, isFast)
+    init(link: URL, hint: String, isApple: Bool, transfer: Int) {
+        (self.link, self.hint, self.isApple, self.transfer) = (link, hint, isApple, transfer)
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -95,8 +96,15 @@ final class EnginePlayer: UIViewController {
         VLCLibrary.shared().loggers = [log]
         let media: VLCMedia? = VLCMedia(url: link)
         media?.addOption(":network-caching=3000")
-        // Leaves out the last step of cleaning up each picture. That is less exact, and much less work.
-        if isFast { media?.addOption(":avcodec-skiploopfilter=4") }
+        let fixes = AirTVFixEngine()
+        if fixes < 2 { Report.add("The video engine took only \(fixes) of 2 changes") }
+        AirTVSetUsesAppleHEVC(isApple)
+        AirTVSetTransfer(Int32(transfer))
+        if isApple {
+            // Lets Apple's decoder work without the chip, and asks it for 8-bit pictures, which this iPad's graphics chip can show.
+            media?.addOption(":no-videotoolbox-hw-decoder-only")
+            media?.addOption(":videotoolbox-cvpx-chroma=420v")
+        }
         self.media = media
         player.media = media
         player.drawable = picture
@@ -120,7 +128,7 @@ final class EnginePlayer: UIViewController {
             let sample = self.sample()
             let start = startedAt.map { "started after \(seconds($0 - openedAt))" } ?? "never started"
             Report.add([
-                "Here, \(mode): closed after \(seconds(now - openedAt)), \(start)", format, "shown \(sample.shown), lost \(sample.lost)", log.notes,
+                "Here, \(mode): closed after \(seconds(now - openedAt)), \(start)", format, colors, "shown \(sample.shown), lost \(sample.lost)", log.notes,
                 "memory \(Report.memory) MB",
             ].joined(separator: ", "))
         }
@@ -159,7 +167,11 @@ final class EnginePlayer: UIViewController {
     // MARK: Measuring
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
-    private var mode: String { isFast ? "faster decoding" : "normal" }
+    private var mode: String { isApple ? "Apple's decoder" : "VLC's decoder" }
+    private var colors: String {
+        let name = transfer == AirTVTransferPQ ? "HDR10" : transfer == AirTVTransferHLG ? "HLG" : "ordinary"
+        return "colors \(name)" + (name == "ordinary" ? "" : AirTVConversions() > 0 ? " converted" : " NOT converted")
+    }
     private func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }
 
     private func sample() -> Sample {
@@ -189,7 +201,7 @@ final class EnginePlayer: UIViewController {
         let progress = first.map { "Measuring minute \(minute) of \(Self.minutes): \(Int(sample.wall - $0.wall)) of 60 s" } ?? (measureFrom == nil ? "" : "Measuring starts in a moment")
         label.text = [
             " \(format)  \(startedAt == nil ? "opening, \(seconds(now - openedAt))" : "started after \(seconds(startedAt! - openedAt))") ",
-            " Shown \(sample.shown), lost \(sample.lost), memory \(Report.memory) MB, \(Report.heat) ",
+            " Shown \(sample.shown), lost \(sample.lost), memory \(Report.memory) MB, \(Report.heat), \(colors) ",
             result.isEmpty ? nil : " \(result) ", progress.isEmpty ? nil : " \(progress) ",
         ].compactMap { $0 }.joined(separator: "\n")
     }
@@ -206,7 +218,7 @@ final class EnginePlayer: UIViewController {
         }
         result = "Result of minute \(minute): \(words)"
         Report.add([
-            "Here, \(mode), minute \(minute): \(words)", format, "moved \(seconds(moved)) in \(seconds(time))", "lost \(last.lost - first.lost)",
+            "Here, \(mode), minute \(minute): \(words)", format, colors, "moved \(seconds(moved)) in \(seconds(time))", "lost \(last.lost - first.lost)",
             "sound lost \(last.soundLost - first.soundLost)", "started after \(seconds((startedAt ?? openedAt) - openedAt))",
             log.notes, "memory \(Report.memory) MB", Report.heat,
         ].joined(separator: ", "))
@@ -252,7 +264,8 @@ final class DecoderLog: NSObject, VLCLogging {
     private static let phrases = [
         "picture is too late", "late frames, dropping", "5 seconds of late video", "Failed to adapt decoder format to display",
         "failed to create video output", "Failed to create video converter", "Failed to convert", "Too high level of recursion",
-        "failed to enable threaded decoding", "using frame thread mode", "using slice thread mode",
+        "failed to enable threaded decoding", "pic_holder_wait timed out", "device doesn't support HEVC", "vt decoder failure",
+        "video format description creation failed", "using frame thread mode", "using slice thread mode",
     ]
 
     /// VLC writes from its own threads.

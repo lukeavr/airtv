@@ -8,7 +8,7 @@ enum MatroskaCheck {
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         guard let track = Matroska.track(in: Data(data.prefix(2_000_000))) else { return print("no track") }
         let piece = CommandLine.arguments.count > 2 ? Data(data.dropFirst(Int(CommandLine.arguments[2])!)) : data
-        print("\(track.codec) \(track.width)x\(track.height) \(track.depth ?? 0)-bit")
+        print("\(track.codec) \(track.width)x\(track.height) \(track.depth ?? 0)-bit \(track.transfer ?? 0) \(HEVCSettings.transfer(track.settings) ?? 0)")
         for picture in Matroska.pictures(in: piece, track: track.number) {
             print(picture.time, picture.place.count + track.missing.count, picture.isKey ? "key" : "")
         }

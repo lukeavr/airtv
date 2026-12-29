@@ -29,7 +29,7 @@ struct Video {
     /// Why this iPad can't play it well, if the name says so.
     var problem: String? {
         guard isHEVC || !isH264 else { return nil }
-        if isTenBit { return isHEVC ? "10-bit HEVC" : "a 10-bit video" }
+        if isTenBit, !isHEVC, hint.hasPrefix("4K") { return "a 4K video" }
         return isHEVC && hint.hasPrefix("4K") ? "4K HEVC" : nil
     }
 
@@ -39,8 +39,9 @@ struct Video {
 extension Matroska.Track {
     /// Why this iPad can't play it well, if the file says so.
     var problem: String? {
+        if isH264, depth == 10 { return "10-bit H.264" }
         guard isHEVC else { return nil }
-        if let depth = depth, depth > 8 { return "\(depth)-bit HEVC" }
+        if dolbyProfile == 5 { return "Dolby Vision without an ordinary picture" }
         return width > 2000 ? "4K HEVC" : nil
     }
 }
