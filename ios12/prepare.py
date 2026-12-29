@@ -33,6 +33,12 @@ PATCHES = [
     ("Core/LibraryForTV", "size.formatted(.byteCount(style: .file))", "Old.size(size)"),
     ("Core/TrackChoice", "Locale.Language(identifier: start).languageCode?.identifier(.alpha2) ?? start", "Old.shortLanguage(start)"),
     ("Core/WebSubtitles", 'fileName.replacing(#/\\.[A-Za-z0-9]{2,4}$/#, with: "")', 'fileName.replacingOccurrences(of: "\\\\.[A-Za-z0-9]{2,4}$", with: "", options: .regularExpression)'),
+    # iOS 12 has no Regex.
+    ("Core/WebSubtitles", '(item["url"] as? String)?.firstMatch(of: #//file/([0-9]{1,15})$/#) else', '(item["url"] as? String).flatMap({ Old.groups("/file/([0-9]{1,15})$", in: $0).first }) else'),
+    ("Core/WebSubtitles", "String(match.1)", "match[1]"),
+    ("Core/WebSubtitles", "text.matches(of: #/(\\d+):(\\d\\d):(\\d\\d)[,.](\\d{1,3})\\s*-->/#).compactMap", 'Old.groups("(\\\\d+):(\\\\d\\\\d):(\\\\d\\\\d)[,.](\\\\d{1,3})\\\\s*-->", in: text).compactMap'),
+    ("Core/WebSubtitles", "Double(match.1), let minutes = Double(match.2), let seconds = Double(match.3)", "Double(match[1]), let minutes = Double(match[2]), let seconds = Double(match[3])"),
+    ("Core/WebSubtitles", '"0.\\(match.4)"', '"0.\\(match[4])"'),
     ("Core/TraktClient", "(try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))", "Old.date(text)"),
     ("Core/TraktClient", "Date(timeIntervalSince1970: time / 1000).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))", "Old.text(Date(timeIntervalSince1970: time / 1000), parts: true)"),
     ("Services/TorBox", "guard let (_, response) = try? session.bytes(for: request) else { return false }\n        return [401, 403, 404, 410].contains((response as? HTTPURLResponse)?.statusCode)",

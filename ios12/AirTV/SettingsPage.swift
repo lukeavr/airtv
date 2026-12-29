@@ -177,7 +177,8 @@ final class SettingsPage: FormPage {
 
     private func share(_ items: [Any], from source: UIView) {
         let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        (sheet.popoverPresentationController?.sourceView, sheet.popoverPresentationController?.sourceRect) = (source, source.bounds)
+        sheet.popoverPresentationController?.sourceView = source
+        sheet.popoverPresentationController?.sourceRect = source.bounds
         show(sheet)
     }
 }

@@ -58,7 +58,7 @@ final class TitlePage: ListPage {
     }
 
     /// The episode or movie that the large button plays.
-    private var next: (video: Video, name: String)? {
+    private var upNow: (video: Video, name: String)? {
         let positions = Model.shared.positions
         if card.kind == .show, let place = card.current(positions) {
             return card.version(season: place.season, episode: place.episode, positions).map { ($0, "S\(place.season) E\(place.episode)") }
@@ -138,7 +138,7 @@ final class TitlePage: ListPage {
         let (cast, makers) = (details?.cast.prefix(6).map(\.name) ?? [], details?.makers.prefix(3).map(\.name) ?? [])
         cell.people.text = [makers.isEmpty ? nil : "By \(makers.joined(separator: ", "))", cast.isEmpty ? nil : "With \(cast.joined(separator: ", "))"].compactMap { $0 }.joined(separator: "\n")
         cell.buttons.clear()
-        guard let next else {
+        guard let next = upNow else {
             cell.buttons.addArrangedSubview(UILabel(.callout, Theme.faint))
             (cell.buttons.arrangedSubviews[0] as? UILabel)?.text = "Not in your TorBox library"
             return

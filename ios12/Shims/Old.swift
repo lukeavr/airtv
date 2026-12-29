@@ -47,6 +47,15 @@ enum Old {
         "vie": "vi", "wel": "cy", "cym": "cy", "xho": "xh", "zul": "zu", "sot": "st", "tsn": "tn",
     ]
 
+    /// Every match of a pattern: the whole of it, and then its groups.
+    static func groups(_ pattern: String, in text: String) -> [[String]] {
+        guard let pattern = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let whole = text as NSString
+        return pattern.matches(in: text, range: NSRange(location: 0, length: whole.length)).map { match in
+            (0..<match.numberOfRanges).map { match.range(at: $0).location == NSNotFound ? "" : whole.substring(with: match.range(at: $0)) }
+        }
+    }
+
     /// A comma after the last item is easily left behind when a file is edited by hand, and iOS 12 does not accept it.
     static func withoutSpareCommas(_ file: Data) -> Data {
         var kept = [UInt8]()

@@ -94,7 +94,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
         (grid.dataSource, grid.delegate) = (self, self)
         grid.register(PosterCell.self, forCellWithReuseIdentifier: "poster")
         grid.register(ShelfCell.self, forCellWithReuseIdentifier: "shelf")
-        grid.register(Heading.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "heading")
+        grid.register(GridHeading.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "heading")
         puller.tintColor = Theme.faint
         puller.addTarget(self, action: #selector(pull), for: .valueChanged)
         grid.refreshControl = puller
@@ -218,7 +218,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
     }
 
     func collectionView(_ view: UICollectionView, viewForSupplementaryElementOfKind kind: String, at index: IndexPath) -> UICollectionReusableView {
-        let heading = view.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "heading", for: index) as! Heading
+        let heading = view.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "heading", for: index) as! GridHeading
         if index.section == 0 { heading.show("Continue Watching", nil) } else {
             let name = Options.kind == .movie ? "Movies" : Options.kind == .show ? "Shows" : Options.source.title
             heading.show(cards.isEmpty ? "" : "\(name), \(cards.count)", notice)
@@ -263,7 +263,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
     }
 }
 
-final class Heading: UICollectionReusableView {
+final class GridHeading: UICollectionReusableView {
     private let title = UILabel(.title3, bold: true)
     private let notice = UILabel(.footnote, Theme.faint, lines: 2)
 
