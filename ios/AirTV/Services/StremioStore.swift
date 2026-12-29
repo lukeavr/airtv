@@ -140,7 +140,7 @@ final class StremioStore {
 
     /// Only the ones that Continue Watching can show. Marks can add hundreds of others.
     var startedVideos: [FileID: Video] {
-        let started = home.app.positions.records.values.lazy.filter { !$0.watched && ($0.position > 0 || $0.next == true) && $0.file.hasPrefix("link:") }
+        let started = home.app.positions.records.values.filter { !$0.watched && ($0.position > 0 || $0.next == true) && $0.file.hasPrefix("link:") }
         return Dictionary(uniqueKeysWithValues: started.compactMap { FileID($0.file) }.compactMap { id in video(id).map { (id, $0) } })
     }
 

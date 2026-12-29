@@ -284,16 +284,7 @@ struct RootView: View {
         } message: {
             Text("Videos can use several gigabytes. You can change this in Settings.")
         }
-        .alert("Mobile data is off for videos", isPresented: $navigation.showsMobileDataOff) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Connect to Wi-Fi, or allow mobile data in Settings.")
-        }
-        .alert("Not everything was marked", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(app.notice ?? "")
-        }
+        .modifier(Notices(app: app, navigation: navigation))
         .darkened(navigation.isDarkened)
         .background { WindowReader() }
     }
@@ -344,6 +335,26 @@ struct RootView: View {
 
     private var asks: Binding<Bool> {
         Binding(get: { navigation.asking != nil }, set: { _ in })
+    }
+}
+
+/// What only has to be read. Apart from the main view, because the compiler could not work out one that long.
+private struct Notices: ViewModifier {
+    var app: AppModel
+    @Bindable var navigation: Navigation
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Mobile data is off for videos", isPresented: $navigation.showsMobileDataOff) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Connect to Wi-Fi, or allow mobile data in Settings.")
+            }
+            .alert("Not everything was marked", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(app.notice ?? "")
+            }
     }
 }
 
