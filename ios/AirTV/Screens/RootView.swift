@@ -289,6 +289,11 @@ struct RootView: View {
         } message: {
             Text("Connect to Wi-Fi, or allow mobile data in Settings.")
         }
+        .alert("Not everything was marked", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(app.notice ?? "")
+        }
         .darkened(navigation.isDarkened)
         .background { WindowReader() }
     }

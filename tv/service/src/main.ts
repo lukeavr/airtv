@@ -232,6 +232,9 @@ method('hideNext', ({ hub, home }, { show }) => hub.hideNext(home, Number(show))
 
 method('watched', ({ positions }) => ({ watched: positions.all() }));
 
+/** Every episode of a show, for marking it as watched. Nothing when the list could not be read in full. */
+method('episodes', async ({ library }, { id }) => ({ seasons: await movies.episodes(id, library.movieKey) }));
+
 /** What The Movie Database knows about a title, and about one of its seasons. */
 method('about', async ({ library }, { id, season }) => ({ about: await movies.about(id, season, library.movieKey) }));
 

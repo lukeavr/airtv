@@ -62,6 +62,7 @@ struct TitleView: View {
                 season = season ?? card.current(app.positions)?.season ?? card.seasons.first
                 if let title = card.summary?.id { details = await titles.details(title) }
                 season = season ?? seasonNumbers(card).first
+                await titles.prepareMarks(card)
             }
             .onChange(of: card.current(app.positions)) { _, place in
                 // The next episode after watching one can be in another season.
@@ -198,6 +199,8 @@ struct TitleView: View {
                 .contextMenu {
                     LibraryButton(card.summary)
                     StremioAddonsButton(choice: StremioChoice(title: id, name: card.name, season: addonSeason, episode: addonEpisode)) { choice = $0 }
+                    if card.kind == .movie { WatchedButtons(card: card, range: .all) }
+                    if let addonSeason, let addonEpisode { WatchedButtons(card: card, range: .place(.init(season: addonSeason, episode: addonEpisode))) }
                 }
             } else {
                 Label("Not in TorBox", systemImage: "tray").font(.headline).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 36).padding(.trailing, 8)
@@ -225,7 +228,7 @@ struct TitleView: View {
             LibraryButton(card.summary)
             TorBoxButton(card: card, place: card.menuPlace(app.positions))
             StremioAddonsButton(choice: StremioChoice.of(card, place: card.menuPlace(app.positions))) { choice = $0 }
-            if !card.entries.isEmpty { WatchedButtons(card: card, range: .all) }
+            if card.canMark { WatchedButtons(card: card, range: .all) }
             if !card.entries.isEmpty, !titles.key.isEmpty { Button("Change this title", systemImage: "magnifyingglass") { fixes = true } }
         }
     }
@@ -241,14 +244,14 @@ struct TitleView: View {
                     Picker("Season", selection: Binding(get: { shown }, set: { season = $0 })) {
                         ForEach(all, id: \.self) { Text(name(ofSeason: $0)).tag($0) }
                     }
-                    if !card.entries.isEmpty { Section { WatchedButtons(card: card, range: .season(shown)) } }
+                    if card.canMark { Section { WatchedButtons(card: card, range: .season(shown)) } }
                 } label: {
                     HStack(spacing: 6) {
                         Text(name(ofSeason: shown)).font(.title2.bold())
-                        if all.count > 1 || !card.entries.isEmpty { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
+                        if all.count > 1 || card.canMark { Image(systemName: "chevron.down").font(.headline).foregroundStyle(.secondary) }
                     }
                 }
-                .disabled(all.count < 2 && card.entries.isEmpty)
+                .disabled(all.count < 2 && !card.canMark)
                 .foregroundStyle(.white)
                 if hasSpecialEpisodes(card) {
                     Menu {
@@ -464,7 +467,9 @@ private struct EpisodeCard: View {
             StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
             if let video {
                 Button("Play from the beginning", systemImage: "backward.end") { navigation.play(video, from: 0) }
-                WatchedButtons(card: card, range: .place(place))
+            }
+            if card.canMark { WatchedButtons(card: card, range: .place(place)) }
+            if let video {
                 if app.isContinuing(video) {
                     Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(video) }
                 }

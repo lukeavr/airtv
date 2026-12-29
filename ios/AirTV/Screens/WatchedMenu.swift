@@ -1,25 +1,28 @@
 import SwiftUI
 
-/// Marks a movie, an episode, a season or a whole show, for the menus that open with touch and hold.
+/// Marks a movie, an episode, a season or a whole show, for the menus that open with touch and hold. It does not have to be in TorBox.
 struct WatchedButtons: View {
     @Environment(AppModel.self) private var app
     var card: TitleCard
     var range: TitleCard.Range
 
     var body: some View {
-        let isWatched = card.isWatched(range, app.positions)
-        if !isWatched {
+        let titles = TitleStore.shared
+        let marking = titles.marking(card, range)
+        if marking.offersWatched {
             Button(card.markName(range, "watched"), systemImage: "checkmark.circle") { mark(range, true) }
         }
-        if isWatched || card.hasStarted(range, app.positions) {
+        if marking.offersUnwatched {
             Button(card.markName(range, "unwatched"), systemImage: "circle") { mark(range, false) }
         }
-        if let end = card.end(of: range), !card.isWatched(.upTo(end), app.positions) {
+        if let end = marking.end, titles.marking(card, .upTo(end)).offersWatched {
             Button("Mark all up to here as watched", systemImage: "checkmark.circle.badge.plus") { mark(.upTo(end), true) }
         }
     }
 
-    private func mark(_ range: TitleCard.Range, _ watched: Bool) { app.mark(card.files(toMark: range, watched: watched, app.positions), watched: watched) }
+    private func mark(_ range: TitleCard.Range, _ watched: Bool) {
+        Task { if let notice = await TitleStore.shared.mark(card, range, watched: watched) { app.notice = notice } }
+    }
 }
 
 /// Opens the list of a title's files. For a show, the files start at the episode that was watched last or comes next.
@@ -98,6 +101,7 @@ struct LibraryCardMenu: View {
         } else {
             LibraryButton(card.summary)
             StremioAddonsButton(choice: StremioChoice.of(card, place: place)) { choice = $0 }
+            if card.canMark { WatchedButtons(card: card, range: .all) }
         }
     }
 }
