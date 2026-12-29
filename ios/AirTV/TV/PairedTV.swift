@@ -23,6 +23,9 @@ struct PairedTV: Codable, Equatable, Identifiable {
     /// Lets this device switch the Apple TV on and open AirTV there. Nil until that is set up.
     var remoteKey: AppleRemoteKey?
 
+    /// The TV still has to get the TorBox key that came from a file.
+    var needsKey: Bool?
+
     /// What this device played there, while it was not the main TV.
     var sent: SentVideos?
 

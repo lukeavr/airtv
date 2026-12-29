@@ -325,7 +325,7 @@ final class TVModel: PlaybackSource {
         sendPositions()
         sendUpNext()
         sendLocal()
-        if !welcome.hasKey { sendKey() }
+        if !welcome.hasKey || paired?.needsKey == true { sendKey() }
         // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
         if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
         lookOnTV = welcome.look
@@ -421,7 +421,17 @@ final class TVModel: PlaybackSource {
         connection.send("online.set", Message.Online(youTube: app.settings.youTube, changed: app.settings.youTubeChanged))
     }
 
-    func sendKey() { connection.send("key.set", Message.KeySet(torboxKey: app.key)) }
+    func sendKey() {
+        connection.send("key.set", Message.KeySet(torboxKey: app.key))
+        remember { $0.needsKey = nil }
+    }
+
+    /// A key came from a file. The TVs that are not connected now get it the next time they are.
+    func keyImported() {
+        for index in allPaired.indices { allPaired[index].needsKey = true }
+        PairedTV.save(allPaired)
+        if isRecognised { sendKey() }
+    }
 
     /// Whether the TV has the same addons, in the same order, with the same names.
     private static func sameAddons(_ onTV: [Message.StremioEntry], _ here: [(address: String, name: String)]) -> Bool {

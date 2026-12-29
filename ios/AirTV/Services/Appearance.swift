@@ -392,6 +392,43 @@ final class Appearance {
         }
     }
 
+    // MARK: A file with settings
+
+    var known: (look: SettingsBackup.Look, picture: Data?) {
+        (
+            .init(
+                accent: preset.rawValue, matchBackground: matchesBackground, iconFollowsWallpaper: iconFollowsWallpaper, frosting: frost.rawValue,
+                titleArt: showsTitleArt, usesWallpaper: usesWallpaper
+            ),
+            usesWallpaper ? (try? Data(contentsOf: file("image"))) : nil
+        )
+    }
+
+    /// Takes in the look of a file. A wallpaper that cannot be read is an error, and leaves everything as it was. Without the picture, this device
+    /// keeps its own wallpaper.
+    func restore(_ given: SettingsBackup.Look, picture: Data?) async throws {
+        let (level, oldLevel) = (given.frosting.flatMap(FrostLevel.init) ?? frost, frost)
+        if given.usesWallpaper == true, let picture {
+            frost = level
+            do { try await setWallpaper(picture) } catch {
+                frost = oldLevel
+                throw error
+            }
+            usesWallpaper = true
+        } else {
+            if given.usesWallpaper == false { useWallpaper(false) }
+            if level != oldLevel { try await setFrost(level) }
+        }
+        if let accent = given.accent.flatMap(AccentPreset.init) {
+            preset = accent
+            store.set(accent.rawValue, forKey: Keys.accent)
+        }
+        matchesBackground = usesWallpaper && given.matchBackground ?? matchesBackground
+        iconFollowsWallpaper = usesWallpaper && given.iconFollowsWallpaper ?? iconFollowsWallpaper
+        if let art = given.titleArt { showsTitleArt = art }
+        lookChanged()
+    }
+
     /// Back to the first look, for Clear saved data and the tests.
     func reset() {
         usesWallpaper = false

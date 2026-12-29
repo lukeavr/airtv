@@ -5,7 +5,7 @@ import Translation
 enum SettingsPage: Hashable {
     case torBox, torBoxKey, details, detailsKey, trakt, traktSignIn, traktTVSignIn, stremio
     case appearance, background, dailyWallpaper, playing, tv, devices, online, library
-    case about
+    case backup, about
 
     var title: String {
         switch self {
@@ -24,6 +24,7 @@ enum SettingsPage: Hashable {
         case .devices: "Other devices"
         case .online: "YouTube and Twitch"
         case .library: "Library"
+        case .backup: "Export and import"
         case .about: "About"
         }
     }
@@ -57,6 +58,7 @@ struct SettingsView: View {
                     row(.library, "square.stack", LocalStore.shared.source.title)
                 }
                 Section {
+                    row(.backup, "arrow.up.arrow.down.square")
                     ReportShareButton()
                     Button("Clear saved data", systemImage: "trash", role: .destructive) { asksClear = true }
                         // On its own row, because the iPad opens the question beside what it is attached to.
@@ -122,6 +124,7 @@ struct SettingsPageView: View {
             case .devices: DevicesPage()
             case .online: OnlinePage()
             case .library: LibraryPage()
+            case .backup: BackupPage()
             case .about: AboutPage()
             }
         }

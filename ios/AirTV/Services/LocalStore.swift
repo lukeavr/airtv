@@ -58,6 +58,12 @@ final class LocalStore {
         return new
     }
 
+    /// Adds the titles of a file, here and on the other devices.
+    func restore(_ entries: [LocalEntry]) {
+        let new = saved.library.restore(entries, now: Self.now)
+        if !new.isEmpty { changed(new) }
+    }
+
     func clear() {
         saved = Saved()
         SavedFile<Saved>(name).delete()

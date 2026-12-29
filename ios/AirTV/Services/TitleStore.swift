@@ -64,6 +64,28 @@ final class TitleStore {
         lookUp()
     }
 
+    // MARK: A file with settings
+
+    /// What the file gets: every match, with what The Movie Database says about the titles.
+    var known: Matches { matches }
+
+    /// Takes in the matches and the key of a file. The key is not checked here: The Movie Database says so when it is wrong.
+    func restore(_ given: Matches?, key new: String?) {
+        if let given {
+            matches.restore(given)
+            save()
+        }
+        if let new, new != key {
+            Keychain.set(new, for: home.secret("tmdb"))
+            key = new
+            problem = nil
+        }
+        Task {
+            await arrange()
+            lookUp()
+        }
+    }
+
     func removeKey() {
         looking?.cancel()
         Keychain.set(nil as String?, for: home.secret("tmdb"))

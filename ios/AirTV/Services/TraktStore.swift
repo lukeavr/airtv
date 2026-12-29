@@ -129,6 +129,39 @@ final class TraktStore {
 
     #endif
 
+    // MARK: A file with settings
+
+    /// The account, and what Trakt has been told. The sign-in itself stays on this device, because it can be renewed by one device only.
+    var known: (account: String, told: [String: Double])? { name.isEmpty ? nil : (name, state.told) }
+
+    /// Takes in the Client ID and the account of a file. Another Client ID needs a new sign-in, which carries on with the same account.
+    func restore(clientID new: String?, _ given: (account: String, told: [String: Double])?) {
+        if let new, new != clientID {
+            cancelSignIn()
+            if let old = tokens {
+                let before = client
+                planned?.task.cancel()
+                syncing?.cancel()
+                planned = nil
+                keep(nil)
+                accountChanged()
+                live = TraktLive()
+                synced = nil
+                problem = TraktFailure.signedOut.localizedDescription
+                Task { await before.signOut(old) }
+                log("Trakt: signed out, for another Client ID")
+            }
+            clientID = new
+            Keychain.set(new, for: home.secret("traktClient"))
+        }
+        guard let given, !given.account.isEmpty, name == given.account || name.isEmpty && !isSignedIn else { return }
+        name = given.account
+        UserDefaults.standard.set(name, forKey: home.choice("traktName"))
+        var new = state
+        new.restore(given.told)
+        remember(new)
+    }
+
     /// Another device carries on with the video, and tells Trakt about it from there on.
     func handedOver() { live.handedOver() }
 

@@ -227,19 +227,48 @@ final class AppModel {
         await rebuild()
     }
 
-    #if os(tvOS)
-    // MARK: From a paired iPad or iPhone
+    // MARK: From another device, or from a file
 
-    /// The key was checked there.
+    /// The key was checked on a paired iPad or iPhone, or comes from a file. TorBox says so when it is wrong.
     func take(key text: String) async {
         guard text != key else { return }
+        use(key: text)
+        await refresh(ifOlderThan: 0)
+    }
+
+    private func use(key text: String) {
         Keychain.set(text, for: home.secret("torbox"))
         key = text
         needsNewKey = false
         links = [:]
+    }
+
+    /// The same for a key from a file, which the linked TVs need too.
+    func restore(key text: String) async {
+        guard text != key else { return }
+        use(key: text)
+        #if os(iOS)
+        home.tv.keyImported()
+        #endif
         await refresh(ifOlderThan: 0)
     }
-    #endif
+
+    /// Adds what was watched, from a file. The newest record of each video wins, as between devices.
+    func restore(_ records: [PositionRecord], _ next: UpNextList?, _ tracks: [String: FolderTracks]) {
+        // A time that is still to come would win from everything that is watched until then.
+        let known = records.map { record in
+            var record = record
+            record.changed = min(record.changed, Self.now)
+            return record
+        }
+        if merge(known) { home.tv.sendAllPositions() }
+        if var next {
+            next.read = min(next.read, Self.now)
+            if merge(next) { home.tv.sendUpNext() }
+        }
+        folderTracks.merge(tracks) { here, _ in here }
+        tracksFile.save(folderTracks)
+    }
 
     /// A link that another device handed over with its video.
     func take(link: String, for id: FileID) { links[id] = (link, .now) }

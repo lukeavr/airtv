@@ -222,6 +222,12 @@ final class StremioStore {
         }
     }
 
+    // TEMPORARY
+    func restore(addons given: [(address: String, name: String)]) {
+        for (address, name) in given { if let a = StremioRule.normalize(address), !addons.contains(a) { addons.append(a); names[a] = name } }
+        save(); sync()
+    }
+    func restore(sources given: [String: Source]) { sources.merge(given) { here, _ in here }; save() }
     /// Forgets every addon. The TV is told, so that it forgets them too.
     func clear() {
         addons = []

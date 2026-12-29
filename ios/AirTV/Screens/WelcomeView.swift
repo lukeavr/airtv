@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The first screen: asks for the TorBox key.
 struct WelcomeView: View {
+    @State private var imports = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -15,6 +17,9 @@ struct WelcomeView: View {
                         .foregroundStyle(.secondary)
                 }
                 KeyForm(.torbox, button: "Continue") {}
+                Button("Import settings from a file") { imports = true }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("importSettings")
             }
             .frame(maxWidth: 480, alignment: .leading)
             .padding(32)
@@ -22,6 +27,7 @@ struct WelcomeView: View {
         }
         .defaultScrollAnchor(.center)
         .pageBackground(hasBar: false)
+        .importsSettings(isPresented: $imports)
     }
 }
 
