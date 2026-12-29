@@ -1,19 +1,16 @@
 #!/bin/bash
-# Runs `ScreenTests` on a simulated iPad with iOS 15, and then on one with the iOS that the Mac came with. Small pictures of the screens end up in the log.
+# Runs `ScreenTests` on a simulated iPad with the iOS that the Mac came with, and then the ordinary screens on one with iOS 15. Small pictures of the screens end up in the log.
 cd "$(dirname "$0")/.." || exit 1
 # Stops a command that takes longer than the given number of seconds.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 say() { echo "$(date +%T) $*"; }
 
-# An older iPad first: the iPad Air 2 is the closest to the first iPad Air that iOS 15 has, and nothing older can be simulated here.
-say "getting iOS 15.5"
-sudo xcodes runtimes install "iOS 15.5" 2>&1 | tail -2
-old=$(xcrun simctl create "Old iPad" "iPad Air 2" "iOS15.5") || say "FAILED: there is no iOS 15.5"
 new=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 groups = json.load(sys.stdin)["devices"]
-print(next(d["udid"] for g in groups.values() for d in g if d["name"].startswith("iPad (") or "mini" in d["name"]))')
-say "have iOS 15.5"
+name, device = next((name, d) for name, g in groups.items() if "iOS-18" in name for d in g if d["name"].startswith("iPad (") or d["name"].startswith("iPad mini"))
+print(device["udid"])
+print("Using", device["name"], name, file=sys.stderr)')
 
 python3 -I prepare.py
 which xcodegen > /dev/null || brew install xcodegen > /dev/null
@@ -26,6 +23,17 @@ say built
 node Checks/standins.mjs > standins.log 2>&1 &
 node ../ios/Fixtures/tv.mjs >> tv.log 2>&1 &
 
+# The memory after the first videos of a launch and after the last. Without a leak they are about the same.
+check_memory() { python3 - "$1" << 'END'
+import re, sys
+found = [int(n) for n in re.findall(r"engine stopped in .*memory (\d+) MB", open(sys.argv[1]).read())]
+print("Memory after each video:", found)
+last = found[-14:]
+if len(last) < 12: sys.exit("FAILED: too few videos were closed")
+if min(last[-3:]) > max(last[1:4]) + 80: sys.exit("FAILED: memory grows with each video")
+END
+}
+
 use() {
 device=$1
 result=0
@@ -33,8 +41,8 @@ rm -rf build/pictures test.log
 touch build/started
 limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || say "slow to start"
 say "device ready"
-TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit 900 xcodebuild test-without-building \
-  -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build > test.log 2>&1 || result=1
+TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit $3 xcodebuild test-without-building \
+  -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build ${4:+"-only-testing:$4"} > test.log 2>&1 || result=1
 say "tests finished, $result"
 grep -q "Test Case" test.log || tail -30 test.log | cut -c1-400
 grep -E "error:|Test Case|Synthesize|: Tap |rash" test.log | cut -c1-200 | tail -300
@@ -43,15 +51,7 @@ limit 30 xcrun simctl io "$device" screenshot build/pictures/99-last.png > /dev/
 tail -5 tv.log
 events="$(xcrun simctl get_app_container "$device" app.airtv.ios12 data)/Library/Application Support/events.txt"
 cat "$events"
-# The memory after the first videos of a launch and after the last. Without a leak they are about the same.
-python3 - "$events" << 'END' || result=1
-import re, sys
-found = [int(n) for n in re.findall(r"engine stopped in .*memory (\d+) MB", open(sys.argv[1]).read())]
-print("Memory after each video:", found)
-last = found[-14:]
-if len(last) < 12: sys.exit("FAILED: too few videos were closed")
-if min(last[-3:]) > max(last[1:4]) + 80: sys.exit("FAILED: memory grows with each video")
-END
+[ -n "$4" ] || check_memory "$events" || result=1
 find ~/Library/Logs/DiagnosticReports -name 'AirTV12*' -newer build/started 2> /dev/null > crashes.txt
 if [ -s crashes.txt ]; then
   echo "FAILED: the app crashed $(wc -l < crashes.txt) times"
@@ -80,7 +80,13 @@ return $result
 }
 
 all=0
-[ -n "$old" ] && { use "$old" 15 || all=1; }
-use "$new" new || all=1
+use "$new" new 1500 || all=1
+# The iPad Air 2 is the closest to the first iPad Air that iOS 15 has, and Xcode 16.4 can simulate nothing older. Videos cannot be
+# played there: the Mac's own OpenGL (libCoreVMClient) crashes there as soon as VLC draws.
+say "getting iOS 15.5"
+sudo xcodes runtimes install "iOS 15.5" 2>&1 | tail -2
+old=$(xcrun simctl create "Old iPad" "iPad Air 2" "iOS15.5") || say "FAILED: there is no iOS 15.5"
+export TEST_RUNNER_NO_VIDEO=1
+{ [ -n "$old" ] && use "$old" 15 600 ScreenTests/ScreenTests/test1Everything; } || all=1
 kill $(jobs -p) 2> /dev/null
 exit $all

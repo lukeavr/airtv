@@ -7,7 +7,7 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 - `AirTV`: the app. `Model` has the library and what was watched, `Titles` the movies and shows, `TV` and `LG` the TV. The rest are screens. Nothing waits for the network on the main thread: see `Work` in `Basics.swift`.
 - `Link`: the connection to the TV. `Video`: reads what an MKV file holds.
 - `Engine`: two changes to VLC while the app runs. Its own file stays as VideoLAN made it, so both must be checked when the VLC version changes. The build does that.
-- `Checks`: tests. `logic.sh` runs the stores on Linux with made-up videos. `screens.sh` uses the whole app on simulated iPads with iOS 15 (the oldest that GitHub can run) and iOS 18, with a simulated TV, only when a commit message has `[screens]` or the workflow is started by hand.
+- `Checks`: tests. `logic.sh` runs the stores on Linux with made-up videos. `screens.sh` uses the whole app on a simulated iPad with iOS 18, and the screens without videos on one with iOS 15 (the oldest that GitHub can run), with a simulated TV, only when a commit message has `[screens]` or the workflow is started by hand.
 - Built by `.github/workflows/ios12.yml` with Xcode 16.4, and VLC's MobileVLCKit 3.7.4 from VideoLAN.
 - The problem report holds no titles, file names, links, keys or addresses.
 

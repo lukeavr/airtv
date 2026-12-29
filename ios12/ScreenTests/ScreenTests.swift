@@ -33,22 +33,7 @@ final class ScreenTests: XCTestCase {
         take("3-show")
         XCTAssert(second)
 
-        app.staticTexts["2. The tide 2"].firstMatch.tap()
-        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20))
-        sleep(6)
-        take("4-player")
-        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
-        app.buttons["+10 s"].tap()
-        sleep(3)
-        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
-        app.buttons["Subtitles"].tap()
-        sleep(1)
-        take("5-subtitles")
-        app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Off'")).firstMatch.tap()
-        if !app.buttons["Close"].waitForExistence(timeout: 2) { app.windows.firstMatch.tap() }
-        app.buttons["Close"].tap()
-        sleep(2)
-        take("6-after-playing")
+        if ProcessInfo.processInfo.environment["NO_VIDEO"] == nil { watch() }
 
         tab("Explore")
         XCTAssert(app.staticTexts["Far Orchard"].firstMatch.waitForExistence(timeout: 20))
@@ -199,6 +184,26 @@ final class ScreenTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// Plays an episode, skips, looks at the subtitles and closes it.
+    private func watch() {
+        app.staticTexts["2. The tide 2"].firstMatch.tap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20))
+        sleep(6)
+        take("4-player")
+        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
+        app.buttons["+10 s"].tap()
+        sleep(3)
+        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
+        app.buttons["Subtitles"].tap()
+        sleep(1)
+        take("5-subtitles")
+        app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Off'")).firstMatch.tap()
+        if !app.buttons["Close"].waitForExistence(timeout: 2) { app.windows.firstMatch.tap() }
+        app.buttons["Close"].tap()
+        sleep(2)
+        take("6-after-playing")
+    }
 
     /// Opens the app, and brings the settings in when an earlier test did not.
     private func start() {
