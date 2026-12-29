@@ -111,6 +111,8 @@ jobs:
         run: |
           app=build/tv/Build/Products/Release-appletvos/AirTV.app
           test -f "$app/Assets.car"
+          # Without AVKit, the app closes when a video starts.
+          otool -L "$app/AirTV" | grep AVKit
           mkdir -p build/tv-ipa/Payload
           cp -R "$app" build/tv-ipa/Payload/
           (cd build/tv-ipa && zip -qry ../AirTV-AppleTV.ipa Payload)

@@ -12,7 +12,7 @@ xcrun simctl boot "$device"
 limit 240 xcrun simctl bootstatus "$device" -b > /dev/null || echo "slow to start"
 limit 60 xcrun simctl install "$device" build/tv/Build/Products/Debug-appletvsimulator/AirTV.app
 SIMCTL_CHILD_AIRTV_PLAYS=1 SIMCTL_CHILD_AIRTV_TORBOX=http://localhost:9300 \
-  limit 60 xcrun simctl launch --console-pty "$device" app.airtv.tv > app.log 2>&1
+  limit 75 xcrun simctl launch --console-pty "$device" app.airtv.tv > app.log 2>&1
 grep -v '^$' app.log | cut -c1-300 | tail -150
 sleep 10
 found=0
@@ -37,4 +37,7 @@ done
 cat "$(xcrun simctl get_app_container "$device" app.airtv.tv data)/Library/Caches/AirTV/crash.txt"
 kill $(jobs -p) 2> /dev/null
 if [ $found = 1 ]; then echo "AirTV closed"; exit 1; fi
-grep -qE 'position [1-9]' app.log || { echo "Nothing played"; exit 1; }
+for name in 'chosen here' 'with subtitles' 'after a skip' 'handed over' 'handed over again'; do
+  grep -qE "Event: $name, position [0-9]*[1-9][0-9.]*, playing" app.log || { echo "Did not play: $name"; exit 1; }
+done
+grep -q 'sample finished' app.log
