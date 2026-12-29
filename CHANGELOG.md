@@ -60,6 +60,32 @@
 
 Playing to and controlling a TV, and the smoother scrolling. Luke has not said how each video format plays.
 
+## Twitch pauses on the iPad (0.40)
+
+### Cause
+
+Luke's report shows a stream that got nothing new for 20 seconds, with nothing left to play, and was then opened again. A test with a stand-in for Twitch gives the same picture when one request never gets an answer: the player waited up to 60 seconds for it, while only 5 seconds of video were ready. In the same test, a few seconds of refused requests, or a list without new parts, made the player take the stream as finished. Why a request to Twitch gets no answer on that connection is not known.
+
+### What changed
+
+- **iPhone, iPad and Apple TV:** a request for a live stream that gets no answer is given up after 4 seconds and made again. Refused requests are made again too, and a list without new parts no longer ends the stream.
+- **iPhone, iPad and Apple TV:** about 11 seconds of a live stream are kept ready instead of 5, so a short break is not seen. The picture is about 6 seconds further behind the live moment.
+- **iPhone, iPad and Apple TV:** if the stream still stops, it is opened again after 10 seconds instead of 20. The last picture is meant to stay on the screen, instead of black, and Twitch is asked for up to 30 seconds while the connection is away.
+- **Problem report:** says how long a live stream waited, and how many requests failed.
+- The version of the Apple TV app is not raised here. The LG TV app has another player and does not change.
+
+### Files
+
+- `Player/MPVCore.swift`, `Player/LiveSession.swift`, `Screens/LivePlayerView.swift`, `AppleTV/LiveScreen.swift`
+
+### Test steps
+
+A168 and A169 in the functional spec.
+
+### What has not run on a device
+
+All of it. The settings of the player were tested with mpv 0.37 on Linux, not with the app's own player.
+
 ## Notes on build 0.38 (0.39)
 
 ### What changed
