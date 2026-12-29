@@ -280,13 +280,12 @@ final class Appearance {
         return (Color(cardColour(depth, dark: dark)), Color(own.uiColor).opacity(FrostPlan.doneTint))
     }
 
-    /// The layers over the wallpaper behind the lists of streams and files: the frosting of the title bar, a little lighter.
+    /// The layers over the blurred page behind the lists of streams and files: those of the title bar, but more see-through. Increase Contrast
+    /// makes them as solid as a card.
     func sheetFrosting(dark: Bool) -> [Color] {
-        let tint = Color(RGBColor(accent, dark: dark).uiColor).opacity(FrostPlan.doneTint)
-        let layers = [Color(cardColour(.page, dark: dark)), tint]
-        // The title bar has less white where its text is white in light mode, so this is the lighter one already.
-        if !dark, details?.plan.clear?.whiteText == true { return layers }
-        return layers + [Color.white.opacity(dark ? FrostPlan.darkSheetLift : FrostPlan.lightSheetLift)]
+        let share = increaseContrast ? 1 : FrostPlan.sheetShare
+        let tint = Color(RGBColor(accent, dark: dark).uiColor).opacity(FrostPlan.doneTint * share)
+        return [Color(cardColour(.page, dark: dark)).opacity(share), tint]
     }
 
     /// The colours of the bottom bar. Over a wallpaper, its text has the colour of Continue Watching, and the glass takes the colour of the

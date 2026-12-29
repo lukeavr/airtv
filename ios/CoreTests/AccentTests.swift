@@ -140,23 +140,6 @@ struct ClearFrostTests {
         }
     }
 
-    @Test("The lists of streams and files are lighter than their title bar, and their text stays readable", arguments: FrostLevel.allCases)
-    func sheet(level: FrostLevel) throws {
-        for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (.black, .white)] {
-            let pixels = image(a, b)
-            let plan = FrostPlan(pixels: pixels, width: 64, level: level)
-            guard let accent = AccentMatcher.accent(pixels: pixels, frost: plan) else { continue }
-            let dark = RGBColor.black.over(plan.darkBackground, opacity: FrostPlan.darkPageTint)
-            let darkBar = accent.dark.over(FrostPlan.darkCardColor.over(dark, opacity: FrostPlan.cardOpacity), opacity: FrostPlan.doneTint)
-            let darkSheet = RGBColor.white.over(darkBar, opacity: FrostPlan.darkSheetLift)
-            #expect(darkSheet.luminance > darkBar.luminance)
-            #expect(RGBColor.white.contrast(with: darkSheet) >= 4.4)
-            let light = RGBColor.white.over(plan.lightBackground, opacity: FrostPlan.lightPageTint)
-            let lightBar = accent.light.over(.white.over(light, opacity: FrostPlan.cardOpacity), opacity: FrostPlan.doneTint)
-            #expect(RGBColor.black.contrast(with: .white.over(lightBar, opacity: FrostPlan.lightSheetLift)) >= 4.5)
-        }
-    }
-
     @Test("The matched accent also stands out on the cards of the main places")
     func accent() throws {
         let orange = RGBColor(red: 0.95, green: 0.55, blue: 0.2)

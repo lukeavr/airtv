@@ -9,7 +9,7 @@
 - **iPhone and iPad:** every page can be scrolled until its last row is above the bottom bar, and above the bars for what plays elsewhere. A website ends above them.
 - **iPhone and iPad:** the first filter of the stream list, such as Clear, is whole. The rounded corner of the list's row cut into it. The filters now scroll through the whole width of the menu.
 - **iPhone and iPad:** the stream list has 32 points between Close and the filters, instead of 16, and the frosting ends half way.
-- **iPhone and iPad:** the lists of streams and of TorBox files have the frosting of the title bar behind them, a little lighter than the bar itself.
+- **iPhone and iPad:** the lists of streams and of TorBox files are see-through: the page behind them shows, blurred, under the frosting of the title bar at half its strength. Increase Contrast makes them more solid, and without a wallpaper they stay plain.
 - **iPhone and iPad:** the list of TorBox files has the title, the Close button and the room below them of the stream list.
 - **iPad:** the magnifying glass of the search has the accent, like the buttons beside it.
 - The Apple TV and LG TV apps do not change.
