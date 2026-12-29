@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// The room around filters, in the list of streams and in Explore.
+@MainActor
+enum FilterRoom {
+    static let gap: CGFloat = 16
+
+    /// From filters to a line of text below them, so that the distance to its capitals is the gap. A line has empty space above those.
+    static func above(_ style: UIFont.TextStyle, _ gap: CGFloat = FilterRoom.gap) -> CGFloat {
+        let font = UIFont.preferredFont(forTextStyle: style)
+        return max(0, gap - (font.ascender - font.capHeight))
+    }
+}
+
 /// Buttons that narrow the library down. Each one opens a list.
 struct FilterBar: View {
     @Binding var filter: TitleFilter

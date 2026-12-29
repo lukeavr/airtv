@@ -32,6 +32,13 @@ struct ExploreView: View {
 
     private var margin: Double { width == .regular ? 28 : 18 }
 
+    /// From the end of the top bar's frosting to the filters.
+    private static let topSpace: CGFloat = 12
+    /// From the lowest point of the title's letters, the end of its p, to the end of the system's bar. The iPad's title is drawn 4 points lower.
+    private static let belowTitle: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 10 : 14
+    /// The space between the title and the filters, which is also the space between the filters and the first heading.
+    private static let aroundFilters = belowTitle + FrostedTopBar.extra + topSpace
+
     private var browsing: some View {
         // In one line where they fit, which they do not on a narrow iPhone or with large text.
         ViewThatFits(in: .horizontal) {
@@ -62,11 +69,14 @@ struct ExploreView: View {
 
     private var rows: some View {
         // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: FilterRoom.above(.title2, Self.aroundFilters)) {
             browsing.padding(.horizontal, margin)
-            ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
+            VStack(alignment: .leading, spacing: 32) {
+                ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
+            }
         }
-        .padding(.vertical, 12)
+        .padding(.top, Self.topSpace)
+        .padding(.bottom, 12)
     }
 }
 
@@ -176,7 +186,7 @@ struct ExploreListView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: FilterRoom.gap) {
                 if case .browse(let filter) = list {
                     let binding = Binding(get: { filter }, set: { list = .browse($0) })
                     if let provider = filter.provider.flatMap(Provider.named) { ProviderBar(filter: binding, provider: provider) }

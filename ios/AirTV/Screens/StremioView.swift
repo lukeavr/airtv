@@ -46,7 +46,6 @@ struct StremioView: View {
     @State private var barEnd: CGFloat?
     /// The system's round buttons in a bar.
     private static let buttonHeight: CGFloat = 44
-    private static let gap: CGFloat = 16
 
     /// From the bottom of the Close button to the end of the bar.
     private var belowClose: CGFloat {
@@ -55,13 +54,8 @@ struct StremioView: View {
     }
 
     /// From the Close button to the filters, and the same from the filters to the number of streams. The frosting ends half way in the first.
-    private var gap: CGFloat { max(Self.gap, belowClose) }
+    private var gap: CGFloat { max(FilterRoom.gap, belowClose) }
     private var frostingEnd: CGFloat { gap / 2 - belowClose }
-    /// The empty space that a line of text has above its capitals.
-    private static var aboveCapitals: CGFloat {
-        let font = UIFont.preferredFont(forTextStyle: .subheadline)
-        return font.ascender - font.capHeight
-    }
 
     var body: some View {
         NavigationStack {
@@ -114,7 +108,7 @@ struct StremioView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     StreamFilterBar(filter: Binding(get: { stremio.filter }, set: { (isTouched, stremio.filter) = (true, $0) }), list: list)
                     status(rows.count, list.waiting(filter))
-                        .padding(.top, gap - Self.aboveCapitals)
+                        .padding(.top, FilterRoom.above(.subheadline, gap))
                         .padding(.leading, 16)
                 }
                 .listRowInsets(EdgeInsets())
