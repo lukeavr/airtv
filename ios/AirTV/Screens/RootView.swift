@@ -185,6 +185,8 @@ struct RootView: View {
     @State private var chosenFile: (video: Video, position: Double)?
     /// Whether the choices of More are open, above the bottom bar.
     @State private var showsMore = false
+    /// The bottom bar and the bars above it for what plays elsewhere.
+    @State private var barsHeight: CGFloat = BottomBar.height + 6
     private let tv = TVModel.shared
     private let devices = OtherDevices.shared
 
@@ -194,7 +196,7 @@ struct RootView: View {
                 WelcomeView()
             } else {
                 // Each place has its own stack. Changing the first page of one stack while it also closes a show's page can crash.
-                PlaceStack(section: navigation.section ?? .library).id(navigation.section ?? .library)
+                PlaceStack(section: navigation.section ?? .library, barsHeight: barsHeight).id(navigation.section ?? .library)
             }
         }
         .environment(navigation)
@@ -244,7 +246,9 @@ struct RootView: View {
                     .accessibilityHidden(true)
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        // Not an inset of the safe area: that does not reach the pages inside the navigation stack, so their last rows stayed under the bar.
+        // The bars are measured instead, and every page gets that much room.
+        .overlay(alignment: .bottom) {
             if !app.key.isEmpty {
                 // The bars for what plays elsewhere have their own space below them, above the places bar.
                 VStack(spacing: 0) {
@@ -269,6 +273,7 @@ struct RootView: View {
                         }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { barsHeight = $0 }
             }
         }
         .alert("Stream over mobile data?", isPresented: asks) {
@@ -367,27 +372,35 @@ private struct SiteSwitches: ViewModifier {
 private struct PlaceStack: View {
     @Environment(Navigation.self) private var navigation
     var section: LibrarySection
+    /// The room that the bars at the bottom take.
+    var barsHeight: CGFloat
     @State private var openPage = OpenPage()
 
     var body: some View {
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.path) {
             page(section)
+                .safeAreaPadding(.bottom, barsHeight)
                 .navigationDestination(for: Route.self) { route in
-                    switch route {
-                    case .title(let id): TitleView(id: id).id(id)
-                    case .folder(let id): FolderView(id: id)
-                    case .collection(let id): CollectionView(id: id)
-                    case .section(let section): page(section)
-                    case .explore(let list): ExploreListView(list: list)
-                    case .upNext: UpNextView()
-                    case .settings(let page): SettingsPageView(page: page)
-                    }
+                    destination(route).safeAreaPadding(.bottom, barsHeight)
                 }
         }
         .environment(\.isOverWallpaper, true)
         .environment(\.openPage, openPage)
         .background { PlaceBackground(depth: section == .settings ? .list : .place, openPage: openPage) }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        switch route {
+        case .title(let id): TitleView(id: id).id(id)
+        case .folder(let id): FolderView(id: id)
+        case .collection(let id): CollectionView(id: id)
+        case .section(let section): page(section)
+        case .explore(let list): ExploreListView(list: list)
+        case .upNext: UpNextView()
+        case .settings(let page): SettingsPageView(page: page)
+        }
     }
 
     @ViewBuilder

@@ -9,7 +9,7 @@ struct OnlineView: View {
         let web = SiteWeb.of(site)
         SiteBrowser(web: web)
             .placeBackground()
-            .placeTitle(site.title)
+            .placeTitle(site.title, isSite: true)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Back", systemImage: "chevron.left") { web.view.goBack() }.disabled(!web.canGoBack)

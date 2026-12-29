@@ -37,6 +37,7 @@ struct BottomBar: View {
     var select: (LibrarySection) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     /// Where the disc is: 0 on the first place.
     @State private var disc = 0.0
     @State private var isDragging = false
@@ -53,7 +54,7 @@ struct BottomBar: View {
     var body: some View {
         GeometryReader { space in
             let layout = BarLayout(width: space.size.width, count: places.items.count)
-            MovingDisc(items: places.items, disc: disc, layout: layout, isLifted: isHeld)
+            MovingDisc(items: places.items, disc: disc, layout: layout, isLifted: isHeld, look: Appearance.shared.bottomBar(scheme))
                 .overlay { buttons }
                 .coordinateSpace(.named(Self.space))
                 // A finger that moves takes the disc along. That cancels the tap on the place it started on.
@@ -170,8 +171,12 @@ private struct MoreChoices: View {
     var choices: [LibrarySection]
     var selected: LibrarySection
     var hovered: LibrarySection?
+    /// Read outside the glass, where iOS does not change it.
+    @Environment(\.colorScheme) private var scheme
     var choose: (LibrarySection) -> Void
     var close: () -> Void
+
+    private var look: (text: Color, selected: Color, glass: Color?) { Appearance.shared.bottomBar(scheme) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -184,7 +189,7 @@ private struct MoreChoices: View {
         }
         .padding(MoreMenu.padding)
         .frame(width: MoreMenu.width)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .glassEffect(.regular.tint(look.glass), in: .rect(cornerRadius: 28))
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
     }
@@ -195,12 +200,12 @@ private struct MoreChoices: View {
             Text(choice.title).font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(choice == hovered || choice == selected ? Color.accentLine : Color.primary)
+        .foregroundStyle(choice == hovered || choice == selected ? look.selected : look.text)
         .padding(.horizontal, 12)
         // The rows have a fixed height, so that a finger from the bar finds them.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(height: MoreMenu.row)
-        .background { Capsule().fill(Color.primary.opacity(choice == hovered ? 0.12 : 0)) }
+        .background { Capsule().fill(look.text.opacity(choice == hovered ? 0.12 : 0)) }
         .contentShape(.capsule)
     }
 }
@@ -237,6 +242,7 @@ private struct MovingDisc: View, @MainActor Animatable {
     var layout: BarLayout
     /// The disc grows and turns to clear glass under a finger.
     var isLifted: Bool
+    var look: (text: Color, selected: Color, glass: Color?)
     @Environment(\.colorSchemeContrast) private var contrast
 
     var animatableData: Double {
@@ -250,10 +256,10 @@ private struct MovingDisc: View, @MainActor Animatable {
         let centre = layout.centre(disc)
         ZStack {
             shape
-                .foregroundStyle(Color.primary.opacity(isLifted ? 0.03 : contrast == .increased ? 0.16 : 0.09))
+                .foregroundStyle(look.text.opacity(isLifted ? 0.03 : contrast == .increased ? 0.16 : 0.09))
                 .position(centre)
             places
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(look.text)
                 .mask {
                     Rectangle()
                         .overlay { shape.position(centre).blendMode(.destinationOut) }
@@ -262,7 +268,7 @@ private struct MovingDisc: View, @MainActor Animatable {
             if !isLifted { accentPlaces(at: centre) }
         }
         .frame(width: layout.width, height: BottomBar.height)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.regular.tint(look.glass), in: .capsule)
         .overlay {
             if isLifted {
                 Color.clear
@@ -284,7 +290,7 @@ private struct MovingDisc: View, @MainActor Animatable {
 
     /// The part of the places at the disc has the accent colour, so the colour moves with it.
     private func accentPlaces(at centre: CGPoint) -> some View {
-        places.foregroundStyle(Color.accentLine).mask { shape.position(centre) }
+        places.foregroundStyle(look.selected).mask { shape.position(centre) }
     }
 
     private var places: some View {

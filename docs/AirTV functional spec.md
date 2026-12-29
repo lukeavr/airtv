@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.7 (1.0 approved)**
+**Version 15.8 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.7 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.8 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -321,7 +321,7 @@ Stremio addons are a read-only way to find a stream for a title that is not in T
 - **As they come.** The list opens at once and fills as each addon answers. On the iPad and iPhone, the line below the filters says how many streams there are, and which addons are still being asked. The addon answers do not wait for each other, and one that fails does not hold up the rest.
 - **Two filters** are at the top of the list, in the same look as the filters of the Library and Explore. **Debrid service** offers TorBox and Real-Debrid, as far as the streams come from them. **Addon** offers each addon that was added. Both can be used together, and there is a button to clear them. The choice is remembered on each device, or for each profile on a TV, and counts for every title until it is changed. An addon that has been removed is no choice any more.
 - **Title of the stream list** on the iPad and iPhone: 26 points and bold, just smaller than the 30 points of the page titles, in the middle of the menu’s full width. A title that would reach the Close button gets smaller, down to 20 points, and then takes two lines of 17 points. If it is still too long its middle is left out, so that the season and episode stay.
-- **Space around the filters** on the iPad and iPhone: 16 points from the bottom of the Close button to the filters, and the same from the filters to the number of streams. The frosting of the top bar ends half way between the Close button and the filters. On the first page of Explore, the space between the filters and the first heading is the same as between the title and the filters: 34 points on the iPhone and 30 on the iPad, from the lowest point of the title to the top of the heading’s capitals. A page of Explore with filters has 16 points between them and the posters.
+- **Space around the filters** on the iPad and iPhone: 32 points from the bottom of the Close button to the filters, and 16 from the filters to the number of streams. The frosting of the top bar ends half way between the Close button and the filters. The list of TorBox files has the same room below its Close button. On the first page of Explore, the space between the filters and the first heading is the same as between the title and the filters: 34 points on the iPhone and 30 on the iPad, from the lowest point of the title to the top of the heading’s capitals. A page of Explore with filters has 16 points between them and the posters.
 - **Which service** a stream uses is read from its link, its name (`TB`, `RD` and the like), its description, or the addon’s name, in that order. A stream whose service cannot be told shows only with All debrid services.
 - **What is kept:** an info hash, a magnet link, or a debrid link for TorBox whose hash and file can be read from the address, such as Torrentio’s `resolve/torbox/<key>/<hash>/…` and MediaFusion’s `streaming_provider/<key>/playback/torbox/<hash>`, is added to TorBox. Every other `https` link plays directly; see Playing an addon’s own link.
 - Each stream shows its title, quality, seeders, size, debrid service and the addon’s name. Streams that are not ready yet are last; the rest are sorted by quality, then seeders, then size.
@@ -512,7 +512,10 @@ iPhones and iPads that are linked to the same profile on the same TV see what pl
 - **App icon.** One for each preset. With Match background it is the one closest in hue. It changes when AirTV is open, because iOS shows a notice.
 - **Shortcut.** It works while AirTV is closed. When it switches the wallpaper on, Match background comes on too; a preset picked after that is kept. With **Update daily with Shortcuts** on, a note appears after 3 days without an update. iPadOS has no Get Wallpaper action, so the daily option is on the iPhone only.
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings, with Continue Watching before them while YouTube or Twitch is on. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
-- **Lists of files and streams** open at full height on the iPhone and iPad.
+- **Colours of the bottom bar.** Over a wallpaper, its items have the colour of Continue Watching, its glass is tinted with 60% of the wallpaper’s average colour, and the chosen item has a shade of the accent with a contrast of 3 on that. The choices of More are the same.
+- **Room for the bottom bar.** Every page ends above it, and above the bars for what plays elsewhere, when it is scrolled to its end.
+- **Lists of files and streams** open at full height on the iPhone and iPad. Behind them is the frosting of the title bar with 5% of white over it in dark mode and 12% in light mode. Where the title bar has white text in light mode, it has less white than the list instead. Both lists have the same title: 26 points, or less for a long one.
+- **The search of the iPad** has the accent for its magnifying glass.
 - **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet has the frosting of the filters: a card with 30% of the accent over it. The page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, have the same frosting. A filter that is on has the accent itself. Page titles and the text of filters have the colour of Continue Watching: white in light mode over a dark wallpaper too. There, the card behind them gets less white, and if needed more of the accent, until white reaches a contrast of 3. On the iPhone the bar has the wallpaper under its frosting and hides what scrolls there, so that iOS does not change it to the other mode. Text under pictures has no shade behind it.
 - **Titles on the iPad.** In a wide window a title starts where the content below it does: 28 points from the edge, and 20 in Folders and Settings. The title and buttons of the system’s bar are drawn 4 points lower, while the bar itself and the frosting stay where they are, so that nothing is laid out again. The Library’s first heading follows after 16 points instead of 20, so that the frosting still ends half way.
 - **No system background shows.** The wallpaper is measured from the whole window, with the parts under the status bar and the Home indicator, and a stretched copy lies under it.
@@ -1112,6 +1115,13 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A154 | In the list of streams, choose a debrid service and an addon with a long name, then a short one, then all | Each filter is as wide as its text every time |
 | A155 | Play a YouTube video, then a live, and go to the Library. Go back. Then play one in the small window and go to the Library. Then play one in full screen and go to the Home Screen | It pauses in the Library and has kept its place. The one in the small window plays on. Full screen opens the small window on the Home Screen |
 | A156 | From the iPhone's remote, change the quality of a Twitch stream on the iPad ten times, some quickly after each other | The stream starts again each time in the chosen quality, and AirTV stays open |
+| A157 | On the iPhone, open YouTube and Twitch, tap a video, a channel and a button of the site, and scroll | The page is clear, and every tap and swipe works |
+| A158 | With a wallpaper, look at the bottom bar and the choices of More over dark and light posters, on the iPhone and iPad | The items have the colour of Continue Watching, the chosen one the accent, and all are easy to read |
+| A159 | Scroll Settings, a page of Settings, the Library, Folders, a show's page and YouTube to the end, also while something plays elsewhere | The last row is above the bars and can be tapped |
+| A160 | In the list of streams, choose a filter so that Clear shows, and scroll the filters | Clear and every other filter are whole |
+| A161 | Look at the top of the list of streams | There is more room between Close and the filters, and the frosting ends half way |
+| A162 | Open the TorBox files and the streams of the same title | Both have the same title and Close button, and a frosted background a little lighter than the title bar |
+| A163 | On the iPad, look at the magnifying glass in the Library and Explore, open the search and close it, and turn the iPad | It has the accent each time |
 
 ## Version history
 
@@ -1119,6 +1129,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.8 | 29 Dec 2026 | The bottom bar in the colours of the wallpaper, room for it at the end of every page, one look with its own frosting for the lists of streams and files, 32 points above the stream filters, and the accent for the iPad’s search. A157 to A163 added. | Your notes on build 0.36 |
 | 15.7 | 29 Dec 2026 | Titles and filters in the colour of Continue Watching, a title bar on the iPhone that keeps its mode, filters as wide as their text, YouTube paused in other places, and another Twitch quality without stopping the player. A152 to A156 added. | Your notes on build 0.35 |
 | 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs. A147 to A151 added. | Your notes on build 0.34 |
 | 15.5 | 29 Dec 2026 | YouTube’s desktop site and a button for picture in picture on YouTube’s page. A144 to A146 added. | Your notes on build 0.34 |

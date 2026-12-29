@@ -378,6 +378,12 @@ struct FrostPlan: Sendable, Hashable, Codable {
     static let barShare = 0.7
     /// The opacity of the accent laid over the card of a filter, and over the top bar of the iPhone and iPad.
     static let doneTint = 0.3
+    /// The extra black or white tint of opened pages and sheets.
+    static let darkPageTint = 0.25
+    static let lightPageTint = 0.35
+    /// White over the frosting of the lists of streams and files, which makes them a little lighter than their title bar.
+    static let darkSheetLift = 0.05
+    static let lightSheetLift = 0.12
     /// The colour of a card in Dark mode before it is laid over the image.
     static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)
 

@@ -267,6 +267,8 @@ struct StillWallpaper: View {
 private struct PageBackground: ViewModifier {
     var depth: FrostDepth
     var isGrouped: Bool
+    /// The frosting of the lists of streams and files.
+    var isFrosted = false
     @Environment(\.isOverWallpaper) private var isOverWallpaper
     @Environment(\.openPage) private var openPage
     @Environment(\.colorScheme) private var scheme
@@ -286,6 +288,10 @@ private struct PageBackground: ViewModifier {
                         .accessibilityHidden(true)
                 } else {
                     StillWallpaper(depth: .page)
+                    if isFrosted {
+                        let layers = appearance.sheetFrosting(dark: scheme == .dark)
+                        ZStack { ForEach(layers.indices, id: \.self) { layers[$0] } }.ignoresSafeArea().accessibilityHidden(true)
+                    }
                 }
             }
             .containerBackground(for: .navigation) {
@@ -322,11 +328,13 @@ struct FrostedTopBar: ViewModifier {
     /// Less than nothing ends the frosting above the end of the system's bar.
     var extra = Self.extra
     @Environment(\.cardScheme) private var cardScheme
+    /// Whether the wallpaper lies under the frosting. Nil for what suits the device.
+    var covers: Bool?
     @Environment(\.colorScheme) private var scheme
 
     /// On the iPhone, iOS puts a bar in dark or light mode by what scrolls under it, whatever the device is set to. So its effect is off there,
     /// and the wallpaper itself lies under the frosting.
-    private var coversContent: Bool { isShown && Appearance.shared.showsWallpaper && UIDevice.current.userInterfaceIdiom == .phone }
+    private var coversContent: Bool { isShown && Appearance.shared.showsWallpaper && (covers ?? (UIDevice.current.userInterfaceIdiom == .phone)) }
 
     func body(content: Content) -> some View {
         // Read here, outside the bar, where it is that of the device.
@@ -336,7 +344,7 @@ struct FrostedTopBar: ViewModifier {
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
                         ZStack {
-                            if coversContent { StillWallpaper(depth: depth, edges: [.top, .horizontal]) }
+                            if coversContent { StillWallpaper(depth: depth, edges: [.top, .horizontal]).allowsHitTesting(false) }
                             FilterFrosting(shape: Rectangle(), depth: depth, isDark: scheme == .dark)
                         }
                         .padding(.bottom, max(0, -extra))
@@ -443,8 +451,10 @@ extension View {
     /// The background of a page that opens from a place, or of a sheet.
     /// The bar with its title and buttons gets the same frosting as that of the places.
     /// `frostingEnd` is how far below the system's bar its frosting ends, for a page that does not take the usual distance.
-    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true, frostingEnd: CGFloat? = nil) -> some View {
-        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
+    /// `isPicker` is for the lists of streams and files, whose own frosting must not add to that of the bar.
+    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true, frostingEnd: CGFloat? = nil, isPicker: Bool = false) -> some View {
+        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra, covers: isPicker ? true : nil))
+            .modifier(PageBackground(depth: .page, isGrouped: isGrouped, isFrosted: isPicker))
     }
 
     /// The background of the list of Settings.
@@ -455,7 +465,7 @@ extension View {
     /// Back to the colours of light or dark mode, for a card inside `textOnWallpaper()`.
     func onCard() -> some View { modifier(OnCard()) }
 
-    func frostedTopBar(_ depth: FrostDepth) -> some View { modifier(FrostedTopBar(depth: depth)) }
+    func frostedTopBar(_ depth: FrostDepth, covers: Bool? = nil) -> some View { modifier(FrostedTopBar(depth: depth, covers: covers)) }
 
     func frostedCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape)) }
 
