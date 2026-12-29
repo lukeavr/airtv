@@ -3,7 +3,7 @@ import Testing
 @testable import AirTVCore
 
 /// Marking what is not in TorBox.
-@Suite struct MarkingTests {
+@Suite struct OutsideMarkingTests {
     private static let today = "2026-12-29"
 
     private static func episode(_ number: Int, _ aired: String?) -> EpisodeDetails { .init(number: number, name: "", overview: "", aired: aired) }

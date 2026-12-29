@@ -428,12 +428,12 @@ test('holding OK marks episodes, seasons and shows as watched', async () => {
   ipad.received.length = 0;
   await press('Mark all up to here as watched');
   const { records } = await ipad.next('positions');
-  assert.deepEqual(records.map(({ file, watched }) => [file, watched]), [['torrent:7:1', true], ['torrent:7:4', true]]);
+  assert.deepEqual(records.map(({ file, watched }) => [file, watched]), [['torrent:7:1', true], ['link:15:100003', true], ['torrent:7:4', true]], 'also the episode that is not in TorBox');
   await until('the mark', () => tv.page.evaluate(() => !!document.querySelector('[data-id="episode:2:1"] .watched')));
 
   const season = await hold('season:2');
-  assert.deepEqual(season, ['Mark season 2 as unwatched']);
-  await press(season[0]);
+  assert.deepEqual(season, ['Mark season 2 as watched', 'Mark season 2 as unwatched', 'Mark all up to here as watched'], 'its second episode is not in TorBox');
+  await press(season[1]);
   await until('the mark to go', () => tv.page.evaluate(() => !document.querySelector('[data-id="episode:2:1"] .watched')));
   await hold('season:1');
   await press('Mark season 1 as unwatched');
@@ -719,6 +719,75 @@ test('searching marks what is in TorBox, and shows the seasons of what is not', 
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
 
+test('a title that is not in TorBox can be marked as watched', async () => {
+  const menu = async (id) => {
+    await tv.page.evaluate((name) => {
+      const node = document.querySelector(`[data-id="${name}"]`);
+      node.focus();
+      node.dispatchEvent(new Event('hold'));
+    }, id);
+    return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).map((node) => node.textContent));
+  };
+  const choose = (name) => tv.page.evaluate((text) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === text).click(), name);
+  const isTicked = (id) => tv.page.evaluate((name) => !!document.querySelector(`[data-id="${name}"] .watched`), id);
+  const search = async (text) => {
+    await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
+    await tv.page.keyboard.type(text);
+  };
+  /** What the iPad hears of the next mark. */
+  const marked = async () => (await ipad.next('positions')).records.map(({ file, watched }) => [file, watched]);
+
+  await search('sea');
+  await until('the results', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:9"]')));
+  assert.deepEqual(await menu('found:show:9'), ['Add to Library', 'Mark show as watched']);
+  ipad.received.length = 0;
+  await choose('Mark show as watched');
+  assert.deepEqual(await marked(), [['link:19:100001', true], ['link:19:100002', true]], 'every episode, without the special');
+  await until('the tick', () => isTicked('found:show:9'));
+  assert.deepEqual(await menu('found:show:9'), ['Add to Library', 'Mark show as unwatched']);
+  await tv.key('Escape');
+
+  // On its page, an episode and a season have the menu too.
+  await tv.page.evaluate(() => document.querySelector('[data-id="found:show:9"]').click());
+  await until('the episodes', () => isTicked('episode:1:2'));
+  assert.deepEqual(await menu('episode:1:2'), ['Add to Library', 'Mark as unwatched']);
+  ipad.received.length = 0;
+  await choose('Mark as unwatched');
+  assert.deepEqual(await marked(), [['link:19:100002', false]]);
+  await until('the mark to go', async () => !(await isTicked('episode:1:2')));
+  assert.deepEqual(await menu('season:1'), ['Mark season 1 as watched', 'Mark season 1 as unwatched']);
+  await choose('Mark season 1 as unwatched');
+  await until('the other mark to go', async () => !(await isTicked('episode:1:1')));
+  await tv.key('Escape');
+  await until('the results', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:9"]')));
+  assert.ok(!(await isTicked('found:show:9')));
+
+  // Without the list of episodes, nothing is marked, and the TV says so.
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await search('fog');
+  await until('the other show', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:show:10"]')));
+  await menu('found:show:10');
+  await choose('Mark show as watched');
+  await until('the message', async () => (await tv.text()).includes('so nothing was marked'));
+  await choose('OK');
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+
+  await search('matrix');
+  await until('the movie', () => tv.page.evaluate(() => !!document.querySelector('[data-id="found:movie:603"]')));
+  await menu('found:movie:603');
+  ipad.received.length = 0;
+  await choose('Mark as watched');
+  assert.deepEqual(await marked(), [['link:1206:0', true]]);
+  await until('the tick', () => isTicked('found:movie:603'));
+  await menu('found:movie:603');
+  await choose('Mark as unwatched');
+  await until('the tick to go', async () => !(await isTicked('found:movie:603')));
+  await tv.key('Escape');
+  await until('the library', async () => (await tv.text()).includes('Recently added'));
+});
+
 test('the local library is shared between the TV and its devices', async () => {
   const has = (id) => tv.page.evaluate((name) => !!document.querySelector(`[data-id="${name}"]`), id);
   const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
@@ -732,18 +801,18 @@ test('the local library is shared between the TV and its devices', async () => {
   await tv.call('showLibrary', { source: 'local' });
   await until('the empty library', async () => (await tv.text()).includes('Your local library is empty'));
 
-  // A title of Explore is added on the TV, and the iPad hears of it. Without addons, its menu has nothing else.
+  // A title of Explore is added on the TV, and the iPad hears of it. Without addons, its menu has only the mark besides.
   ipad.received.length = 0;
   await press('explore');
   await until('the lists', () => has('trending-movie:movie:100'));
-  assert.deepEqual(await menu('trending-movie:movie:100'), ['Add to Library']);
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Add to Library', 'Mark as watched']);
   await choose('Add to Library');
   const [added] = (await ipad.next('local')).entries;
   assert.equal(added.id, 'movie:100');
   assert.equal(added.name, 'Popular 100');
   assert.deepEqual([added.genres, added.year, added.poster], [['Drama'], 1974, '/x100.jpg']);
   assert.ok(Math.abs(added.changed - Date.now()) < 3000);
-  assert.deepEqual(await menu('trending-movie:movie:100'), ['Remove from Library']);
+  assert.deepEqual(await menu('trending-movie:movie:100'), ['Remove from Library', 'Mark as watched']);
   await tv.key('Escape');
 
   // The iPad adds a show that is in TorBox too. It keeps its files, so that it plays.
@@ -986,6 +1055,17 @@ test('the service carries on when the app closes, and everything survives a rest
   await until('the play that waited', () => trakt.plays.some(({ movie }) => movie?.ids.tmdb === 8), 15000);
   assert.equal(trakt.plays.length, 3);
   await until('the library', async () => (await tv.text()).includes('View all 70'));
+});
+
+test('marks of a show that is not in TorBox reach Trakt together', async () => {
+  const before = trakt.plays.length;
+  const files = [1, 2].map((number) => ({ file: `link:19:10000${number}`, title: `Sea Shore, S1 E${number}`, folder: 'Sea Shore' }));
+  trakt.asked.length = 0;
+  await tv.call('mark', { files, watched: true });
+  await until('the plays', () => trakt.plays.length === before + 2, 15000);
+  assert.deepEqual(trakt.plays.splice(before).map(({ show, episode }) => [show.ids.tmdb, episode.season, episode.number]), [[9, 1, 1], [9, 1, 2]]);
+  assert.equal(trakt.asked.filter((path) => path.includes('sync/history')).length, 1);
+  await tv.call('mark', { files, watched: false });
 });
 
 test('Stremio addons are kept from the iPad, shown on the TV, and play a title that is not in TorBox', async () => {
