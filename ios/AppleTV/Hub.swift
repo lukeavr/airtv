@@ -90,8 +90,13 @@ final class TVModel {
     var active: Profile? { profiles.first { $0.id == activeProfile } }
 
     private func devices(of profile: String) -> [Config.Device] { config.devices.filter { self.profile(of: $0) == profile } }
-    /// The names of the devices that are linked to a profile.
-    func deviceNames(of profile: String) -> [String] { devices(of: profile).map(\.name) }
+    struct LinkedDevice: Identifiable, Hashable {
+        var id: String
+        var name: String
+    }
+
+    /// The devices that are linked to a profile.
+    func linkedDevices(of profile: String) -> [LinkedDevice] { devices(of: profile).map { .init(id: $0.id, name: $0.name) } }
 
     /// Nil until the device has chosen one, and after its profile was removed.
     private func profile(of device: Config.Device) -> String? {
@@ -297,7 +302,7 @@ final class TVModel {
         guard link.deviceId != nil else { return refuse(link, "notPaired", id: id) }
         switch header.type {
         case "profile.set": return chooseProfile(for: link, data, id: id)
-        case "device.forget": return forget(link)
+        case "device.forget": return forget(link.deviceId, of: link.profile)
         default: break
         }
         guard let profile = link.profile else {
@@ -446,10 +451,16 @@ final class TVModel {
         code = nil
     }
 
-    private func forget(_ link: HubLink) {
-        let profile = link.profile
-        config.devices.removeAll { $0.id == link.deviceId }
-        for other in links where other.deviceId == link.deviceId { end(other) }
+    /// Unlinks a device of the profile on the screen, from the TV itself.
+    func unlink(_ device: LinkedDevice) {
+        guard devices(of: activeProfile).contains(where: { $0.id == device.id }) else { return }
+        forget(device.id, of: activeProfile)
+    }
+
+    private func forget(_ deviceId: String?, of profile: String?) {
+        guard let deviceId else { return }
+        config.devices.removeAll { $0.id == deviceId }
+        for other in links where other.deviceId == deviceId { end(other) }
         guard let profile else { return }
         regroup(profile)
         // Without a device, nothing that came from one stays.

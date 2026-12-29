@@ -144,7 +144,7 @@ struct PeopleScreen: View {
 
     private func row(_ profile: Profile) -> some View {
         let isCurrent = profile.id == hub.activeProfile
-        let names = hub.deviceNames(of: profile.id)
+        let names = hub.linkedDevices(of: profile.id).map(\.name)
         let devices = names.isEmpty ? "No iPhone or iPad linked" : names.joined(separator: ", ")
         return HStack(spacing: 21) {
             Avatar(profile: profile, size: 84)

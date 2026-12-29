@@ -347,7 +347,11 @@ private struct SiteSwitches: ViewModifier {
                 if !isOn { YouTubeOnTV.shared.switchedOff() }
                 closeSites()
             }
-            .onChange(of: settings.twitch) { closeSites() }
+            .onChange(of: settings.twitchClientID) { TVModel.shared.sendOnline() }
+            .onChange(of: settings.twitch) {
+                closeSites()
+                TVModel.shared.sendOnline()
+            }
     }
 
     private func closeSites() {

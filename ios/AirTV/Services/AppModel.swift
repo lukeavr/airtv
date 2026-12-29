@@ -425,12 +425,26 @@ final class Settings {
         didSet {
             guard youTube != oldValue else { return }
             store.set(youTube, forKey: home.choice("youTube"))
-            youTubeChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
+            onlineChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
         }
     }
-    /// When YouTube was last switched on or off, in milliseconds since 1970, or 0.
-    private(set) var youTubeChanged: Double { didSet { store.set(youTubeChanged, forKey: home.choice("youTubeChanged")) } }
-    var twitch: Bool { didSet { store.set(twitch, forKey: home.choice("twitch")) } }
+    /// When YouTube, Twitch or its Client ID was last changed, in milliseconds since 1970, or 0.
+    private(set) var onlineChanged: Double { didSet { store.set(onlineChanged, forKey: home.choice("youTubeChanged")) } }
+    var twitch: Bool {
+        didSet {
+            guard twitch != oldValue else { return }
+            store.set(twitch, forKey: home.choice("twitch"))
+            onlineChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
+        }
+    }
+    /// The owner's own application at Twitch, with which a TV signs in to show the followed channels that are live.
+    var twitchClientID: String {
+        didSet {
+            guard twitchClientID != oldValue else { return }
+            store.set(twitchClientID, forKey: home.choice("twitchClientID"))
+            onlineChanged = (Date.now.timeIntervalSince1970 * 1000).rounded()
+        }
+    }
     var sort: SortOrder { didSet { store.set(sort.rawValue, forKey: home.choice("sort")) } }
 
     @ObservationIgnored private let store = UserDefaults.standard
@@ -445,16 +459,17 @@ final class Settings {
         wakeShortcut = store.string(forKey: home.choice("wakeShortcut")) ?? ""
         sharesPlayback = store.object(forKey: home.choice("sharesPlayback")) as? Bool ?? true
         youTube = store.bool(forKey: home.choice("youTube"))
-        youTubeChanged = store.double(forKey: home.choice("youTubeChanged"))
+        onlineChanged = store.double(forKey: home.choice("youTubeChanged"))
         twitch = store.bool(forKey: home.choice("twitch"))
+        twitchClientID = store.string(forKey: home.choice("twitchClientID")) ?? ""
         sort = SortOrder(rawValue: store.string(forKey: home.choice("sort")) ?? "") ?? .name
     }
 
     func reset() {
         (audioLanguage, subtitleLanguage, mobileData, showHidden, sort, wakeShortcut) = ("en", "", .ask, false, .name, "")
         sharesPlayback = true
-        (youTube, twitch) = (false, false)
-        youTubeChanged = 0
+        (youTube, twitch, twitchClientID) = (false, false, "")
+        onlineChanged = 0
     }
 
     /// What the bottom bar and More have.

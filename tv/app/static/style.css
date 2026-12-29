@@ -162,8 +162,17 @@ input.search::placeholder { color: #A9ACB4; }
 .nothing { padding: 60px 108px; }
 
 /* Stremio addons */
-.library[data-page="addons"] .nothing { padding: 30px 108px; }
+.library[data-page="addons"] .nothing, .library[data-page="settings"] .nothing, .library[data-page="twitch"] .nothing, .library[data-page="twitchsettings"] .nothing { padding: 30px 108px; }
+.nothing:empty { display: none; }
+/* Seven buttons beside each other. */
+.options .pill { padding: 0 42px; }
+.options .pill + .pill { margin-left: 0; }
+.options .pill:not(:last-child) { margin-right: 24px; }
+.options .pill + .pill:last-child { margin-left: auto; }
+.clipped { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.signin { font-size: 96px; font-weight: 700; letter-spacing: 12px; }
 .addon-name { display: flex; flex-direction: column; min-width: 900px; }
+.library[data-page="settings"] .addon-name, .library[data-page="twitchsettings"] .addon-name { min-width: 1280px; }
 .addon-name .detail { font-size: 36px; font-weight: 600; }
 .addon-name .quiet { font-size: 28px; overflow: hidden; text-overflow: ellipsis; }
 .streams .files { width: 1500px; }

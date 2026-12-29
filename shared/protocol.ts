@@ -294,6 +294,10 @@ export interface Appearance {
 export interface Online {
   /** The button that opens YouTube's own app. */
   youTube: boolean;
+  /** The page for Twitch's live channels. An app from before 0.35 does not say. */
+  twitch?: boolean;
+  /** The number of the owner's own application at Twitch, for signing in on the TV. Left out when that device has none. */
+  twitchClient?: string;
   /** Milliseconds since 1970. */
   changed: number;
 }

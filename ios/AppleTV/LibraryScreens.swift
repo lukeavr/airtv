@@ -13,18 +13,23 @@ struct HomeScreen: View {
         let cards = titles.shown
         let newest = cards.sorted { $0.added > $1.added }
         let shelf = app.continueWatching
-        TitledPage(title: "AirTV", detail: hub.name, showsProfile: true) {
-            Button { refresh() } label: {
-                if app.isRefreshing { HStack(spacing: 14) { ProgressView(); Text("Refreshing") } } else { Label("Refresh", systemImage: "arrow.clockwise") }
-            }
+        let home = Homes.shared.current.tv
+        // Seven buttons leave no room for the name of the TV. It is in Settings.
+        TitledPage(title: "AirTV", showsProfile: true, refresh: refresh, isRefreshing: app.isRefreshing) {
             if !titles.key.isEmpty {
-                Button("Explore", systemImage: "safari") { navigation.open(.explore) }
-                Button("Search", systemImage: "magnifyingglass") { navigation.open(.search) }
+                Button("Search") { navigation.open(.search) }
+                Button("Explore") { navigation.open(.explore) }
             }
-            Button("All titles", systemImage: "square.grid.2x2") { navigation.open(.all(nil)) }
-            SourceMenu()
-            Button("Addons", systemImage: "sparkles") { navigation.open(.addons) }
-            if Homes.shared.current.tv.showsYouTube { Button("YouTube", systemImage: "play.tv") { openYouTube() } }
+            if home.showsYouTube { Button("YouTube") { openYouTube() } }
+            if home.showsTwitch { Button("Twitch") { openTwitch() } }
+            Button("Settings") { navigation.open(.settings) }
+            Menu("More") {
+                Button("All titles") { navigation.open(.all(nil)) }
+                if cards.contains(where: { $0.kind == .show && !$0.isCollection }) { Button("TV shows") { navigation.open(.all(.show)) } }
+                if cards.contains(where: { $0.kind == .movie && !$0.isCollection }) { Button("Movies") { navigation.open(.all(.movie)) } }
+                if cards.contains(where: \.isCollection) { Button("Other videos") { navigation.open(.others) } }
+            }
+            .menuStyle(.button)
         } content: {
             if !shelf.isEmpty { CardRow(title: "Continue Watching") { ForEach(shelf) { ShelfCard(item: $0) } } }
             row("Recently added", newest, .all(nil))
@@ -66,6 +71,14 @@ struct HomeScreen: View {
         }
     }
 
+    /// Twitch's own app, or the live channels, as chosen in Settings.
+    private func openTwitch() {
+        guard Homes.shared.current.tv.twitch.opens == .app, let url = URL(string: "twitch://open") else { return navigation.open(.twitch) }
+        UIApplication.shared.open(url, options: [:]) { opened in
+            if !opened { navigation.say("Twitch did not open. Get its app from the App Store, or choose live channels in Settings, Twitch.") }
+        }
+    }
+
     private func refresh() {
         guard !app.isRefreshing else { return }
         Task {
@@ -86,7 +99,7 @@ struct HomeScreen: View {
 }
 
 /// Chooses which library this Apple TV shows. The iPad and iPhone have this in Settings.
-private struct SourceMenu: View {
+struct SourceMenu: View {
     var body: some View {
         @Bindable var local = LocalStore.shared
         Menu(local.source.title, systemImage: local.source == .local ? "bookmark" : "shippingbox") {
@@ -231,6 +244,8 @@ struct AddonsScreen: View {
     @Environment(TVNavigation.self) private var navigation
     @State private var address = ""
     @State private var isAdding = false
+    /// The one to remove, once that has been confirmed.
+    @State private var leaving: String?
     private let stremio = StremioStore.shared
 
     var body: some View {
@@ -255,7 +270,7 @@ struct AddonsScreen: View {
                     }
                     Spacer()
                     Button(stremio.checking.contains(addon) ? "Checking" : "Test") { test(addon, name) }
-                    Button("Remove") { stremio.remove(addon) }
+                    Button("Remove") { leaving = addon }
                 }
                 .buttonStyle(PillButton())
                 .padding(30)
@@ -264,6 +279,12 @@ struct AddonsScreen: View {
             }
         }
         .pageLook()
+        .alert("Remove \(leaving.flatMap { stremio.names[$0] } ?? "this addon")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), presenting: leaving) { addon in
+            Button("Remove", role: .destructive) { stremio.remove(addon) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It is also removed from the iPhones and iPads linked to this TV.")
+        }
     }
 
     private func add() {

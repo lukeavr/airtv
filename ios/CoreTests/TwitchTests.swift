@@ -26,6 +26,28 @@ import Testing
         }
     }
 
+    @Test func signingIn() throws {
+        #expect(String(decoding: TwitchRule.form(["scopes": "user:read:follows", "client_id": "a b"]), as: UTF8.self) == "client_id=a%20b&scopes=user%3Aread%3Afollows")
+        let asked = try TwitchRule.device(status: 200, Data(#"{"device_code":"d","user_code":"ABCD","interval":5}"#.utf8))
+        #expect(asked == ("d", "ABCD", 5))
+        #expect(throws: TwitchFailure.refused("client")) { try TwitchRule.device(status: 400, Data("{}".utf8)) }
+        #expect(try TwitchRule.tokens(status: 400, Data(#"{"message":"authorization_pending"}"#.utf8)) == nil)
+        #expect(throws: TwitchFailure.refused("code")) { try TwitchRule.tokens(status: 400, Data(#"{"message":"invalid device code"}"#.utf8)) }
+        #expect(try TwitchRule.tokens(status: 200, Data(#"{"access_token":"a","refresh_token":"r"}"#.utf8))?.refresh == "r")
+        #expect(TwitchRule.person(status: 200, Data(#"{"user_id":"42","login":"me"}"#.utf8))?.name == "me")
+        #expect(TwitchRule.person(status: 200, Data(#"{"user_id":"4&2"}"#.utf8)) == nil)
+    }
+
+    @Test func liveChannels() {
+        let text = #"{"data":[{"user_login":"sample_1","user_name":"Sample_1","game_name":"Chess","title":"A game","viewer_count":12345,"thumbnail_url":"https://thumb.example/{width}x{height}.jpg"},{"user_login":"bad name"}]}"#
+        let live = TwitchLive.read(Data(text.utf8), stamp: 7)
+        #expect(live.map(\.id) == ["sample_1"])
+        #expect(live.first?.detail == "Chess  ·  12K watching")
+        #expect(live.first?.picture?.absoluteString == "https://thumb.example/440x248.jpg?t=7")
+        #expect([950, 1000, 1290, 34500].map(TwitchLive.short) == ["950", "1K", "1.2K", "34K"])
+        #expect(TwitchLive.read(Data("no".utf8), stamp: 0).isEmpty)
+    }
+
     @Test func passes() throws {
         let good = Data(#"{"data":{"streamPlaybackAccessToken":{"value":"{\"a\":1}","signature":"abc"}}}"#.utf8)
         let pass = try TwitchRule.pass(status: 200, good)

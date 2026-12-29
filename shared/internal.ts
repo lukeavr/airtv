@@ -2,15 +2,41 @@ import type { DebridService, Appearance, Control, FileRef, FailReason, Handoff, 
 
 /** What the background service tells the TV app, over the `events` subscription. */
 export type AppEvent =
-  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean; profile: string; profiles: ProfileCard[] }
+  | { event: 'snapshot'; tvName: string; cards: Card[]; hasKey: boolean; library: string; local: number; stremio?: StremioAddon[]; upNext?: NextCard[]; youTube?: boolean; twitch?: TwitchCard; profile: string; profiles: ProfileCard[] }
   | { event: 'look'; look?: Appearance }
   | { event: 'pairing'; code: string | null }
   | { event: 'handoff'; handoff: Handoff; profile: string }
   | { event: 'control'; control: Control };
 
-/** A profile, with the names of its iPads and iPhones. */
+/** A profile, with its iPads and iPhones. */
 export interface ProfileCard extends Profile {
-  devices: string[];
+  devices: { id: string; name: string }[];
+}
+
+/** Twitch on this TV, as one profile chose it. */
+export interface TwitchCard {
+  isOn: boolean;
+  /** What the button opens: a Twitch app, or the live channels in AirTV. */
+  opens: 'live' | 'app';
+  /** The ID of the app. Empty for Twitch's own. */
+  app: string;
+  /** The name of the account that is signed in. */
+  account?: string;
+  /** A device gave the Client ID that signing in needs. */
+  canSignIn: boolean;
+  /** The channels that played here last, newest first. */
+  channels: string[];
+}
+
+/** A followed channel that is live. */
+export interface LiveChannel {
+  channel: string;
+  /** As the channel writes it. */
+  name: string;
+  title: string;
+  game: string;
+  viewers: number;
+  picture: string;
 }
 
 /** The next episode of a show, for Continue Watching. */

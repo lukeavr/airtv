@@ -258,6 +258,7 @@ private struct DevicesPage: View {
 
 private struct OnlinePage: View {
     @Environment(AppModel.self) private var app
+    @State private var clientID = ""
 
     var body: some View {
         @Bindable var settings = app.settings
@@ -266,9 +267,32 @@ private struct OnlinePage: View {
                 Toggle("YouTube", isOn: $settings.youTube)
                 Toggle("Twitch", isOn: $settings.twitch)
             } footer: {
-                Text("Each one that is on has its own place in the bottom bar, and Continue Watching moves to More. YouTube also shows its button on your TV. Switching one off keeps you signed in to its site.")
+                Text("Each one that is on has its own place in the bottom bar, and Continue Watching moves to More. They also show their buttons on your TV. Switching one off keeps you signed in to its site.")
+            }
+            if settings.twitch {
+                Section {
+                    TextField("Client ID", text: $clientID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit(saveClientID)
+                        .onAppear { clientID = settings.twitchClientID }
+                        .onDisappear(perform: saveClientID)
+                    Link("Create the entry on Twitch\u{2019}s site", destination: URL(string: "https://dev.twitch.tv/console/apps/create")!)
+                } header: {
+                    Text("Twitch on your TV")
+                } footer: {
+                    Text("Only needed to see the live channels you follow on a TV. Create an entry with any name, http://localhost as the redirect address, and Public as the client type. Then sign in on the TV, in Settings, Twitch.")
+                }
             }
         }
+    }
+}
+
+extension OnlinePage {
+    private func saveClientID() {
+        let clean = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if app.settings.twitchClientID != clean { app.settings.twitchClientID = clean }
     }
 }
 

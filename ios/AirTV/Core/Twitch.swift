@@ -173,3 +173,81 @@ enum TwitchRule {
         return result
     }
 }
+
+// MARK: The owner's own sign-in, on a TV
+
+/// A followed channel that is live.
+struct TwitchLive: Hashable, Identifiable, Sendable {
+    var channel: TwitchChannel
+    /// As the channel writes it.
+    var name: String
+    var title: String
+    var game: String
+    var viewers: Int
+    var picture: URL?
+
+    var id: String { channel.name }
+    /// The game, and how many are watching.
+    var detail: String { ([game].filter { !$0.isEmpty } + ["\(Self.short(viewers)) watching"]).joined(separator: "  ·  ") }
+
+    /// 950, 1.2K or 34K.
+    static func short(_ count: Int) -> String {
+        count < 1000 ? "\(count)" : count < 10000 ? count / 100 % 10 == 0 ? "\(count / 1000)K" : "\(count / 1000).\(count / 100 % 10)K" : "\(count / 1000)K"
+    }
+
+    static func read(_ data: Data, stamp: Int) -> [TwitchLive] {
+        let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (reply?["data"] as? [[String: Any]] ?? []).compactMap { one in
+            guard let login = one["user_login"] as? String, let channel = TwitchChannel(file: "twitch:" + login) else { return nil }
+            let picture = (one["thumbnail_url"] as? String)?.replacingOccurrences(of: "{width}", with: "440").replacingOccurrences(of: "{height}", with: "248")
+            return TwitchLive(
+                channel: channel, name: (one["user_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? login, title: one["title"] as? String ?? "",
+                game: one["game_name"] as? String ?? "", viewers: one["viewer_count"] as? Int ?? 0, picture: picture.flatMap { URL(string: "\($0)?t=\(stamp)") }
+            )
+        }
+    }
+}
+
+extension TwitchFailure {
+    /// What went wrong while signing in.
+    var signInText: String {
+        switch self {
+        case .refused("client"): "Twitch does not know this Client ID. Check it in AirTV on your iPhone or iPad."
+        case .refused("code"): "The code has run out. Sign in again."
+        default: "Twitch did not answer. Try again."
+        }
+    }
+}
+
+/// Twitch's documented way to sign in on a device without a keyboard, with a public application of the owner's own, so that there is no secret.
+extension TwitchRule {
+    /// Only which channels are followed.
+    static let scope = "user:read:follows"
+
+    static func form(_ fields: [String: String]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return Data(fields.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&").utf8)
+    }
+
+    static func device(status: Int, _ data: Data) throws -> (device: String, code: String, wait: Double) {
+        guard status < 500 else { throw TwitchFailure.noAnswer }
+        let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard status == 200, let device = reply?["device_code"] as? String, let code = reply?["user_code"] as? String else { throw TwitchFailure.refused("client") }
+        return (device, code, max(1, reply?["interval"] as? Double ?? 5))
+    }
+
+    /// Nil while the code has not been entered yet.
+    static func tokens(status: Int, _ data: Data) throws -> (access: String, refresh: String)? {
+        let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if status >= 500 || reply?["message"] as? String == "authorization_pending" { return nil }
+        guard status == 200, let access = reply?["access_token"] as? String, let refresh = reply?["refresh_token"] as? String else { throw TwitchFailure.refused("code") }
+        return (access, refresh)
+    }
+
+    static func person(status: Int, _ data: Data) -> (id: String, name: String)? {
+        let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard status == 200, let id = reply?["user_id"] as? String, !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        return (id, reply?["login"] as? String ?? "")
+    }
+}

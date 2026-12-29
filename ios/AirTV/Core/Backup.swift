@@ -11,6 +11,7 @@ struct Backup<Source: Codable> {
         var torBox: String?
         var theMovieDatabase: String?
         var traktClientID: String?
+        var twitchClientID: String?
     }
 
     struct Addon: Codable, Equatable {
@@ -155,7 +156,7 @@ extension Backup {
     /// Leaves out what cannot be used.
     private mutating func tidy() {
         func clean(_ text: String?) -> String? { text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
-        keys = keys.map { Keys(torBox: clean($0.torBox), theMovieDatabase: clean($0.theMovieDatabase), traktClientID: clean($0.traktClientID)) }
+        keys = keys.map { Keys(torBox: clean($0.torBox), theMovieDatabase: clean($0.theMovieDatabase), traktClientID: clean($0.traktClientID), twitchClientID: clean($0.twitchClientID)) }
         addons = addons?.filter { clean($0.address) != nil }
         localLibrary = localLibrary?.filter { !$0.isRemoved && !$0.name.isEmpty }
         watching = watching?.filter { FileID($0.file) != nil }
@@ -305,7 +306,7 @@ extension Backup {
         }
         switch part {
         case .keys:
-            let names = [keys?.torBox == nil ? nil : "TorBox", keys?.theMovieDatabase == nil ? nil : "The Movie Database", keys?.traktClientID == nil ? nil : "Trakt"]
+            let names = [keys?.torBox == nil ? nil : "TorBox", keys?.theMovieDatabase == nil ? nil : "The Movie Database", keys?.traktClientID == nil ? nil : "Trakt", keys?.twitchClientID == nil ? nil : "Twitch"]
             return names.contains { $0 != nil } ? names.compactMap(\.self).joined(separator: ", ") : nil
         case .addons: return count(addons?.count, "addon", "addons")
         case .localLibrary: return count(localLibrary?.count, "title", "titles")

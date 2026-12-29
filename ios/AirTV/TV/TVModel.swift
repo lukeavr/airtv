@@ -416,10 +416,14 @@ final class TVModel: PlaybackSource {
         connection.send("look.set", Appearance.shared.forTV)
     }
 
-    /// Tells the TV whether to show its YouTube button. The TV keeps the newest choice, and a device that never chose sends nothing.
+    /// Tells the TV whether to show YouTube and Twitch. The TV keeps the newest choice, and a device that never chose sends nothing.
     func sendOnline() {
-        guard isRecognised, app.settings.youTubeChanged > 0 else { return }
-        connection.send("online.set", Message.Online(youTube: app.settings.youTube, changed: app.settings.youTubeChanged))
+        let settings = app.settings
+        // Before 0.35, only a change to YouTube had a time.
+        guard isRecognised, settings.onlineChanged > 0 || settings.twitch else { return }
+        connection.send("online.set", Message.Online(
+            youTube: settings.youTube, twitch: settings.twitch, twitchClient: settings.twitchClientID.isEmpty ? nil : settings.twitchClientID, changed: max(1, settings.onlineChanged)
+        ))
     }
 
     func sendKey() {

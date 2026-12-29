@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A live channel handed over by an iPad or iPhone.
+/// A live channel, chosen here or handed over by an iPad or iPhone.
 struct LiveScreen: View {
     private enum Spot: Hashable { case screen, live, pause }
 

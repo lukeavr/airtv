@@ -62,8 +62,8 @@ final class TVPlayback {
         }
     }
 
-    /// Plays a live channel. It has no place to meet the iPad at, so it starts as soon as it can.
-    private func open(_ channel: TwitchChannel, from device: String) {
+    /// Plays a live channel that was chosen here, or that a device handed over. It has no place to meet the iPad at, so it starts as soon as it can.
+    func open(_ channel: TwitchChannel, from device: String? = nil) {
         work?.cancel()
         session?.close()
         live?.close()
@@ -76,6 +76,7 @@ final class TVPlayback {
         work = Task {
             while new.phase == .opening, !new.isClosed, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
             guard new.phase == .playing, !new.isClosed, !Task.isCancelled else { return }
+            Homes.shared.current.tv.watched(channel)
             tell()
             TVModel.shared.started(.init(file: channel.file, position: 0, loadTime: Date.now.timeIntervalSince(asked)))
         }

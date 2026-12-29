@@ -12,6 +12,22 @@ final class HomeOnTV {
     /// The online services that a device switched on or off last.
     private var online: Message.Online?
     var showsYouTube: Bool { online?.youTube ?? false }
+    var showsTwitch: Bool { online?.twitch ?? false }
+
+    /// What the owner chose for Twitch on this TV.
+    let twitch: TwitchAccount
+    /// The number that signing in to Twitch needs, from a device.
+    var twitchClient: String? { online?.twitchClient }
+
+    /// The live channels that played here last, newest first.
+    private(set) var channels: [String]
+    private static let mostChannels = 12
+
+    func watched(_ channel: TwitchChannel) {
+        guard channels.first != channel.name else { return }
+        channels = Array(([channel.name] + channels.filter { $0 != channel.name }).prefix(Self.mostChannels))
+        UserDefaults.standard.set(channels, forKey: home.choice("channels"))
+    }
 
     /// Changes to the library are made one after another, in the order in which they came.
     @ObservationIgnored private var inbox: Task<Void, Never>?
@@ -22,6 +38,8 @@ final class HomeOnTV {
     init(_ home: Home) {
         self.home = home
         libraryVersion = home.file("library-version")
+        twitch = TwitchAccount(home)
+        channels = UserDefaults.standard.stringArray(forKey: home.choice("channels")) ?? []
         online = UserDefaults.standard.data(forKey: home.choice("online")).flatMap { try? JSONDecoder().decode(Message.Online.self, from: $0) }
     }
 
@@ -42,6 +60,9 @@ final class HomeOnTV {
     /// Everything saved for this profile is being removed.
     func forgetAll() {
         libraryVersion.delete()
+        channels = []
+        twitch.signOut()
+        UserDefaults.standard.removeObject(forKey: home.choice("channels"))
         hub.forgetDevices(of: home.id)
     }
 
@@ -65,7 +86,12 @@ final class HomeOnTV {
         case "look.set":
             if let look = TVModel.body(Message.Look.self, data) { home.appearance.take(look) }
         case "online.set":
-            guard let new = TVModel.body(Message.Online.self, data), new.changed > (online?.changed ?? 0) else { return }
+            guard var new = TVModel.body(Message.Online.self, data) else { return }
+            // The same choice again can add what an app from before 0.35 left out.
+            let isMore = new.changed == online?.changed && online?.twitch == nil && new.twitch != nil
+            guard new.changed > (online?.changed ?? 0) || isMore else { return }
+            // Each device has its own field for the Client ID, and one without it does not take it away.
+            new.twitchClient = new.twitchClient ?? online?.twitchClient
             online = new
             UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: home.choice("online"))
         case "matches":

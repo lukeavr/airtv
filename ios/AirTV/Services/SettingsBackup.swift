@@ -8,7 +8,7 @@ extension Home {
         func filled(_ text: String) -> String? { text.isEmpty ? nil : text }
         var backup = SettingsBackup()
         // Every key is in the file, also one that is not set, so that it can be filled in by hand.
-        backup.keys = .init(torBox: app.key, theMovieDatabase: titles.key, traktClientID: trakt.clientID)
+        backup.keys = .init(torBox: app.key, theMovieDatabase: titles.key, traktClientID: trakt.clientID, twitchClientID: app.settings.twitchClientID)
         backup.addons = stremio.forTV.map { .init(name: filled($0.name), address: $0.address) }
         let settings = app.settings
         backup.settings = .init(
@@ -49,6 +49,7 @@ extension Home {
         }
         let told = parts.contains(.watching) ? backup.trakt.map { (account: $0.account, told: $0.told) } : nil
         trakt.restore(clientID: parts.contains(.keys) ? backup.keys?.traktClientID : nil, told)
+        if parts.contains(.keys), let id = backup.keys?.twitchClientID { app.settings.twitchClientID = id }
         if parts.contains(.settings), let settings = backup.settings { await restore(settings) }
         titles.restore(parts.contains(.titles) ? backup.titles : nil, key: parts.contains(.keys) ? backup.keys?.theMovieDatabase : nil)
         #if os(iOS)

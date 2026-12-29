@@ -7,10 +7,12 @@ import { LocalLibrary } from './local';
 import { Positions } from './positions';
 import { type Config, FIRST, ProfileStore, type Settings, type Store, type StoredProfile } from './store';
 import type { Item, Trakt } from './trakt';
+import type { TwitchAccount } from './twitchaccount';
 import { UpNext } from './upnext';
 
 export const MAX_PROFILES = 8;
 const NAME_LENGTH = 24;
+const MOST_CHANNELS = 12;
 /** White letters are readable on each of them. */
 const COLOURS = ['#3D7BD9', '#C2476B', '#2E8B6B', '#A8641C', '#7A5BC7', '#B5483A', '#33808F', '#6B7280'];
 
@@ -47,6 +49,9 @@ export class Home {
   appearance?: Appearance;
   /** The online services that a device switched on or off last. */
   online?: Online;
+  /** The channels that played here last, newest first. */
+  channels: string[];
+  twitch!: TwitchAccount;
   isRemoved = false;
 
   constructor(readonly profile: StoredProfile, readonly store: ProfileStore, config: Config, private saveConfig: () => void) {
@@ -57,6 +62,7 @@ export class Home {
     this.local = new LocalLibrary(store, saved);
     this.appearance = saved.get('appearance');
     this.online = saved.get('online');
+    this.channels = saved.get('channels') ?? [];
     this.settings = this.isFirst ? config : saved.get('settings') ?? { torboxKey: '', stremio: [] };
     // Settings from before addons existed have none yet.
     this.settings.stremio ??= [];
@@ -92,6 +98,13 @@ export class Home {
     return startOf(file, newest?.[1], newest?.[0]);
   }
 
+  /** Remembers a live channel for the page of Twitch. */
+  watched(channel: string): void {
+    if (this.isRemoved || this.channels[0] === channel) return;
+    this.channels = [channel, ...this.channels.filter((other) => other !== channel)].slice(0, MOST_CHANNELS);
+    void this.store.save('channels', this.channels);
+  }
+
   /** Without a device, a profile keeps no sign-ins. */
   signOut(): void {
     this.settings.torboxKey = '';
@@ -102,7 +115,9 @@ export class Home {
     this.library.clear();
     this.local.clear();
     this.upNext.clear();
+    if (this.channels.length) void this.store.save('channels', (this.channels = []));
     this.trakt?.signOut();
+    this.twitch.signOut();
     this.saveSettings();
   }
 

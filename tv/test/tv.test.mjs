@@ -275,9 +275,12 @@ test('the library arrives in parts, and playing a show starts where it was left'
   // The local library is shown first. It is empty, and the tests of the TorBox library follow.
   await until('the empty local library', async () => (await tv.text()).includes('Your local library is empty'));
   assert.ok(!(await tv.text()).includes('View all 70'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="source"]').click());
   await until('the choice', async () => (await tv.text()).includes('✓ Local library'));
   await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === 'TorBox library').click());
+  await until('the setting', async () => (await tv.text()).includes('Shows the TorBox library'));
+  await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('View all 70'));
   const now = Date.now();
   ipad.send('positions', {
@@ -471,6 +474,117 @@ test('YouTube opens in its own app', async () => {
   await until('no button', async () => !(await shows()));
 });
 
+test('the first page has one row of buttons, and More has the rest', async () => {
+  const row = () => tv.page.evaluate(() => Array.from(document.querySelectorAll('.options button'), (node) => node.textContent));
+  assert.deepEqual(await row(), ['Search', 'Explore', 'Settings', 'More', 'Refresh']);
+  // The choice that is known already gets what an older app left out.
+  ipad.send('online.set', { youTube: false, twitch: true, changed: 4000 });
+  await until('Twitch', async () => (await row()).includes('Twitch'));
+  ipad.send('online.set', { youTube: true, twitch: true, changed: 4100 });
+  await until('YouTube', async () => (await row()).includes('YouTube'));
+  assert.deepEqual(await row(), ['Search', 'Explore', 'YouTube', 'Twitch', 'Settings', 'More', 'Refresh']);
+  const fits = await tv.page.evaluate(() => { const all = Array.from(document.querySelectorAll('.options button'), (node) => node.getBoundingClientRect()); return all.every(({ top, right }) => top === all[0].top && right <= 1812); });
+  assert.ok(fits, 'all of them are on the screen');
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/home.png` });
+  await tv.page.evaluate(() => { document.querySelector('[data-id="more"]').focus(); document.activeElement.click(); });
+  assert.deepEqual(await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent)), ['All titles', 'Recently added', 'TV shows', 'Movies']);
+  await tv.key('Enter');
+  await until('all titles', async () => (await tv.text()).includes('All titles'));
+  await tv.key('Escape');
+  assert.equal(await tv.page.evaluate(() => document.activeElement.dataset.id), 'more');
+});
+
+test('a live channel can be chosen on the TV', async () => {
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
+  await press('twitch');
+  await tv.page.evaluate(() => document.querySelector('[data-id="channel"]').focus());
+  await tv.page.keyboard.type('not a channel');
+  await tv.key('Enter');
+  await tv.key('Enter');
+  await until('the note', async () => (await tv.text()).includes('That is not the name of a channel.'));
+  await tv.page.evaluate(() => { document.querySelector('[data-id="channel"]').value = ''; document.querySelector('[data-id="channel"]').focus(); });
+  await tv.page.keyboard.type('https://www.twitch.tv/Sample_Channel?x=1');
+  await tv.key('Enter');
+  ipad.received.length = 0;
+  await tv.key('Enter');
+  await ipad.next('state', (body) => playing(body) && body.file === 'twitch:sample_channel');
+  ipad.send('control', { action: 'stop' });
+  await ipad.next('state', (body) => body.status === 'idle');
+  // It is offered again. One that is not live says so, and is not remembered.
+  await until('the channel', () => tv.page.evaluate(() => !!document.querySelector('[data-id="channel:sample_channel"]')));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitch.png` });
+  await tv.page.evaluate(() => { document.querySelector('[data-id="channel"]').value = 'nobody'; });
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitch.png` });
+  await press('watch');
+  await until('the message', async () => (await tv.text()).includes('This channel is not live.'));
+  await tv.key('Escape');
+  await until('the page', () => tv.page.evaluate(() => !!document.querySelector('[data-id="watch"]')));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('[data-id^="channel:"]').length), 1);
+  await tv.key('Escape');
+
+  // The button can open an app instead: a known one, or one whose ID is typed.
+  await press('settings');
+  await press('twitchsettings');
+  await until('the settings', async () => (await tv.text()).includes('First add your Twitch Client ID'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/twitchsettings.png` });
+  await press('twitchapp');
+  assert.deepEqual(await tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button'), (node) => node.textContent)), ['✓ Twitch', 'Twitch Lite', 'Twitch AdFree']);
+  await tv.key('ArrowDown');
+  await tv.key('Enter');
+  await until('the other app', async () => (await tv.text()).includes('Twitch Lite') && (await tv.text()).includes('Opens the Twitch app'));
+  const type = (text) => tv.page.evaluate((value) => { const field = document.querySelector('[data-id="appid"]'); field.value = value; field.dispatchEvent(new Event('input')); }, text);
+  // The page has been drawn again by then.
+  await sleep(500);
+  await type('no id');
+  await press('useapp');
+  await until('the note', async () => (await tv.text()).includes('That is not an app id.'));
+  await type('my.own.twitch');
+  await press('useapp');
+  await until('the typed app', async () => (await tv.text()).includes('my.own.twitch'));
+  await tv.key('Escape');
+  await tv.key('Escape');
+  tv.luna.length = 0;
+  await press('twitch');
+  await until('the call', () => tv.luna.length === 1);
+  assert.deepEqual(tv.luna, [['launch', { id: 'my.own.twitch' }]]);
+
+  // Signing in on the TV, with the number that a device gives.
+  ipad.send('online.set', { youTube: false, twitch: true, twitchClient: 'sampleclient', changed: 4150 });
+  await press('settings');
+  await press('twitchsettings');
+  await until('the sign-in', async () => (await tv.text()).includes('Sign in to see the live channels you follow'));
+  await press('twitchaccount');
+  await until('the code', async () => (await tv.text()).includes('ABCDEFGH'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/signin.png` });
+  await sleep(1500);
+  twitch.entered = true;
+  await until('the account', async () => (await tv.text()).includes('Signed in as sample_viewer'));
+  await tv.call('chooseTwitch', { opens: 'live' });
+  await tv.key('Escape');
+  await tv.key('Escape');
+  await press('twitch');
+  const live = '[data-id="live:sample_channel"]';
+  await until('the live channel', () => tv.page.evaluate((name) => !!document.querySelector(name), live));
+  assert.equal(await tv.page.evaluate(() => document.querySelectorAll('[data-id^="live:"]').length), 1);
+  assert.match(await tv.page.evaluate((name) => document.querySelector(name).textContent, live), /Sample_Channel.*Chess.*12K watching.*A long game/);
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/live.png` });
+  // An old sign-in is renewed once, also when it is asked for twice at the same time.
+  twitch.tokens[0] = 'tw-newer';
+  const both = await Promise.all([tv.call('twitchLive'), tv.call('twitchLive')]);
+  assert.ok(both.every(({ live: found }) => found.length === 1));
+  assert.equal(twitch.spent.length, 1);
+  // Another device without the number does not take it away, and nothing about the account reaches a device.
+  ipad.send('online.set', { youTube: false, twitch: true, changed: 4160 });
+  assert.ok(!/tw-access|tw-refresh|sample_viewer/.test(JSON.stringify(ipad.received)));
+  await tv.call('twitchSignOut');
+  await until('the sign-out', async () => (await tv.text()).includes('Sign in to see which channels'));
+  await until('Twitch to hear of it', () => twitch.revoked.length === 1);
+  await until('the sign-in to be deleted', () => !readFileSync(tv.database, 'utf8').includes('tw-refresh'));
+  await tv.key('Escape');
+  ipad.send('online.set', { youTube: false, twitch: false, changed: 4200 });
+  await until('no Twitch', () => tv.page.evaluate(() => !document.querySelector('[data-id="twitch"]')));
+});
+
 test('Explore shows lists, more titles on the way down, and genres', async () => {
   const focused = () => tv.page.evaluate(() => document.activeElement.dataset.id);
   const open = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id="${name}"]`).click(), id);
@@ -570,7 +684,8 @@ test('View all opens every title of a row, and filters narrow them down', async 
   await open('filter:clear');
   assert.equal((await names()).length, 70);
   await tv.key('Escape');
-  await open('any');
+  await open('more');
+  await tv.key('Enter');
   await choose('state', 'Unwatched');
   assert.equal((await names()).length, 70, 'the show has been started');
   await choose('state', 'Watched or not');
@@ -612,7 +727,7 @@ test('the local library is shared between the TV and its devices', async () => {
     return tv.page.evaluate(() => Array.from(document.querySelectorAll('.choice button')).map((node) => node.textContent));
   };
   const choose = (name) => tv.page.evaluate((text) => Array.from(document.querySelectorAll('.choice button')).find((node) => node.textContent === text).click(), name);
-  const home = async () => { while (!(await has('source'))) await tv.key('Escape'); };
+  const home = async () => { while (!(await has('more'))) await tv.key('Escape'); };
   await home();
   await tv.call('showLibrary', { source: 'local' });
   await until('the empty library', async () => (await tv.text()).includes('Your local library is empty'));
@@ -900,10 +1015,12 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   assert.equal((await ipad.hello()).body.stremio[0].name, 'Sample Addon');
 
   // The addons page lists it, and Test asks its manifest again.
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Stremio addons') && (await tv.text()).includes('Sample Addon'));
   await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:test:${address}`);
   await until('the answer', async () => (await tv.text()).includes('Sample Addon is answering.'));
+  await tv.key('Escape');
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 
@@ -979,14 +1096,24 @@ test('Stremio addons are kept from the iPad, shown on the TV, and play a title t
   await until('the search', async () => (await tv.text()).includes('Search'));
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
-  await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  // Removing one is asked first, and Cancel keeps it.
+  const remove = () => tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), `addon:remove:${address}`);
+  await remove();
+  assert.equal(await tv.page.evaluate(() => document.activeElement.textContent), 'Cancel');
+  await tv.key('Enter');
+  assert.equal((await tv.call('addons')).addons.length, 1);
+  await remove();
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
   await until('the addon to go', async () => (await tv.text()).includes('No addons added yet'));
   await tv.page.evaluate((id) => document.querySelector(`[data-id="${id}"]`).click(), 'addon:address');
   await tv.page.keyboard.type(address);
   await tv.page.evaluate(() => document.querySelector('[data-id="addon:add"]').click());
   await until('the addon to be added', async () => (await tv.text()).includes('Sample Addon was added.'));
+  await tv.key('Escape');
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
 });
@@ -1298,8 +1425,10 @@ test('Refresh asks the paired devices to refresh the library, and fetches Explor
 });
 
 test('streams show their languages and a subtitle mark when Torrentio knows them', async () => {
+  await tv.page.evaluate(() => document.querySelector('[data-id="settings"]').click());
   await tv.page.evaluate(() => document.querySelector('[data-id="addons"]').click());
   await until('the addons page', async () => (await tv.text()).includes('Sample Addon'));
+  await tv.key('Escape');
   await tv.key('Escape');
   await until('the library', async () => (await tv.text()).includes('Recently added'));
   await tv.page.evaluate(() => document.querySelector('[data-id="search"]').click());
@@ -1596,7 +1725,16 @@ test('a renamed TV shows its new name, and forgetting the last device clears the
   await ipad.connect();
   assert.equal((await ipad.hello()).body.code, 'notPaired');
   assert.equal((await iphone.hello()).body.hasKey, true, 'another device still uses the key');
-  iphone.send('device.forget');
+  // The last one is unlinked on the TV itself, which asks first.
+  const press = (id) => tv.page.evaluate((name) => document.querySelector(`[data-id^="${name}"]`).click(), id);
+  await press('settings');
+  await until('only the iPhone', () => tv.page.evaluate(() => document.querySelectorAll('[data-id^="device:"]').length === 1));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/settings.png` });
+  await press('device:');
+  await until('the question', async () => (await tv.text()).includes('No other device is linked'));
+  if (process.env.SHOTS) await tv.page.screenshot({ path: `${process.env.SHOTS}/unlink.png` });
+  await tv.key('ArrowUp');
+  await tv.key('Enter');
   await until('the key to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-box-pass'));
   await until('Trakt to be signed out', () => trakt.asked.includes('POST /oauth/revoke') && !readFileSync(tv.database, 'utf8').includes('sample-client'));
   await until('the library to be cleared', () => !readFileSync(tv.database, 'utf8').includes('sample-movie-pass'));

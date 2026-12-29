@@ -212,6 +212,9 @@ struct TitledPage<Buttons: View, Content: View>: View {
     var isLazy = false
     /// The main pages show whose library it is.
     var showsProfile = false
+    /// Shows Refresh at the right end.
+    var refresh: (() -> Void)?
+    var isRefreshing = false
     @ViewBuilder var buttons: Buttons
     @ViewBuilder var content: Content
 
@@ -241,6 +244,12 @@ struct TitledPage<Buttons: View, Content: View>: View {
             HStack(spacing: 21) { buttons }.buttonStyle(PillButton(height: 72)).fixedSize()
             Spacer(minLength: 0)
             if !detail.isEmpty { Text(detail).font(.system(size: 30)).foregroundStyle(Color.quiet).lineLimit(1) }
+            if let refresh {
+                Button(action: refresh) {
+                    if isRefreshing { ProgressView().accessibilityLabel("Refreshing") } else { Text("Refresh") }
+                }
+                .buttonStyle(PillButton(height: 72))
+            }
             if showsProfile { ProfileButton() }
         }
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)

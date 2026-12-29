@@ -88,7 +88,7 @@ export class ProfileScreens {
   private drawList(): HTMLElement {
     const rows = this.all.map((profile) => {
       const isCurrent = profile.id === this.current;
-      const devices = profile.devices.length ? profile.devices.join(', ') : 'No iPhone or iPad linked';
+      const devices = profile.devices.length ? profile.devices.map(({ name }) => name).join(', ') : 'No iPhone or iPad linked';
       const choose = this.button(`choose:${profile.id}`, 'pill', () => this.choose(profile.id), 'Switch to');
       return el(
         'div', 'profile',

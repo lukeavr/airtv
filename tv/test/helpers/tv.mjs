@@ -153,7 +153,7 @@ export function startTorBox() {
 
 /** Twitch. Only the channels in `live` are live. The simulated TV plays a video where a real one plays the list. */
 export function startTwitch() {
-  const twitch = { live: new Set(['sample_channel']), asked: [] };
+  const twitch = { live: new Set(['sample_channel']), asked: [], tokens: ['tw-access', 'tw-refresh'], entered: false, spent: [], revoked: [] };
   twitch.server = http
     .createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
@@ -164,6 +164,34 @@ export function startTwitch() {
         twitch.asked.push({ login, headers: request.headers });
         const pass = login === 'nobody' ? null : { value: `{"channel":"${login}"}`, signature: 'sample' };
         return response.end(JSON.stringify({ data: { streamPlaybackAccessToken: pass } }));
+      }
+      if (url.pathname.startsWith('/oauth2/') || url.pathname.startsWith('/helix/')) {
+        let text = '';
+        for await (const part of request) text += part;
+        const body = Object.fromEntries(new URLSearchParams(text));
+        const answer = (status, reply = {}) => {
+          response.writeHead(status);
+          response.end(JSON.stringify(reply));
+        };
+        if (url.pathname === '/oauth2/device') {
+          if (body.client_id !== 'sampleclient' || body.scopes !== 'user:read:follows') return answer(400, { message: 'invalid client' });
+          return answer(200, { device_code: 'sample-device', user_code: 'ABCDEFGH', interval: 1, expires_in: 1800 });
+        }
+        if (url.pathname === '/oauth2/token') {
+          if (body.grant_type === 'refresh_token') {
+            if (body.refresh_token !== twitch.tokens[1] || twitch.spent.includes(body.refresh_token)) return answer(400, { message: 'Invalid refresh token' });
+            twitch.spent.push(body.refresh_token);
+            twitch.tokens = [`tw-access-${twitch.spent.length}`, `tw-refresh-${twitch.spent.length}`];
+          } else if (!twitch.entered) return answer(400, { message: 'authorization_pending' });
+          return answer(200, { access_token: twitch.tokens[0], refresh_token: twitch.tokens[1], expires_in: 14000 });
+        }
+        if (url.pathname === '/oauth2/validate') return answer(200, { user_id: '42', login: 'sample_viewer' });
+        if (url.pathname === '/oauth2/revoke') return twitch.revoked.push(body.token), answer(200);
+        if (request.headers.authorization !== `Bearer ${twitch.tokens[0]}` || request.headers['client-id'] !== 'sampleclient' || url.searchParams.get('user_id') !== '42') return answer(401);
+        return answer(200, { data: [
+          { user_login: 'sample_channel', user_name: 'Sample_Channel', game_name: 'Chess', title: 'A long game', viewer_count: 12345, thumbnail_url: 'https://thumb.example/{width}x{height}.jpg' },
+          { user_login: 'bad name', user_name: 'Bad' },
+        ] });
       }
       const channel = /hls\/(.*)\.m3u8/.exec(url.pathname)?.[1];
       if (url.searchParams.get('sig') !== 'sample' || !twitch.live.has(channel)) {

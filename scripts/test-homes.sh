@@ -13,7 +13,7 @@ copy() {
     sed -e '/^import /d' -e 's/^#if os(tvOS)/#if os(Linux)/' -e 's/^\( *\)#if os(tvOS)/\1#if os(Linux)/' "$1"; } > "$to/Sources/Homes/$name.new"
   mv "$to/Sources/Homes/$name.new" "$to/Sources/Homes/$name"
 }
-for file in AirTV/Core/*.swift AirTV/TV/Messages.swift AirTV/TV/PairedTV.swift AppleTV/Hub.swift AppleTV/HomeOnTV.swift AirTV/Devices/DeviceKeys.swift AirTV/Devices/DeviceMessages.swift HomeTests/Stand-ins/*.swift; do copy "$file"; done
+for file in AirTV/Core/*.swift AirTV/TV/Messages.swift AirTV/TV/PairedTV.swift AppleTV/Hub.swift AppleTV/HomeOnTV.swift AppleTV/TwitchAccount.swift AirTV/Devices/DeviceKeys.swift AirTV/Devices/DeviceMessages.swift HomeTests/Stand-ins/*.swift; do copy "$file"; done
 for name in AppModel EpisodeLookup Home LocalStore MovieDatabase SavedFile SettingsBackup SkipTimes StremioAddon StremioStore SubtitleFinder Times TitleStore TorBox TraktStore; do
   copy "AirTV/Services/$name.swift"
 done

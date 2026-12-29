@@ -21,6 +21,7 @@ import { TorBox, TorBoxError } from './torbox';
 import { Trakt } from './trakt';
 import { Twitch, TwitchError } from './twitch';
 import { linkedItem, linkFile } from '../../../shared/streams';
+import { TwitchAccount, TwitchSignInError } from './twitchaccount';
 import { twitchChannel } from '../../../shared/twitch';
 
 const service = new Service('app.airtv.tv.service');
@@ -73,6 +74,7 @@ async function start(): Promise<Running> {
     (profile) => {
       const home = openHome(profile, store, saved, settings, saveConfig);
       home.trakt = new Trakt(home.store, home.store.saved, () => hub.look(home), () => hub.traktChanged(home), stand, stand);
+      home.twitch = new TwitchAccount(home.store, () => hub.twitchChanged(home), process.env.AIRTV_TWITCH);
       return home;
     },
     store.kind,
@@ -118,7 +120,7 @@ function method(name: string, work: (parts: Parts, payload: any) => Promise<obje
     } catch (error) {
       log(`${name} failed: ${errorName(error)}`);
       const reason = error instanceof TorBoxError || error instanceof TwitchError ? error.reason : undefined;
-      const code = error instanceof StremioError ? error.code : errorName(error);
+      const code = error instanceof StremioError || error instanceof TwitchSignInError ? error.code : errorName(error);
       message.respond({ returnValue: false, errorCode: code, reason });
     }
   });
@@ -157,6 +159,21 @@ method('addProfile', ({ hub }, { name }) => ({ id: hub.addProfile(name) }));
 method('renameProfile', ({ hub }, { id, name }) => hub.renameProfile(String(id), name));
 
 method('removeProfile', ({ hub }, { id }) => hub.removeProfile(String(id)));
+
+/** Unlinks an iPhone or iPad from the profile on the screen. */
+method('unlinkDevice', ({ hub }, { id }) => hub.unlink(String(id)));
+
+// Twitch: what its button opens, and the sign-in for the channels that are followed
+
+method('chooseTwitch', ({ home }, payload) => home.twitch.choose(payload));
+
+method('twitchSignIn', ({ home }) => home.twitch.start(home.online?.twitchClient ?? ''));
+
+method('twitchCheck', ({ home }) => home.twitch.check());
+
+method('twitchSignOut', ({ home }) => home.twitch.signOut());
+
+method('twitchLive', ({ home }) => home.twitch.live());
 
 /** A link to a video: from TorBox, or by following the addon's own link that was kept with the title. */
 function linkTo(file: string, settings: Settings): Promise<string> {

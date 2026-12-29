@@ -1,5 +1,6 @@
 /** Live channels on Twitch. Their file ID is `twitch:<channel>`. The iPad has the same rules in Twitch.swift. */
 
+import type { LiveChannel } from './internal';
 import type { LiveQuality } from './protocol';
 
 const FILE = /^twitch:([a-z0-9_]{1,25})$/;
@@ -8,6 +9,27 @@ const FILE = /^twitch:([a-z0-9_]{1,25})$/;
 export function twitchChannel(file: string | undefined): string | undefined {
   return FILE.exec(file ?? '')?.[1];
 }
+
+/** Reads what was typed: a channel's name, or a link to it such as `twitch.tv/name`. */
+export function readChannel(text: string): string | undefined {
+  const name = text.trim().toLowerCase().replace(/^.*twitch\.tv\//, '').replace(/[/?#].*$/, '').replace(/^@/, '');
+  return twitchChannel(`twitch:${name}`);
+}
+
+/** Reads Twitch's answer about the followed channels. */
+export function liveChannels(reply: any): LiveChannel[] {
+  return (Array.isArray(reply?.data) ? reply.data : []).filter((one: any) => twitchChannel(`twitch:${one?.user_login}`)).map((one: any) => ({
+    channel: one.user_login,
+    name: String(one.user_name || one.user_login),
+    title: String(one.title ?? ''),
+    game: String(one.game_name ?? ''),
+    viewers: Number(one.viewer_count) || 0,
+    picture: /^https:\/\//.test(one.thumbnail_url) ? one.thumbnail_url.replace('{width}', '440').replace('{height}', '248') : '',
+  }));
+}
+
+/** 950, 1.2K or 34K. */
+export const shortCount = (count: number) => (count < 1000 ? String(count) : `${count < 10000 ? Math.floor(count / 100) / 10 : Math.floor(count / 1000)}K`);
 
 export const isLive = (file: string | undefined) => twitchChannel(file) !== undefined;
 

@@ -97,6 +97,10 @@ enum Message {
     struct Online: Codable, Equatable {
         /// The button that opens YouTube's own app.
         var youTube: Bool
+        /// The page for Twitch's live channels. An app from before 0.35 does not say.
+        var twitch: Bool?
+        /// The number of the owner's own application at Twitch, for signing in on the TV. Left out when this device has none.
+        var twitchClient: String?
         /// Milliseconds since 1970.
         var changed: Double
     }

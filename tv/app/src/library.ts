@@ -1,7 +1,8 @@
-import type { About, Card, ExploreQuery, LibrarySource, NextCard, StreamFilter } from '../../../shared/internal';
-import type { FileRef, Profile, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
+import type { About, Card, ExploreQuery, LibrarySource, LiveChannel, NextCard, ProfileCard, StreamFilter, TwitchCard } from '../../../shared/internal';
+import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { bestFirst, languageLine, linkedItem, SERVICES, startOf } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
+import { readChannel, shortCount } from '../../../shared/twitch';
 import { Explore, rows, type Shelf } from './explore';
 import { type Choice, exploreChoices, type Filter, libraryChoices, shows } from './filters';
 import { frostedArt } from './look';
@@ -21,6 +22,9 @@ type Page =
   | { name: 'list'; heading: string; query: ExploreQuery; focus?: string }
   | { name: 'search'; text: string; focus?: string }
   | { name: 'addons'; focus?: string }
+  | { name: 'settings'; focus?: string }
+  | { name: 'twitch'; text: string; focus?: string }
+  | { name: 'twitchsettings'; text: string; focus?: string }
   | { name: 'title'; id: string; season?: number; focus?: string; length?: SpecialLength };
 
 /** How long the show's Specials have to be. A Special without a length counts as any length. */
@@ -85,6 +89,14 @@ const TYPING = 600;
 const SOURCES: Record<LibrarySource, string> = { local: 'Local library', torbox: 'TorBox library' };
 /** The icon of the profile is above everything, but the focus starts below it. */
 const FIRST_CHOICE = 'button:not(.whose), input';
+/** Twitch apps for LG TVs, with Twitch's own first. */
+const TWITCH_APPS = [
+  { id: 'tv.twitch.tv.starshot.lg', title: 'Twitch' },
+  { id: 'com.twitchlite.app', title: 'Twitch Lite' },
+  { id: 'twitch.adamffdev.v1', title: 'Twitch AdFree' },
+];
+/** After this long, the live channels are asked for again. */
+const LIVE_AGE = 60 * 1000;
 const NAMES: Record<Group, string> = { any: 'All titles', recent: 'Recently added', show: 'TV shows', movie: 'Movies', folder: 'Other videos' };
 
 /** The library's screens: rows of posters, everything of one kind, and the page of a title. */
@@ -101,6 +113,12 @@ export class LibraryScreens {
   tvName = '';
   /** YouTube is switched on in the settings of an iPad or iPhone. */
   showsYouTube = false;
+  /** Twitch, as this profile chose it on this TV. */
+  twitch?: TwitchCard;
+  /** The followed channels that are live, and when they were asked for. */
+  private live: { at: number; list?: LiveChannel[]; problem?: string } = { at: 0 };
+  /** Twitch apps that the TV says it has. */
+  private twitchApps: { id: string; title: string }[] = [];
   addons: StremioAddon[] = [];
   /** What the addons page says about an addon that just answered or failed. */
   addonNote = '';
@@ -114,7 +132,7 @@ export class LibraryScreens {
   /** Another profile is on the screen, with screens of its own. Answers that still arrive here are dropped. */
   private isClosed = false;
   /** Whose library this is, for the icon at the top. */
-  profile?: Profile;
+  profile?: ProfileCard;
   private pages: Page[] = [{ name: 'home' }];
   private about = new Map<string, About>();
   /** A list over the page: what can be done with a title, or its files. */
@@ -229,7 +247,7 @@ export class LibraryScreens {
     if (this.isClosed) return;
     const { page } = this;
     // Drawing the search again would close the TV's keyboard.
-    if (page.name === 'search' && document.activeElement?.classList.contains('search')) return;
+    if (['search', 'twitch', 'twitchsettings'].includes(page.name) && document.activeElement?.classList.contains('search')) return;
     this.more = undefined;
     this.art = undefined;
     if (this.stage.querySelector('.library') && !this.choosing && !this.streams) this.keepFocus();
@@ -242,6 +260,9 @@ export class LibraryScreens {
       }
       content = this.drawTitle(title, page);
     } else if (page.name === 'addons') content = this.drawAddons();
+    else if (page.name === 'settings') content = this.drawSettings();
+    else if (page.name === 'twitch') content = this.drawTwitch(page);
+    else if (page.name === 'twitchsettings') content = this.drawTwitchSettings(page);
     else if (page.name === 'explore') content = this.drawExplore();
     else if (page.name === 'list') content = this.drawList(page);
     else if (page.name === 'search') content = this.drawSearch(page);
@@ -464,7 +485,7 @@ export class LibraryScreens {
     const rows: HTMLElement[] = [];
     for (const addon of this.addons) {
       const host = addon.address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-      const remove = this.focusable(`addon:remove:${addon.address}`, button('pill', () => void this.removeAddon(addon.address), 'Remove'));
+      const remove = this.focusable(`addon:remove:${addon.address}`, button('pill', () => this.confirm(`Remove ${addon.name || 'this addon'}?`, 'It is also removed from the iPhones and iPads linked to this TV.', 'Remove', () => void this.removeAddon(addon.address)), 'Remove'));
       const test = this.focusable(`addon:test:${addon.address}`, button('pill', () => void this.testAddon(addon.address), 'Test'));
       rows.push(
         this.line([
@@ -559,6 +580,211 @@ export class LibraryScreens {
     this.draw();
   }
 
+  // Settings, Twitch and More
+
+  /** Asks before something that cannot be taken back with one press. */
+  private confirm(heading: string, detail: string, name: string, act: () => void): void {
+    this.show(heading, () => [
+      el('p', 'quiet', detail),
+      this.item(name, () => {
+        this.choosing = undefined;
+        act();
+        this.draw();
+      }),
+      first(this.item('Cancel', () => this.back())),
+    ]);
+  }
+
+  /** What belongs to the profile on the screen, and can be changed on the TV itself. */
+  private drawSettings(): HTMLElement {
+    const { profile, addons } = this;
+    const devices = profile?.devices ?? [];
+    const setting = this.setting.bind(this);
+    const unlink = ({ id, name }: { id: string; name: string }) => {
+      const isLast = devices.length === 1;
+      const detail = isLast
+        ? `No other device is linked to ${profile!.name}. Its library, addons and sign-ins are removed from this TV. Nothing changes on ${name}, in TorBox or on Trakt.`
+        : `Nothing changes on ${name}. To use it with this TV again, forget the TV there, then add it again.`;
+      this.confirm(`Unlink ${name}?`, detail, 'Unlink', () => {
+        // Without a library, the TV starts from its first page again.
+        if (isLast) this.pages = [{ name: 'home' }];
+        void call(`${SERVICE}/unlinkDevice`, { id });
+      });
+    };
+    return this.screen(
+      this.header(el('h1', 'small', 'Settings'), el('span', 'quiet', this.tvName)),
+      setting('profiles', 'Profiles', profile ? `${profile.name} is watching` : '', 'Open', () => this.openProfiles()),
+      setting('source', 'Library', `Shows the ${SOURCES[this.local.source]}`, 'Change', () => this.chooseLibrary()),
+      setting('addons', 'Stremio addons', addons.length ? `${addons.length} added, shared with your iPhones and iPads` : 'None added', 'Open', () => this.openAddons()),
+      this.twitch?.isOn && setting('twitchsettings', 'Twitch', this.twitch.opens === 'app' ? 'Its button opens the Twitch app' : 'Its button shows live channels in AirTV', 'Open', () => this.openTwitchSettings()),
+      el('section', '', el('h2', '', 'Linked iPhones and iPads'),
+        ...devices.map((device) => setting(`device:${device.id}`, device.name, profile!.name, 'Unlink', () => unlink(device))),
+        !devices.length && el('p', 'nothing quiet', 'None. Open AirTV on your iPhone or iPad, go to Settings, TV, and add this TV.')),
+    );
+  }
+
+  /** A setting with what it is now, and the button that changes it. */
+  private setting(id: string, name: string, detail: string, label: string, press?: () => void): HTMLElement {
+    return this.line([el('span', 'addon-name', el('span', 'detail', name), el('span', 'quiet', detail)), !!press && this.focusable(id, button('pill', press, label))]);
+  }
+
+  /** The app that was chosen, or the live channels. */
+  private openTwitch(): void {
+    if (this.twitch?.opens !== 'app') {
+      return this.open({ name: 'twitch', text: '' });
+    }
+    void call('luna://com.webos.applicationManager/launch', { id: this.twitch.app || TWITCH_APPS[0].id }).then((reply) => {
+      this.note = reply?.returnValue ? '' : 'The Twitch app did not open. Check in Settings, Twitch, that the right app is chosen and that it is installed.';
+      if (this.note) this.draw();
+    });
+  }
+
+  /** Asks which followed channels are live. */
+  private askLive(): void {
+    if (!this.twitch?.account) return;
+    const asked = (this.live = { ...this.live, at: Date.now(), problem: undefined });
+    void call(`${SERVICE}/twitchLive`).then((reply) => {
+      if (this.live !== asked) return;
+      this.live = { at: Date.now(), list: reply.returnValue ? reply.live : undefined, problem: reply.returnValue ? undefined : 'Twitch did not answer. Go back and open this page again.' };
+      if (this.page.name === 'twitch') this.changed();
+    });
+  }
+
+  /** Live channels play in AirTV itself. Twitch's own pages are only on the iPad and iPhone. */
+  private drawTwitch(page: Extract<Page, { name: 'twitch' }>): HTMLElement {
+    const { account, channels = [] } = this.twitch ?? {};
+    // Another account has signed in, or the page comes back after a stream.
+    if (account && Date.now() - this.live.at > LIVE_AGE) this.askLive();
+    const problem = el('p', 'nothing quiet');
+    const watch = (text: string) => {
+      const channel = readChannel(text);
+      problem.textContent = channel ? '' : 'That is not the name of a channel.';
+      if (channel) this.play({ file: `twitch:${channel}`, title: channel, folder: 'Twitch', next: [] });
+    };
+    const field = this.focusable('channel', el('input', 'search'));
+    Object.assign(field, { type: 'text', value: page.text, placeholder: 'Name of a channel' });
+    field.addEventListener('input', () => (page.text = field.value));
+    const lines = (nodes: HTMLElement[]) => {
+      const all: HTMLElement[] = [];
+      for (let at = 0; at < nodes.length; at += 4) all.push(this.line(nodes.slice(at, at + 4)));
+      return all;
+    };
+    const live = (account && this.live.list) || [];
+    const cards = live.map((one) => {
+      const image = el('img');
+      image.alt = '';
+      image.addEventListener('error', () => image.remove());
+      image.src = one.picture;
+      return this.focusable(`live:${one.channel}`, button('still', () => watch(one.channel),
+        el('span', 'picture', el('span', 'tile', one.name), one.picture && image),
+        el('span', 'name', one.name),
+        el('span', 'left', [one.game, `${shortCount(one.viewers)} watching`].filter(Boolean).join('  ·  ')),
+        el('span', 'left clipped', one.title)));
+    });
+    const recent = channels.map((channel) => this.focusable(`channel:${channel}`, button('pill', () => watch(channel), channel)));
+    const settings = !account && this.focusable('twitchsettings', button('pill', () => this.openTwitchSettings(), 'Twitch settings'));
+    const go = this.focusable('watch', button('pill', () => watch(field.value), 'Watch live'));
+    // Not the field, because that opens the keyboard.
+    first((cards[0] ?? recent[0] ?? (settings || go)) as HTMLElement);
+    const said = !account ? 'Sign in to see which channels you follow are live.' : this.live.problem ?? (!this.live.list ? 'Loading' : live.length ? '' : 'None of the channels you follow is live.');
+    return this.screen(
+      this.header(el('h1', 'small', 'Twitch')),
+      el('section', '', el('h2', '', 'Live channels you follow'), said && el('p', 'nothing quiet', said), settings && this.line([settings]), ...lines(cards)),
+      recent.length > 0 && el('section', '', el('h2', '', 'Watched on this TV'), ...lines(recent)),
+      el('section', '', el('h2', '', 'Another channel'), this.line([field]), this.line([go]), problem),
+    );
+  }
+
+  private openTwitchSettings(): void {
+    this.open({ name: 'twitchsettings', text: '' });
+    // LG keeps this for its own apps on some TVs. Without an answer, the known apps and the field are there.
+    void call('luna://com.webos.applicationManager/listLaunchPoints').then((reply) => {
+      const all: any[] = Array.isArray(reply?.launchPoints) ? reply.launchPoints : [];
+      this.twitchApps = all.filter(({ id, title }) => typeof id === 'string' && /twitch/i.test(`${id} ${title}`)).map(({ id, title }) => ({ id, title: String(title || id) }));
+    });
+  }
+
+  private drawTwitchSettings(page: Extract<Page, { name: 'twitchsettings' }>): HTMLElement {
+    const { opens, app, account, canSignIn } = this.twitch ?? { opens: 'live', app: '', canSignIn: false };
+    const choose = (choice: { opens?: string; app?: string }) => {
+      this.choosing = undefined;
+      // The service answers with a new snapshot, which draws the page again.
+      void call(`${SERVICE}/chooseTwitch`, choice).then(() => this.draw());
+      this.draw();
+    };
+    const mark = (isCurrent: boolean, name: string, act: () => void) => {
+      const item = this.item(`${isCurrent ? '✓ ' : ''}${name}`, act);
+      return isCurrent ? first(item) : item;
+    };
+    const current = app || TWITCH_APPS[0].id;
+    const apps = [...this.twitchApps, ...TWITCH_APPS.filter(({ id }) => !this.twitchApps.some((other) => other.id === id))];
+    const known = apps.find(({ id }) => id === current);
+    const field = this.focusable('appid', el('input', 'search'));
+    Object.assign(field, { type: 'text', value: page.text, placeholder: 'App id of another Twitch app' });
+    field.addEventListener('input', () => (page.text = field.value));
+    const problem = el('p', 'nothing quiet');
+    const take = () => {
+      const id = field.value.trim();
+      if (!/^[\w-]+(?:\.[\w-]+)+$/.test(id)) return void (problem.textContent = 'That is not an app id. It looks like com.example.app.');
+      page.text = '';
+      choose({ app: id, opens: 'app' });
+    };
+    return this.screen(
+      this.header(el('h1', 'small', 'Twitch')),
+      this.setting('twitchopens', 'The Twitch button', opens === 'app' ? 'Opens the Twitch app' : 'Shows live channels in AirTV', 'Change', () =>
+        this.show('The Twitch button', () => [
+          mark(opens !== 'app', 'Show live channels in AirTV', () => choose({ opens: 'live' })),
+          mark(opens === 'app', 'Open the Twitch app', () => choose({ opens: 'app' })),
+        ])),
+      this.setting('twitchaccount', 'Account', account ? `Signed in as ${account}` : canSignIn ? 'Sign in to see the live channels you follow' : 'First add your Twitch Client ID in AirTV on your iPhone or iPad, in Settings, YouTube and Twitch',
+        account ? 'Sign out' : 'Sign in', account ? () => void call(`${SERVICE}/twitchSignOut`) : canSignIn ? () => void this.signInToTwitch() : undefined),
+      this.setting('twitchapp', 'Twitch app', known ? known.title : current, 'Change', () =>
+        this.show('Twitch app', () => apps.map(({ id, title }) => mark(id === current, title, () => choose({ app: id, opens: 'app' }))))),
+      this.line([field]),
+      this.line([this.focusable('useapp', button('pill', take, 'Use this app id'))]),
+      problem,
+    );
+  }
+
+  /** Shows the code to enter on a phone, until that is done. */
+  private async signInToTwitch(): Promise<void> {
+    let text = 'Asking Twitch for a code…';
+    let code = '';
+    const items = () => [code ? el('p', 'signin', code) : '', el('p', 'quiet', text), first(this.item('Cancel', () => this.back()))].filter(Boolean) as HTMLElement[];
+    this.show('Sign in to Twitch', items);
+    const { choosing } = this;
+    const isOpen = () => !this.isClosed && this.choosing === choosing;
+    const asked = await call(`${SERVICE}/twitchSignIn`);
+    if (!isOpen()) return;
+    if (asked.returnValue) [code, text] = [asked.code, `On your phone, open ${asked.address} and enter this code.`];
+    else text = asked.errorCode === 'CLIENT' ? 'Twitch does not know this Client ID. Check it in AirTV on your iPhone or iPad.' : 'Twitch did not answer. Try again.';
+    this.draw();
+    while (asked.returnValue && isOpen()) {
+      await new Promise((resolve) => setTimeout(resolve, asked.wait * 1000));
+      if (!isOpen()) return;
+      const reply = await call(`${SERVICE}/twitchCheck`);
+      if (!isOpen()) return;
+      if (reply.returnValue ? !reply.isDone : reply.errorCode === 'NO_ANSWER') continue;
+      if (reply.returnValue) {
+        this.choosing = undefined;
+        this.live = { at: 0 };
+      } else [code, text] = ['', 'The code has run out. Go back and sign in again.'];
+      return this.draw();
+    }
+  }
+
+  /** What has no button of its own on the first page. */
+  private showMoreMenu(): void {
+    this.show('More', () =>
+      (['any', 'recent', 'show', 'movie', 'folder'] as const).filter((kind) => kind === 'any' || this.group(kind).length).map((kind) =>
+        this.item(NAMES[kind], () => {
+          this.choosing = undefined;
+          this.openAll(kind);
+        }),
+      ),
+    );
+  }
+
   /** The titles of the library that was chosen. Everything that belongs to files, such as Continue Watching, uses all of TorBox instead. */
   private get shown(): Title[] {
     return this.local.source === 'local' ? this.local.list : this.titles.list;
@@ -586,15 +812,15 @@ export class LibraryScreens {
     const continuing = this.titles.shelf(this.cards, this.upNext);
     return this.screen(
       this.header(el('span', 'brand', 'AirTV'), el('span', 'quiet', this.tvName)),
-      this.refreshLine(),
-      this.line([
-        this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
+      this.options([
         this.hasMovieKey && this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
-        this.focusable('any', button('pill', () => this.openAll('any'), 'All titles')),
-        this.focusable('source', button('pill', () => this.chooseLibrary(), SOURCES[this.local.source])),
-        this.focusable('addons', button('pill', () => this.openAddons(), `Stremio addons${this.addons.length ? ` (${this.addons.length})` : ''}`)),
+        this.hasMovieKey && this.focusable('explore', button('pill', () => this.open({ name: 'explore' }), 'Explore')),
         this.showsYouTube && this.focusable('youtube', button('pill', () => void this.openYouTube(), 'YouTube')),
+        this.twitch?.isOn && this.focusable('twitch', button('pill', () => this.openTwitch(), 'Twitch')),
+        this.focusable('settings', button('pill', () => this.open({ name: 'settings' }), 'Settings')),
+        this.focusable('more', button('pill', () => this.showMoreMenu(), 'More')),
       ]),
+      this.noteLine(),
       continuing.length > 0 && this.row('Continue Watching', continuing.map((item) => ('card' in item ? this.continueCard(item.card) : this.nextCard(item)))),
       !list.length && el('p', 'nothing quiet', this.local.source === 'local'
         ? 'Your local library is empty. Hold OK on a movie or show, then choose Add to Library.'
@@ -673,8 +899,7 @@ export class LibraryScreens {
       this.focusable(`browse:${kind}`, button('pill', () => this.open({ name: 'list', heading: name, query: { list: 'browse', kind } }), name));
     return this.screen(
       this.header(el('h1', 'small', 'Explore')),
-      this.refreshLine(),
-      this.line([
+      this.options([
         this.focusable('search', button('pill', () => this.open({ name: 'search', text: '' }), 'Search')),
         this.focusable('library', button('pill', () => this.showLibrary(), 'Library')),
         browse('movie', 'Browse movies'),
@@ -683,6 +908,7 @@ export class LibraryScreens {
           this.open({ name: 'list', heading: provider.name, query: { list: 'browse', kind: 'show', provider: provider.id } });
         }), 'Providers')),
       ]),
+      this.noteLine(),
       ...rows(this.titles.watchedLast(2)).map(({ name, query }) => {
         const id = `${query.list}-${query.kind}${query.like ?? ''}`;
         const viewAll = () => this.open({ name: 'list', heading: name, query });
@@ -728,12 +954,16 @@ export class LibraryScreens {
     ]);
   }
 
-  /** The Refresh button, and the line that says why a refresh could not be passed on. */
-  private refreshLine(): HTMLElement {
-    return this.line([
-      this.focusable('refresh', button('pill', () => this.refreshNow?.(), 'Refresh')),
-      this.note && el('span', 'quiet', this.note),
-    ]);
+  /** The buttons at the top of the first page and of Explore, with Refresh at the end. */
+  private options(children: Child[]): HTMLElement {
+    const line = this.line([...children, this.focusable('refresh', button('pill', () => this.refreshNow?.(), 'Refresh'))]);
+    line.classList.add('options');
+    return line;
+  }
+
+  /** Says why a refresh could not be passed on, or YouTube did not open. */
+  private noteLine(): HTMLElement | false {
+    return !!this.note && el('p', 'nothing quiet', this.note);
   }
 
   /** Throws away the Explore lists, so that they are fetched again. */

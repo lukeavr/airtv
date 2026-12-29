@@ -982,7 +982,7 @@ function receive(message: AppEvent & { returnValue: boolean }): void {
       askFor(message.profile);
       ({ tvName, cards } = message);
       if (!hasAsked && !isHandover()) ask();
-      Object.assign(library, { profile: profiles.active, cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false });
+      Object.assign(library, { profile: profiles.active, cards, tvName, upNext: message.upNext, showsYouTube: message.youTube ?? false, twitch: message.twitch });
       library.setAddons(message.stremio ?? []);
       if (['ready', 'who', 'profiles'].includes(screen) && !code) draw();
       void library.refresh(message.library, message.local);

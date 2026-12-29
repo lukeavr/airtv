@@ -203,7 +203,7 @@ export class Hub {
     if (type === 'hello') return this.welcome(link, body, id);
     if (!link.deviceId) return this.refuse(link, 'notPaired', id);
     if (type === 'profile.set') return this.chooseFor(link, body, id);
-    if (type === 'device.forget') return this.forget(link);
+    if (type === 'device.forget') return this.forget(link.deviceId, link.home);
     const { home } = link;
     if (!home) {
       if (type === 'handoff') this.send(link, 'failed', { file: body.file, reason: 'noProfile' }, id);
@@ -444,10 +444,16 @@ export class Hub {
     if (home === this.home) this.sendAppearance();
   }
 
-  /** Shows or hides the YouTube button, unless another device chose later. */
-  private setOnline(home: Home, { youTube, changed }: any): void {
-    if (typeof youTube !== 'boolean' || !Number.isFinite(changed) || changed <= (home.online?.changed ?? 0)) return;
-    home.online = { youTube, changed };
+  /** Shows or hides YouTube and Twitch, unless another device chose later. */
+  private setOnline(home: Home, { youTube, twitch, twitchClient, changed }: any): void {
+    if (typeof youTube !== 'boolean' || !Number.isFinite(changed)) return;
+    const before = home.online;
+    // The same choice again can add what an app from before 0.35 left out.
+    const isMore = changed === before?.changed && before?.twitch === undefined && typeof twitch === 'boolean';
+    if (changed <= (before?.changed ?? 0) && !isMore) return;
+    // Each device has its own field for the Client ID, and one without it does not take it away.
+    const client = typeof twitchClient === 'string' && /^\w{1,60}$/.test(twitchClient) ? twitchClient : before?.twitchClient;
+    home.online = { youTube, changed, ...(typeof twitch === 'boolean' ? { twitch } : {}), ...(client ? { twitchClient: client } : {}) };
     void home.store.save('online', home.online);
     this.sendSnapshot(home);
   }
@@ -676,8 +682,13 @@ export class Hub {
     if (home) home.profile.group = newGroup();
   }
 
-  private forget(link: Link): void {
-    const { deviceId, home } = link;
+  /** Unlinks a device of the profile on the screen, from the TV itself. */
+  unlink(deviceId: string): void {
+    const device = this.config.devices.find((known) => known.id === deviceId);
+    if (device && this.homeOf(device) === this.home) this.forget(deviceId, this.home);
+  }
+
+  private forget(deviceId?: string, home?: Home): void {
     const device = this.config.devices.find((known) => known.id === deviceId);
     this.config.devices = this.config.devices.filter((other) => other !== device);
     if (device) this.regroup(device);
@@ -760,6 +771,8 @@ export class Hub {
     this.finished = undefined;
     this.isTold = false;
     this.current = video;
+    const channel = twitchChannel(video.file);
+    if (channel) this.home.watched(channel);
     this.viewing = new Viewing(this.home.positions.get(video.file)?.watched ?? false);
   }
 
@@ -783,6 +796,11 @@ export class Hub {
     if (report.failed) this.broadcast(this.home, 'failed', report.failed);
   }
 
+  /** Twitch's settings of a profile changed on this TV. */
+  twitchChanged(home: Home): void {
+    this.sendSnapshot(home);
+  }
+
   /** What the screen shows. A change to a profile that is not on the screen shows once it is. */
   private sendSnapshot(home = this.home): void {
     if (home !== this.home) return;
@@ -797,8 +815,9 @@ export class Hub {
       stremio: home.settings.stremio ?? [],
       upNext,
       youTube: home.online?.youTube ?? false,
+      twitch: { ...home.twitch.card, isOn: home.online?.twitch ?? false, canSignIn: !!home.online?.twitchClient, channels: home.channels },
       profile: home.profile.id,
-      profiles: this.homes.map((one) => ({ ...one.card, devices: this.config.devices.filter((device) => this.homeOf(device) === one).map(({ name }) => name) })),
+      profiles: this.homes.map((one) => ({ ...one.card, devices: this.config.devices.filter((device) => this.homeOf(device) === one).map(({ id, name }) => ({ id, name })) })),
     });
   }
 }
