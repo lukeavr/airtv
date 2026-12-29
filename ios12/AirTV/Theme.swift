@@ -4,7 +4,9 @@ import UIKit
 enum Theme {
     static var isDark: Bool { Options.isDark }
     static var background: UIColor { isDark ? UIColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1) : UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1) }
-    static var card: UIColor { isDark ? UIColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1) : .white }
+    /// A wallpaper shows through.
+    static var card: UIColor { Wallpaper.isOn ? solidCard.withAlphaComponent(0.55) : solidCard }
+    static var solidCard: UIColor { isDark ? UIColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1) : .white }
     static var chosen: UIColor { isDark ? UIColor(white: 0.26, alpha: 1) : UIColor(white: 0.86, alpha: 1) }
     static var line: UIColor { isDark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.12) }
     static var text: UIColor { isDark ? .white : UIColor(white: 0.08, alpha: 1) }

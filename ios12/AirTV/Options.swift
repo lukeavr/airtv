@@ -40,8 +40,14 @@ enum Options {
         set { store.set(newValue, forKey: "accent") }
     }
 
+    /// How much the wallpaper is blurred and tinted.
+    static var frost: FrostLevel {
+        get { FrostLevel(rawValue: store.string(forKey: "frost") ?? "") ?? .standard }
+        set { store.set(newValue.rawValue, forKey: "frost") }
+    }
+
     static func reset() {
-        for key in ["audioLanguage", "subtitleLanguage", "showHidden", "sort", "librarySource", "kind", "dark", "accent"] { store.removeObject(forKey: key) }
+        for key in ["audioLanguage", "subtitleLanguage", "showHidden", "sort", "librarySource", "kind", "dark", "accent", "frost"] { store.removeObject(forKey: key) }
     }
 
     static let languages = ["en", "af", "ar", "zh", "cs", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "hu", "id", "it", "ja", "ko", "no", "pl", "pt", "ro", "ru", "es", "sv", "th", "tr", "uk", "vi", "xh", "zu"]

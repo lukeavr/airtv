@@ -9,6 +9,12 @@ final class RemotePage: UIViewController {
     private let passed = UILabel(.footnote, Theme.faint)
     private let left = UILabel(.footnote, Theme.faint)
     private var toggleButton: ActionButton!
+    private var skipButton: ActionButton!
+    /// The video that these belong to.
+    private var asked: FileID?
+    private var parts: [SkipPart] = []
+    private var part: SkipPart?
+    private var nextEpisode = SkipPart.NextEpisode.unknown
     private var listener: Listener?
     private var timer: Timer?
     private var isDragging = false
@@ -27,7 +33,7 @@ final class RemotePage: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Theme.background
+        view.dress()
         view.tintColor = Theme.accent
         picture.round(12)
         name.textAlignment = .center
@@ -36,6 +42,8 @@ final class RemotePage: UIViewController {
         slider.addTarget(self, action: #selector(dragged), for: .valueChanged)
         slider.addTarget(self, action: #selector(dropped), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         toggleButton = ActionButton("Pause", .filled) { _ in TV.shared.control(TV.shared.state?.status == "paused" ? "play" : "pause") }
+        skipButton = ActionButton("Skip intro", .filled) { [weak self] _ in self?.skipPart() }
+        skipButton.isHidden = true
         func row(_ buttons: [ActionButton]) -> UIStackView {
             let row = UIStackView(.horizontal, 10, buttons)
             row.distribution = .fillEqually
@@ -43,7 +51,7 @@ final class RemotePage: UIViewController {
         }
         let close = ActionButton("Done", .plain) { [weak self] _ in self?.dismiss(animated: true) }
         let stack = UIStackView(.vertical, 16, [
-            UIStackView(.horizontal, 0, [UIView(), close]), picture, name, detail, UIStackView(.horizontal, 12, [passed, slider, left], align: .center),
+            UIStackView(.horizontal, 0, [UIView(), close]), picture, name, detail, UIStackView(.horizontal, 12, [passed, slider, left], align: .center), skipButton,
             row([ActionButton("−30 s") { [weak self] _ in self?.skip(-30) }, ActionButton("−10 s") { [weak self] _ in self?.skip(-10) }, toggleButton, ActionButton("+10 s") { [weak self] _ in self?.skip(10) }, ActionButton("+30 s") { [weak self] _ in self?.skip(30) }]),
             row([ActionButton("Sound") { [weak self] in self?.chooseSound($0) }, ActionButton("Subtitles") { [weak self] in self?.chooseSubtitles($0) }, ActionButton("Next") { _ in TV.shared.control("next") }]),
             row([ActionButton("Volume −") { _ in TV.shared.stepVolume(up: false) }, ActionButton("Volume +") { _ in TV.shared.stepVolume(up: true) }]),
@@ -85,12 +93,37 @@ final class RemotePage: UIViewController {
         picture.isHidden = summary?.backdrop == nil
         picture.show(summary?.backdrop, .wide)
         toggleButton.setTitle(state.status == "paused" ? "Play" : "Pause", for: .normal)
+        updateSkip(state)
         guard !isDragging else { return }
         if let target, Date().timeIntervalSince(target.time) > 4 || abs(tv.livePosition - target.place) < 3 { self.target = nil }
         let place = target?.place ?? tv.livePosition
         slider.isEnabled = state.duration > 0
         slider.value = state.duration > 0 ? Float(place / state.duration) : 0
         (passed.text, left.text) = (clock(place), state.duration > 0 ? "−" + clock(state.duration - place) : "")
+    }
+
+    // MARK: Skipping
+
+    private var video: Video? { tv.state?.file.flatMap(FileID.init).flatMap(Model.shared.video) }
+    private var isEpisode: Bool { video.flatMap(Upcoming.item)?.place != nil }
+    private var nextKind: SkipPart.Next { video.flatMap { Titles.shared.following($0, limit: 1).first } == nil ? .nothing : isEpisode ? .episode : .video }
+
+    private func updateSkip(_ state: Message.State) {
+        if state.duration > 0, let video, video.id != asked {
+            (asked, parts, nextEpisode) = (video.id, [], .unknown)
+            let (item, duration, id) = (Upcoming.item(for: video), state.duration, video.id)
+            Work.run({ SkipFinder.parts(of: item, duration: duration, chapters: []) }) { [weak self] found in if self?.asked == id { self?.parts = found } }
+            if let item, item.place != nil { Work.run({ Upcoming.find(after: item, name: "").status }) { [weak self] found in if self?.asked == id { self?.nextEpisode = found } } }
+        }
+        part = SkipPart.current(parts, at: tv.livePosition)
+        let label = part?.label(before: nextKind, isEpisode: isEpisode, nextEpisode: nextEpisode)
+        if skipButton.isHidden != (label == nil) { skipButton.isHidden = label == nil }
+        if let label { skipButton.setTitle(label, for: .normal) }
+    }
+
+    private func skipPart() {
+        guard let part else { return }
+        if part.leads(to: nextKind, isEpisode: isEpisode, nextEpisode: nextEpisode) { tv.control("next") } else { seek(to: part.end) }
     }
 
     @objc private func dragged() {
@@ -141,10 +174,11 @@ final class RemotePage: UIViewController {
 
     /// Takes the video over from the TV at the same place.
     private func playHere() {
-        guard let video = tv.state?.file.flatMap(FileID.init).flatMap({ Model.shared.library.videos[$0] }), let page = presentingViewController else {
+        guard let video, let page = presentingViewController else {
             return tell("This video is not in the library on this iPad.")
         }
         let place = tv.livePosition
+        if let subtitle = tv.state.flatMap({ WebSubtitle($0.subtitle) }) { OnlineSubtitles.keep(subtitle, for: video.id) }
         tv.stop(moved: true)
         page.dismiss(animated: true) { Player.play(video, from: place, on: page) }
     }

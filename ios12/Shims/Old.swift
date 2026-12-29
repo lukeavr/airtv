@@ -75,26 +75,46 @@ enum Old {
     }
 
     /// The number that a server answers with, without fetching what comes after it. Nil without an answer.
-    static func status(_ request: URLRequest) -> Int? {
-        let asker = StatusAsker()
+    static func status(_ request: URLRequest) -> Int? { try? response(to: request, limit: 20, follows: true).statusCode }
+
+    /// The start of a server's answer, without fetching what comes after it. A redirect is an answer too, unless this `follows` it.
+    static func response(to request: URLRequest, limit: Double = 60, follows: Bool = false) throws -> HTTPURLResponse {
+        let asker = StatusAsker(follows)
         let session = URLSession(configuration: .ephemeral, delegate: asker, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         session.dataTask(with: request).resume()
-        _ = asker.done.wait(timeout: .now() + 20)
-        return asker.status
+        guard asker.done.wait(timeout: .now() + limit) == .success else { throw URLError(.timedOut) }
+        guard let response = asker.response else { throw asker.error ?? URLError(.badServerResponse) }
+        return response
     }
 
     private final class StatusAsker: NSObject, URLSessionDataDelegate {
         let done = DispatchSemaphore(value: 0)
-        private(set) var status: Int?
+        private(set) var response: HTTPURLResponse?
+        private(set) var error: Error?
+        private let follows: Bool
+
+        init(_ follows: Bool) { self.follows = follows }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            if !follows { self.response = response }
+            completionHandler(follows ? request : nil)
+            if !follows { done.signal() }
+        }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            status = (response as? HTTPURLResponse)?.statusCode
+            if self.response == nil { self.response = response as? HTTPURLResponse }
             completionHandler(.cancel)
             done.signal()
         }
 
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { done.signal() }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            self.error = error
+            done.signal()
+        }
     }
 }
 

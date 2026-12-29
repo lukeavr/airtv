@@ -1,8 +1,11 @@
 import Foundation
 import NaturalLanguage
 
+/// The name that the main app's own code has for it.
+typealias TitleStore = Titles
+
 /// The library as movies and shows, with what The Movie Database says about them. Everything found is kept on this device.
-/// It follows the main app's `TitleStore`, and is used on the main thread.
+/// It follows the main app's `TitleStore`, and is used on the main thread. What is marked as waiting runs in the background instead.
 final class Titles {
     static let shared = Titles()
 
@@ -28,6 +31,9 @@ final class Titles {
     private var looking = Job()
     private var details: [TitleID: TitleDetails] = [:]
     private var episodes: [String: [EpisodeDetails]] = [:]
+    private var imdb: [TitleID: String] = [:]
+    /// The names of the genres, by The Movie Database's numbers for them. Known once Explore has asked for them.
+    private(set) var genres: [Guess.Kind: [Int: String]] = [:]
 
     private static let atOnce = 4
     private static let showEvery = 40
@@ -82,7 +88,7 @@ final class Titles {
         looking.cancel()
         Keychain.set(nil as String?, for: "tmdb")
         (key, waiting, problem, matches, library, catalogue, localCards) = ("", 0, nil, Matches(), Library(), Catalogue(), [])
-        (details, episodes) = ([:], [:])
+        (details, episodes, imdb) = ([:], [:], [:])
         file.delete()
         try? FileManager.default.removeItem(at: URL.airTV.adding(path: "titles"))
         Change.titles.post()
@@ -112,7 +118,10 @@ final class Titles {
                 guard number == self.arranging else { return }
                 (self.catalogue, self.localCards, self.isReady) = (made, cards, true)
                 Change.titles.post()
-                if self.waiting == 0 { TV.shared.libraryChanged() }
+                if self.waiting == 0 {
+                    TV.shared.libraryChanged()
+                    TraktAccount.shared.sync(after: 2)
+                }
                 done()
             }
         }
@@ -288,6 +297,8 @@ final class Titles {
         if let card = catalogue.card(for: video.id), !card.isCollection {
             others = card.versions(season: entry?.season, episode: entry?.episodes.first).map(\.id)
             if let title = card.summary?.id, title.kind == .movie || entry?.place != nil { others.append(FileID(linked: title, entry?.place)) }
+        } else if let title = video.id.linkedTitle, let card = catalogue.card(title.description) {
+            others = card.versions(season: video.id.linkedPlace?.season, episode: video.id.linkedPlace?.episode).map(\.id)
         }
         return Model.shared.positions.start(of: video.id, or: others)
     }
@@ -299,7 +310,7 @@ final class Titles {
 
     /// The names of the episodes, when they have been loaded.
     private func names(for video: Video) -> [EpisodeDetails] {
-        guard let id = catalogue.card(for: video.id)?.summary?.id, let season = catalogue.entry(for: video.id)?.season else { return [] }
+        guard let id = video.id.linkedTitle ?? catalogue.card(for: video.id)?.summary?.id, let season = video.id.linkedPlace?.season ?? catalogue.entry(for: video.id)?.season else { return [] }
         return episodes[Self.name(id, season)] ?? []
     }
 
@@ -337,6 +348,53 @@ final class Titles {
             DispatchQueue.main.async { done(new) }
             return true
         })
+    }
+
+    // MARK: Waiting for an answer. None of this can run on the main thread.
+
+    /// What is known about a title, or nil when The Movie Database has to be asked and does not answer.
+    func details(_ id: TitleID) -> TitleDetails? {
+        if let known = Work.main({ details[id] }) { return known }
+        guard let found: TitleDetails = read("\(id.kind.rawValue)-\(id.number)", { try $0.details(id) }) else { return nil }
+        Work.main { details[id] = found }
+        return found
+    }
+
+    func episodeList(_ id: TitleID, season: Int) -> [EpisodeDetails]? {
+        let name = Self.name(id, season)
+        if let known = Work.main({ episodes[name] }) { return known }
+        guard let found: [EpisodeDetails] = read(name, { try $0.episodes(id, season: season) }) else { return nil }
+        Work.main { episodes[name] = found }
+        return found
+    }
+
+    private func read<Value: Codable>(_ name: String, _ ask: (MovieDatabase) throws -> Value) -> Value? {
+        let (file, key) = (SavedFile<Value>("titles/\(name)"), Work.main { self.key })
+        if key.isEmpty || file.isNewer(than: Self.detailLife), let saved = file.load() { return saved }
+        guard !key.isEmpty, let new = try? ask(MovieDatabase(key: key)) else { return file.load() }
+        file.save(new)
+        return new
+    }
+
+    /// The name and pictures of a title, also when it is not in the library.
+    func learn(_ id: TitleID) -> TitleSummary? { Work.main { matches?.titles[id] } ?? details(id)?.summary }
+
+    /// For subtitles, and for addons that do not know The Movie Database's own number.
+    func imdbID(_ id: TitleID) -> String? {
+        let (known, key) = Work.main { (imdb[id], self.key) }
+        if let known { return known }
+        guard !key.isEmpty, let found = try? MovieDatabase(key: key).imdbID(id) else { return nil }
+        Work.main { imdb[id] = found }
+        return found
+    }
+
+    func explore(_ list: ExploreList, page: Int) throws -> ExplorePage {
+        let (key, known) = Work.main { (self.key, genres) }
+        let database = MovieDatabase(key: key)
+        var names = known
+        for kind in [Guess.Kind.movie, .show] where names[kind] == nil { names[kind] = try database.genres(kind) }
+        if names != known { Work.main { genres = names } }
+        return try database.explore(list, page: page, genres: names)
     }
 
     /// The matches as an Apple TV gets them.

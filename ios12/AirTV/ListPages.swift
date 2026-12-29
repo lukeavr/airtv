@@ -68,7 +68,7 @@ class ListPage: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundColor = Theme.background
+        tableView.dress()
         tableView.register(RowCell.self, forCellReuseIdentifier: "row")
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64

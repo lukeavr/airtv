@@ -64,7 +64,7 @@ final class SettingsPage: FormPage {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        listener = Listener([.library, .titles, .tv]) { [weak self] in
+        listener = Listener([.library, .titles, .tv, .addons, .trakt]) { [weak self] in
             guard let self, self.presentedViewController == nil, self.view.window != nil else { return }
             self.update()
         }
@@ -88,6 +88,10 @@ final class SettingsPage: FormPage {
                 Row(title: "Import", isLink: true) { [weak self] _ in if let self { ImportPage.pick(on: self) } },
                 Row(title: "Export", isLink: true) { [weak self] in self?.export($0) },
             ]),
+            Section(title: "Services", note: nil, rows: [
+                Row(title: "Stremio addons", detail: Addons.shared.all.isEmpty ? "Play what is not in your library" : Addons.shared.all.count == 1 ? "1 addon" : "\(Addons.shared.all.count) addons", isLink: true) { [weak self] _ in self?.open(AddonsPage()) },
+                Row(title: "Trakt", detail: TraktAccount.shared.isSignedIn ? (TraktAccount.shared.name.isEmpty ? "Signed in" : TraktAccount.shared.name) : "Not signed in", isLink: true) { [weak self] _ in self?.open(TraktPage()) },
+            ]),
             Section(title: "TV", note: nil, rows: tv.all.enumerated().map { place, one in
                 Row(title: one.name, detail: [one.title, one.profile?.name, place == 0 ? power : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "), isLink: true) { [weak self] _ in self?.open(TVPage(one.id)) }
             } + [Row(title: "Add a TV", isButton: true) { [weak self] _ in self?.open(PairPage()) }]),
@@ -108,7 +112,8 @@ final class SettingsPage: FormPage {
                         }
                     })
                 },
-            ]),
+                Row(title: "Wallpaper", detail: Wallpaper.isOn ? "On" : "Off", isLink: true) { [weak self] in self?.chooseWallpaper($0) },
+            ] + frosting),
             Section(title: "Library", note: nil, rows: [
                 Row(title: "Show samples and hidden files", isOn: Options.showHidden) { [weak self] _ in
                     Options.showHidden.toggle()
@@ -127,6 +132,11 @@ final class SettingsPage: FormPage {
                         TV.shared.mac = ""
                         Titles.shared.clear()
                         Model.shared.clear()
+                        Addons.shared.clear()
+                        TraktAccount.shared.clear()
+                        OnlineSubtitles.clear()
+                        Wallpaper.remove()
+                        Kept.clear()
                         Pictures.clear()
                         Options.reset()
                         Change.look.post()
@@ -134,6 +144,26 @@ final class SettingsPage: FormPage {
                 },
             ]),
         ]
+    }
+
+    private var frosting: [Row] {
+        guard Wallpaper.isOn else { return [] }
+        return [Row(title: "Frosting", detail: Options.frost.rawValue.capitalized, isLink: true) { [weak self] source in
+            self?.choose("Frosting", from: source, FrostLevel.allCases.map { level in
+                Choice(title: level.rawValue.capitalized, isChosen: level == Options.frost) {
+                    Options.frost = level
+                    Wallpaper.frostAgain { Change.look.post() }
+                }
+            })
+        }]
+    }
+
+    private func chooseWallpaper(_ source: UIView) {
+        guard Wallpaper.isOn else { return Wallpaper.pick(on: self, from: source) }
+        choose("Wallpaper", from: source, [Choice(title: "Choose another picture") { Wallpaper.pick(on: self, from: source) }, Choice(title: "Remove the wallpaper", isDestructive: true) {
+            Wallpaper.remove()
+            Change.look.post()
+        }])
     }
 
     private func torBox() {

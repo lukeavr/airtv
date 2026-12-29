@@ -1,6 +1,6 @@
 import UIKit
 
-/// A movie or show: what it is about, its episodes and its files.
+/// A movie or show: what it is about, its episodes and its files. It need not be in the library.
 final class TitlePage: ListPage {
     private let id: String
     private var card: TitleCard
@@ -10,10 +10,16 @@ final class TitlePage: ListPage {
     private var numbers: [Int] = []
     private var versions: [Video] = []
     private var listener: Listener?
+    private var like: ListLoader?
 
     init(_ id: String) {
         self.id = id
         card = TitlePage.card(id) ?? TitleCard(id: id, kind: .movie, name: "")
+        super.init()
+    }
+    init(_ title: TitleSummary) {
+        id = title.id.description
+        card = TitlePage.card(id) ?? TitleCard(id: id, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         super.init()
     }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -27,13 +33,18 @@ final class TitlePage: ListPage {
         navigationItem.largeTitleDisplayMode = .never
         tableView.register(HeadCell.self, forCellReuseIdentifier: "head")
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "More", style: .plain, target: self, action: #selector(more))
-        season = card.current(Model.shared.positions)?.season ?? card.seasons.first
+        tableView.register(PosterRow.self, forCellReuseIdentifier: "like")
+        season = newestLink?.video.id.linkedPlace?.season ?? card.current(Model.shared.positions)?.season ?? seasons.first
+        if let title = whole, !Titles.shared.key.isEmpty { like = ListLoader(.like(title, name: card.name)) }
         listener = Listener([.titles, .positions, .tv]) { [weak self] in self?.update() }
         update()
         if let title = card.summary?.id {
             Titles.shared.details(title) { [weak self] in
-                self?.details = $0
-                self?.tableView.reloadData()
+                guard let self else { return }
+                let old = self.season
+                self.details = $0
+                self.update()
+                if self.season != old { self.loadEpisodes() }
             }
         }
         loadEpisodes()
@@ -44,36 +55,89 @@ final class TitlePage: ListPage {
         Titles.shared.episodes(title, season: season) { [weak self] found in
             guard let self, self.season == season else { return }
             self.episodes = Dictionary(found.map { ($0.number, $0) }) { first, _ in first }
-            self.tableView.reloadData()
+            self.update()
         }
+    }
+
+    /// The Movie Database's own title, when this is all of it. Seasons of other years can have a card of their own, which holds only those.
+    private var whole: TitleID? { card.summary?.id.description == id ? card.summary?.id : nil }
+
+    /// Those of the library and of The Movie Database.
+    private var seasons: [Int] {
+        guard card.kind == .show else { return [] }
+        let known = whole == nil ? [] : details?.seasons.map(\.number) ?? []
+        return Set(card.seasons + known).sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }
+    }
+
+    /// What was watched last of this title through an addon's own link.
+    private var newestLink: (video: Video, record: PositionRecord)? {
+        guard let whole else { return nil }
+        let positions = Model.shared.positions
+        return Model.shared.linkVideos.values.filter { $0.id.linkedTitle == whole }
+            .compactMap { video -> (video: Video, record: PositionRecord)? in positions[video.id].map { (video: video, record: $0) } }.max { $0.record.changed < $1.record.changed }
     }
 
     private func update() {
         card = Self.card(id) ?? card
-        if card.kind == .show, season == nil || !card.seasons.contains(season!) { season = card.seasons.first }
-        numbers = card.kind == .show ? season.map(card.episodes) ?? [] : []
+        if card.kind == .show, season == nil || !seasons.contains(season!) { season = seasons.first }
+        numbers = card.kind == .show ? season.map { Set(card.episodes(in: $0) + (whole == nil ? [] : Array(episodes.keys))).sorted() } ?? [] : []
         // A show can have files without an episode number too.
         versions = card.kind == .show ? card.entries.filter { $0.place == nil }.map(\.video) : card.versions()
         tableView.reloadData()
     }
 
+    private enum UpNow {
+        case video(Video, name: String)
+        /// Not in the library, so an addon has to have it.
+        case find(TitleCard.Place?)
+    }
+
     /// The episode or movie that the large button plays.
-    private var upNow: (video: Video, name: String)? {
-        let positions = Model.shared.positions
-        if card.kind == .show, let place = card.current(positions) {
-            return card.version(season: place.season, episode: place.episode, positions).map { ($0, "S\(place.season) E\(place.episode)") }
+    private var upNow: UpNow? {
+        let mine = inLibrary
+        if let link = newestLink, link.record.changed > (mine?.changed ?? 0) {
+            guard link.record.watched, let place = link.video.id.linkedPlace else { return .video(link.video, name: link.video.id.linkedPlace.map(short) ?? "") }
+            let next = TitleCard.Place(season: place.season, episode: place.episode + 1)
+            if let video = card.version(season: next.season, episode: next.episode, Model.shared.positions) { return .video(video, name: short(next)) }
+            // The last one of a season is followed by the first of the next one.
+            if season == place.season, !episodes.isEmpty, episodes[next.episode] == nil {
+                return seasons.contains(place.season + 1) ? .find(.init(season: place.season + 1, episode: 1)) : .video(link.video, name: short(place))
+            }
+            return .find(next)
         }
-        return (card.version(positions) ?? versions.first).map { ($0, "") }
+        if let mine { return .video(mine.video, name: mine.name) }
+        return whole == nil ? nil : .find(card.kind == .show ? .init(season: seasons.first ?? 1, episode: 1) : nil)
+    }
+
+    private func short(_ place: TitleCard.Place) -> String { "S\(place.season) E\(place.episode)" }
+
+    private var inLibrary: (video: Video, name: String, changed: Double)? {
+        let positions = Model.shared.positions
+        let changed = card.entries.compactMap { positions[$0.video.id]?.changed }.max() ?? 0
+        if card.kind == .show, let place = card.current(positions) {
+            return card.version(season: place.season, episode: place.episode, positions).map { ($0, short(place), changed) }
+        }
+        return (card.version(positions) ?? versions.first).map { ($0, "", changed) }
+    }
+
+    private func find(_ place: TitleCard.Place?) {
+        guard let whole else { return }
+        findStreams(whole, card.name, place?.season, place?.episode, prefer: nil)
+    }
+
+    private func release(_ number: Int) -> Release? {
+        episodes[number]?.aired.flatMap { Release.upcoming(time: nil, day: $0, now: nowInMilliseconds) }.flatMap { $0.isOut(nowInMilliseconds) ? nil : $0 }
     }
 
     // MARK: The list
 
-    override func numberOfSections(in view: UITableView) -> Int { 3 }
-    override func tableView(_ view: UITableView, numberOfRowsInSection section: Int) -> Int { [1, numbers.count, versions.count][section] }
+    override func numberOfSections(in view: UITableView) -> Int { 4 }
+    override func tableView(_ view: UITableView, numberOfRowsInSection section: Int) -> Int { [1, numbers.count, versions.count, like == nil ? 0 : 1][section] }
+    override func tableView(_ view: UITableView, heightForRowAt index: IndexPath) -> CGFloat { index.section == 3 ? PosterRow.height : UITableView.automaticDimension }
 
     override func tableView(_ view: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard section == 1, let season else { return nil }
-        let button = ActionButton((season == 0 ? "Specials" : "Season \(season)") + (card.seasons.count > 1 ? "  ▾" : ""), .plain) { [weak self] in self?.chooseSeason($0) }
+        let button = ActionButton((season == 0 ? "Specials" : "Season \(season)") + (seasons.count > 1 ? "  ▾" : ""), .plain) { [weak self] in self?.chooseSeason($0) }
         button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
         let row = UIStackView(.horizontal, 0, [button, UIView()])
         row.isLayoutMarginsRelativeArrangement = true
@@ -82,11 +146,11 @@ final class TitlePage: ListPage {
     }
 
     override func tableView(_ view: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        section == 1 ? (numbers.isEmpty ? 0.01 : 48) : section == 2 && !versions.isEmpty ? 44 : 0.01
+        section == 1 ? (numbers.isEmpty ? 0.01 : 48) : section == 2 && !versions.isEmpty || section == 3 && like != nil ? 44 : 0.01
     }
     override func tableView(_ view: UITableView, heightForFooterInSection section: Int) -> CGFloat { 0.01 }
     override func tableView(_ view: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 2 && !versions.isEmpty ? (card.kind == .show ? "Other videos" : versions.count == 1 ? "File" : "Files") : nil
+        section == 3 ? (like == nil ? nil : "More like this") : section == 2 && !versions.isEmpty ? (card.kind == .show ? "Other videos" : versions.count == 1 ? "File" : "Files") : nil
     }
 
     override func tableView(_ view: UITableView, cellForRowAt index: IndexPath) -> UITableViewCell {
@@ -99,9 +163,16 @@ final class TitlePage: ListPage {
             let (cell, number) = (row(index), numbers[index.row])
             let (episode, record) = (episodes[number], card.record(season: season, episode: number, Model.shared.positions))
             let name = episode?.name ?? ""
+            let isHere = card.version(season: season, episode: number, Model.shared.positions) != nil
             let left = record.flatMap { !$0.watched && $0.position > 0 ? timeLeft($0.timeLeft) : nil } ?? episode?.minutes.map { "\($0) min" }
-            cell.show(name.isEmpty || name == "Episode \(number)" ? "Episode \(number)" : "\(number). \(name)", [left, episode?.overview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            let missing = isHere ? nil : release(number)?.text() ?? "Not in TorBox"
+            cell.show(name.isEmpty || name == "Episode \(number)" ? "Episode \(number)" : "\(number). \(name)", [missing, left, episode?.overview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
                       still: episode?.still ?? "", share: record?.share ?? 0, isWatched: record?.watched == true) { [weak self] in self?.menu(number, $0) }
+            if !isHere { cell.title.textColor = Theme.faint }
+            return cell
+        case 3:
+            let cell = view.dequeueReusableCell(withIdentifier: "like", for: index) as! PosterRow
+            if let like { cell.show(like) { [weak self] in self?.navigationController?.pushViewController(TitlePage($0), animated: true) } }
             return cell
         default:
             let (cell, video) = (row(index), versions[index.row])
@@ -118,11 +189,12 @@ final class TitlePage: ListPage {
         }
     }
 
-    override func tableView(_ view: UITableView, shouldHighlightRowAt index: IndexPath) -> Bool { index.section > 0 }
+    override func tableView(_ view: UITableView, shouldHighlightRowAt index: IndexPath) -> Bool { index.section == 1 || index.section == 2 }
     override func tableView(_ view: UITableView, didSelectRowAt index: IndexPath) {
         view.deselectRow(at: index, animated: true)
+        guard index.section == 1 || index.section == 2 else { return }
         let video = index.section == 2 ? versions[index.row] : card.version(season: season, episode: numbers[index.row], Model.shared.positions)
-        if let video { Player.play(video, on: self) }
+        if let video { Player.play(video, on: self) } else if let season { find(.init(season: season, episode: numbers[index.row])) }
     }
 
     private func show(in cell: HeadCell) {
@@ -139,25 +211,38 @@ final class TitlePage: ListPage {
         cell.people.text = [makers.isEmpty ? nil : "By \(makers.joined(separator: ", "))", cast.isEmpty ? nil : "With \(cast.joined(separator: ", "))"].compactMap { $0 }.joined(separator: "\n")
         cell.buttons.clear()
         guard let next = upNow else {
-            cell.buttons.addArrangedSubview(UILabel(.callout, Theme.faint))
-            (cell.buttons.arrangedSubviews[0] as? UILabel)?.text = "Not in your TorBox library"
+            say("Not in your TorBox library", in: cell)
             return
         }
-        let place = Titles.shared.start(of: next.video)
-        cell.buttons.addArrangedSubview(ActionButton([place > 0 ? "Resume" : "Play", next.name].filter { !$0.isEmpty }.joined(separator: " "), .filled) { [weak self] _ in
-            if let self { Player.play(next.video, on: self) }
-        })
-        if TV.shared.paired != nil {
-            cell.buttons.addArrangedSubview(ActionButton("Play on TV") { [weak self] _ in if let self { Player.playOnTV(next.video, on: self) } })
+        switch next {
+        case .find(let place):
+            guard Addons.shared.isReady else { return say("Not in your TorBox library. A Stremio addon, which you add in Settings, can play it.", in: cell) }
+            cell.buttons.addArrangedSubview(ActionButton(["Find streams", place.map(short)].compactMap { $0 }.joined(separator: " "), .filled) { [weak self] _ in self?.find(place) })
+        case .video(let video, let name):
+            cell.buttons.addArrangedSubview(ActionButton([Titles.shared.start(of: video) > 0 ? "Resume" : "Play", name].filter { !$0.isEmpty }.joined(separator: " "), .filled) { [weak self] _ in
+                if let self { Player.play(video, on: self) }
+            })
+            if TV.shared.paired != nil {
+                cell.buttons.addArrangedSubview(ActionButton("Play on TV") { [weak self] _ in if let self { Player.playOnTV(video, on: self) } })
+            }
+            if Addons.shared.isReady, let item = Upcoming.item(for: video) {
+                cell.buttons.addArrangedSubview(ActionButton("Find streams") { [weak self] _ in self?.find(item.place) })
+            }
         }
         cell.buttons.addArrangedSubview(UIView())
+    }
+
+    private func say(_ text: String, in cell: HeadCell) {
+        let label = UILabel(.callout, Theme.faint, lines: 0)
+        label.text = text
+        cell.buttons.addArrangedSubview(label)
     }
 
     // MARK: Menus
 
     private func chooseSeason(_ source: UIView) {
-        guard card.seasons.count > 1 else { return }
-        choose(nil, from: source, card.seasons.map { number in
+        guard seasons.count > 1 else { return }
+        choose(nil, from: source, seasons.map { number in
             Choice(title: number == 0 ? "Specials" : "Season \(number)", isChosen: number == season) {
                 self.season = number
                 self.episodes = [:]
@@ -172,7 +257,9 @@ final class TitlePage: ListPage {
         let positions = Model.shared.positions
         let place = TitleCard.Place(season: season, episode: number)
         let all = card.versions(season: season, episode: number)
-        guard let video = card.version(season: season, episode: number, positions) else { return }
+        guard let video = card.version(season: season, episode: number, positions) else {
+            return choose("Episode \(number)", from: source, [Choice(title: "Find streams") { self.find(place) }])
+        }
         var choices = Player.choices(for: video, on: self, marks: false)
         if all.count > 1 {
             choices.append(Choice(title: "Choose another file (\(all.count))") {

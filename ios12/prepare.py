@@ -16,8 +16,8 @@ IOS = HERE.parent / "ios" / "AirTV"
 OUT = HERE / "Shared"
 
 # What this app does not use, or not yet.
-LEFT_OUT = {"AccentMatch", "AppleRemoteCoding", "SelfSigned", "YouTube", "Twitch", "Places", "MoreMenu", "SubtitleIndex"}
-SERVICES = ["Services/MovieDatabase", "Services/TorBox", "Services/SavedFile", "Services/Keychain", "TV/Messages", "TV/PairedTV"]
+LEFT_OUT = {"AppleRemoteCoding", "SelfSigned", "YouTube", "Twitch", "Places", "MoreMenu"}
+SERVICES = ["Services/MovieDatabase", "Services/TorBox", "Services/SavedFile", "Services/Keychain", "Services/StremioAddon", "Services/EpisodeLookup", "TV/Messages", "TV/PairedTV"]
 
 # (file, old, new). `old` has to be in the file exactly once.
 PATCHES = [
@@ -43,6 +43,8 @@ PATCHES = [
     ("Core/TraktClient", "Date(timeIntervalSince1970: time / 1000).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))", "Old.text(Date(timeIntervalSince1970: time / 1000), parts: true)"),
     ("Services/TorBox", "guard let (_, response) = try? session.bytes(for: request) else { return false }\n        return [401, 403, 404, 410].contains((response as? HTTPURLResponse)?.statusCode)",
      "return [401, 403, 404, 410].contains(Old.status(request))"),
+    ("Services/StremioAddon", "let (_, response) = try session.bytes(for: request)\n        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }\n        return response",
+     "return try Old.response(to: request)"),
     ("Services/SavedFile", "Task { in EventLog.shared.add(\"Saving failed: \\((error as NSError).code)\") }", "EventLog.shared.add(\"Saving failed: \\((error as NSError).code)\")"),
 ]
 

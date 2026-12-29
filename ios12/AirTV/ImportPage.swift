@@ -6,17 +6,20 @@ typealias SettingsBackup = Backup<Source>
 extension Backup where Source == AirTVSource {
     /// Everything that this iPad has for another device. What is in the file is never logged.
     static func here() -> SettingsBackup {
-        let (model, titles) = (Model.shared, Titles.shared)
+        let (model, titles, trakt) = (Model.shared, Titles.shared, TraktAccount.shared)
         // Parts of an import that this app does not use yet go on to the next device.
         var backup = Kept.load() ?? SettingsBackup()
-        backup.keys = .init(torBox: model.key, theMovieDatabase: titles.key, traktClientID: backup.keys?.traktClientID, twitchClientID: backup.keys?.twitchClientID)
+        backup.keys = .init(torBox: model.key, theMovieDatabase: titles.key, traktClientID: trakt.clientID.isEmpty ? nil : trakt.clientID, twitchClientID: backup.keys?.twitchClientID)
         var settings = backup.settings ?? .init()
         (settings.audioLanguage, settings.subtitleLanguage, settings.showHiddenFiles) = (Options.audioLanguage, Options.subtitleLanguage, Options.showHidden)
-        (settings.sort, settings.library) = (Options.sort.rawValue, Options.source.rawValue)
+        (settings.sort, settings.library, settings.streamFilter) = (Options.sort.rawValue, Options.source.rawValue, Addons.shared.filter)
         backup.settings = settings
         var look = backup.appearance ?? .init()
         look.accent = Options.accent
-        backup.appearance = look
+        (look.usesWallpaper, look.frosting) = (Wallpaper.isOn, Options.frost.rawValue)
+        (backup.appearance, backup.picture) = (look, Wallpaper.original)
+        backup.addons = Addons.shared.all.isEmpty ? nil : Addons.shared.all.map { .init(name: $0.name, address: $0.address) }
+        backup.trakt = trakt.known.map { .init(account: $0.account, told: $0.told) }
         backup.localLibrary = model.local.titles.sorted { ($0.name, $0.id.description) < ($1.name, $1.id.description) }
         backup.watching = model.positions.records.values.sorted { ($0.changed, $0.file) > ($1.changed, $1.file) }
         backup.upNext = model.upNext.read > 0 ? model.upNext : nil
@@ -32,7 +35,12 @@ extension Backup where Source == AirTVSource {
         Kept.save(self, parts)
         if parts.contains(.localLibrary) { model.restore(local: localLibrary ?? []) }
         if parts.contains(.watching) { model.restore(watching ?? [], upNext, tracks ?? [:], sources ?? [:]) }
+        if parts.contains(.addons) { Addons.shared.restore((addons ?? []).map { ($0.address, $0.name ?? "") }) }
+        TraktAccount.shared.restore(
+            clientID: parts.contains(.keys) ? keys?.traktClientID : nil, parts.contains(.watching) ? trakt.map { ($0.account, $0.told) } : nil
+        )
         if parts.contains(.settings), let settings {
+            if let filter = settings.streamFilter { Addons.shared.filter = filter }
             if let language = settings.audioLanguage, !language.isEmpty { Options.audioLanguage = language }
             if let language = settings.subtitleLanguage { Options.subtitleLanguage = language }
             if let sort = settings.sort.flatMap(SortOrder.init) { Options.sort = sort }
@@ -43,8 +51,11 @@ extension Backup where Source == AirTVSource {
             }
             TV.shared.sendChoices()
         }
-        let hasNewLook = parts.contains(.appearance) && appearance?.accent.map { name in Theme.accents.contains { $0.name == name } } == true
-        if hasNewLook, let accent = appearance?.accent { Options.accent = accent }
+        let hasNewLook = parts.contains(.appearance)
+        if hasNewLook {
+            if let accent = appearance?.accent, Theme.accents.contains(where: { $0.name == accent }) { Options.accent = accent }
+            if let frost = appearance?.frosting.flatMap(FrostLevel.init) { Options.frost = frost }
+        }
         Titles.shared.restore(parts.contains(.titles) ? titles : nil, key: parts.contains(.keys) ? keys?.theMovieDatabase : nil)
         // The library is loaded with this key, so it comes last.
         if parts.contains(.keys), let key = keys?.torBox {
@@ -54,24 +65,25 @@ extension Backup where Source == AirTVSource {
         }
         EventLog.shared.add("Imported \(parts.map(\.rawValue).sorted().joined(separator: ", "))")
         Change.library.post()
-        if hasNewLook { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Change.look.post() } }
+        guard hasNewLook else { return }
+        let show = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { Change.look.post() } }
+        if let picture, appearance?.usesWallpaper != false { Wallpaper.use(picture) { _ in show() } } else { show() }
     }
 }
 
 /// `Source` is also the name of what `Backup` is made for.
 typealias AirTVSource = Source
 
-/// The parts of an imported file that this app has no use for yet: Stremio addons, Trakt and online services. They are in the Keychain, because they hold keys.
-private enum Kept {
+/// The parts of an imported file that this app has no use for, such as online services. They are in the Keychain, because they can hold keys.
+enum Kept {
+    static func clear() { Keychain.set(nil as Data?, for: "kept") }
     static func load() -> SettingsBackup? { Keychain.data("kept").flatMap { try? SettingsBackup(file: $0) } }
 
     static func save(_ given: SettingsBackup, _ parts: Set<BackupPart>) {
         var kept = load() ?? SettingsBackup()
         if parts.contains(.keys) { kept.keys = .init(torBox: nil, theMovieDatabase: nil, traktClientID: given.keys?.traktClientID, twitchClientID: given.keys?.twitchClientID) }
-        if parts.contains(.addons) { kept.addons = given.addons }
         if parts.contains(.settings) { kept.settings = given.settings }
         if parts.contains(.appearance) { kept.appearance = given.appearance }
-        if parts.contains(.watching) { kept.trakt = given.trakt }
         Keychain.set(try? kept.text(), for: "kept")
     }
 }
@@ -100,7 +112,7 @@ final class ImportPage: FormPage {
 
     override func make() -> [Section] {
         [Section(
-            title: "In this file", note: "Keys, settings and the accent colour take the place of the ones here. Everything else is added, and nothing is removed.\n\nStremio addons are kept for a later version of this app, which cannot use them yet. A wallpaper is left out.",
+            title: "In this file", note: "Keys, settings and the accent colour take the place of the ones here. Everything else is added, and nothing is removed.\n\nThe sign-in to Trakt is not in the file, because each device needs its own.",
             rows: contents.map { content in
                 Row(title: content.part.title, detail: content.detail, isOn: chosen.contains(content.part)) { [weak self] _ in
                     guard let self else { return }

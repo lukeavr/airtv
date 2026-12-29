@@ -24,6 +24,7 @@ final class App: UIResponder, UIApplicationDelegate {
         }
         Titles.shared.start {
             Model.shared.start()
+            TraktAccount.shared.returned()
             TV.shared.check()
             #if DEBUG
             // The tests cannot send a file by AirDrop.
@@ -36,6 +37,7 @@ final class App: UIResponder, UIApplicationDelegate {
     func applicationWillEnterForeground(_ application: UIApplication) {
         Model.shared.refreshIfOld()
         TV.shared.returned()
+        TraktAccount.shared.returned()
     }
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) { EventLog.shared.add("Memory warning at \(Device.memory) MB") }
@@ -53,14 +55,14 @@ final class Navigation: UINavigationController {
     override var preferredStatusBarStyle: UIStatusBarStyle { Theme.isDark ? .lightContent : .default }
 }
 
-/// The three places of the app, with a bar above the tabs while the TV plays something.
+/// The four places of the app, with a bar above the tabs while the TV plays something.
 final class Root: UITabBarController {
     private let bar = TVBar()
     private var listener: Listener?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        viewControllers = [("Library", LibraryPage() as UIViewController, Icon.grid), ("Folders", FolderPage(nil), Icon.folder), ("Settings", SettingsPage(), Icon.gear)].map { title, page, icon in
+        viewControllers = [("Library", LibraryPage() as UIViewController, Icon.grid), ("Explore", ExploreScreen(), Icon.compass), ("Folders", FolderPage(nil), Icon.folder), ("Settings", SettingsPage(), Icon.gear)].map { title, page, icon in
             page.title = title
             let navigation = Navigation(rootViewController: page)
             navigation.navigationBar.prefersLargeTitles = true
@@ -132,6 +134,16 @@ final class TVBar: UIView {
 enum Icon {
     static let grid = draw { path in
         for x in [2.0, 14.0] { for y in [2.0, 14.0] { path.append(UIBezierPath(roundedRect: CGRect(x: x, y: y, width: 9, height: 9), cornerRadius: 2)) } }
+    }
+    static let compass = draw { path in
+        path.usesEvenOddFillRule = true
+        path.append(UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 23, height: 23)))
+        path.append(UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 19, height: 19)))
+        path.move(to: CGPoint(x: 18, y: 7))
+        path.addLine(to: CGPoint(x: 14.5, y: 14.5))
+        path.addLine(to: CGPoint(x: 7, y: 18))
+        path.addLine(to: CGPoint(x: 10.5, y: 10.5))
+        path.close()
     }
     static let folder = draw { path in
         path.append(UIBezierPath(roundedRect: CGRect(x: 1, y: 4, width: 10, height: 6), cornerRadius: 2))

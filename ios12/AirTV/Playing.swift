@@ -77,8 +77,9 @@ enum Player {
     static func prepare(_ video: Video, renew: Bool = false) throws -> Prepared {
         let link = try Model.shared.link(to: video.id, renew: renew)
         guard let url = URL(string: link) else { throw TorBoxError.notResponding }
-        let isMKV = ["mkv", "webm"].contains((video.fileName as NSString).pathExtension.lowercased())
-        let contents = isMKV ? start(of: url).flatMap(Matroska.contents) : nil
+        // An addon does not always say what kind of file it has.
+        let isMKV = video.id.kind == .link || ["mkv", "webm"].contains((video.fileName as NSString).pathExtension.lowercased())
+        let contents = isMKV ? Fetch.wait(for: url, count: 1_000_000).flatMap(Matroska.contents) : nil
         if let track = contents?.video { return Prepared(link: link, contents: contents, transfer: track.transfer ?? 0, problem: track.problem) }
         // For other files, the name is all there is to go by.
         let quality = Title.quality(of: "\(video.fileName) \(video.path.first ?? "")")
@@ -86,24 +87,23 @@ enum Player {
         return Prepared(link: link, contents: contents, transfer: quality.contains("HDR") ? 16 : 0, problem: quality.contains("4K") && !isH264 ? "4K HEVC" : nil)
     }
 
-    private static func start(of link: URL) -> Data? {
-        let done = DispatchSemaphore(value: 0)
-        var found: Data?
-        Fetch.part(of: link, count: 1_000_000) {
-            found = $0
-            done.signal()
-        }
-        done.wait()
-        return found
-    }
-
     /// `place` is where it starts. Without one, it carries on where it was left.
     static func play(_ video: Video, from place: Double? = nil, on page: UIViewController) {
-        page.show(PlayerPage(video, from: place))
+        opened(video, on: page) { page.show(PlayerPage($0, from: place)) }
+    }
+
+    /// An addon's video that was watched on another device has no link here, so its streams are asked for first.
+    private static func opened(_ video: Video, on page: UIViewController, then use: @escaping (Video) -> Void) {
+        guard !Model.shared.canOpen(video), let title = video.id.linkedTitle else { return use(video) }
+        page.findStreams(title, video.folderName, video.id.linkedPlace?.season, video.id.linkedPlace?.episode, prefer: Model.shared.provider(for: title), use: use)
     }
 
     static func playOnTV(_ video: Video, from place: Double? = nil, on page: UIViewController) {
         guard TV.shared.paired != nil else { return page.tell("No TV yet", "Add your TV in Settings first.") }
+        opened(video, on: page) { send($0, from: place, on: page) }
+    }
+
+    private static func send(_ video: Video, from place: Double?, on page: UIViewController) {
         HandoverPage.start(on: page, video) { done in
             Work.attempt({ try prepare(video) }) { result in
                 done(result.flatMap { prepared in
@@ -149,6 +149,9 @@ enum Player {
         var all = [UIViewController.Choice(title: place > 0 ? "Resume here from \(clock(place))" : "Play here") { play(video, on: page) }]
         if TV.shared.paired != nil { all.append(.init(title: place > 0 ? "Resume on \(TV.shared.name)" : "Play on \(TV.shared.name)") { playOnTV(video, on: page) }) }
         if place > 0 { all.append(.init(title: "Play here from the start") { play(video, from: 0, on: page) }) }
+        if Addons.shared.isReady, let item = Upcoming.item(for: video) {
+            all.append(.init(title: "Choose another stream") { page.findStreams(item.title, Upcoming.name(of: item, video), item.place?.season, item.place?.episode) })
+        }
         if marks {
             let isWatched = Model.shared.positions[video.id]?.watched == true
             all.append(.init(title: isWatched ? "Mark as unwatched" : "Mark as watched") { Model.shared.mark([video], watched: !isWatched) })
@@ -157,15 +160,27 @@ enum Player {
     }
 }
 
-/// Fetches the first part of a file. A server that would send the whole file instead is refused.
+/// Fetches a part of a file. A server that would send the whole file instead is refused.
 final class Fetch: NSObject, URLSessionDataDelegate {
     private var data = Data()
     private var status = 0
     private let done: (Data?) -> Void
 
-    static func part(of link: URL, count: Int, done: @escaping (Data?) -> Void) {
+    /// The same, waiting for it in the background.
+    static func wait(for link: URL, from start: Int = 0, count: Int) -> Data? {
+        let done = DispatchSemaphore(value: 0)
+        var found: Data?
+        part(of: link, from: start, count: count) {
+            found = $0
+            done.signal()
+        }
+        done.wait()
+        return found
+    }
+
+    static func part(of link: URL, from start: Int = 0, count: Int, done: @escaping (Data?) -> Void) {
         var request = URLRequest(url: link)
-        request.setValue("bytes=0-\(count - 1)", forHTTPHeaderField: "Range")
+        request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
         let settings = URLSessionConfiguration.ephemeral
         settings.timeoutIntervalForRequest = 20
         let session = URLSession(configuration: settings, delegate: Fetch(done), delegateQueue: nil)
@@ -220,7 +235,7 @@ final class HandoverPage: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UIColor(white: 0, alpha: 0.5)
         let card = UIView()
-        card.backgroundColor = Theme.card
+        card.backgroundColor = Theme.solidCard
         card.round(14)
         label.textAlignment = .center
         replace = ActionButton("Play this instead", .filled) { _ in TV.shared.replaceOther() }

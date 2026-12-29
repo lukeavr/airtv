@@ -11,6 +11,8 @@ struct Source: Codable, Equatable {
     var link: String?
     var fileName: String?
 
+    var place: TitleCard.Place? { season.flatMap { season in episode.map { .init(season: season, episode: $0) } } }
+
     var showPlace: ShowPlace? {
         guard let id = TitleID(id), id.kind == .show, let season, let episode else { return nil }
         return ShowPlace(show: id.number, season: season, episodes: [episode])
@@ -114,6 +116,81 @@ final class Model {
         Change.positions.post()
     }
 
+    // MARK: Videos from addons
+
+    private static let sourceLimit = 300
+    private static let linkLimit = 100
+
+    /// Remembers where a video came from, once it can be played.
+    func remember(_ source: Source, for file: FileID) {
+        sources[file.description] = source
+        if sources.count > Self.sourceLimit {
+            let videos = Set(library.videos.keys.map(\.description))
+            sources = sources.filter { videos.contains($0.key) || $0.key == file.description || $0.value.link != nil }
+        }
+        // Of the addon links, the ones of the titles that were watched last are kept.
+        let old = sources.filter { $0.value.link != nil && $0.key != file.description }.keys
+        if old.count >= Self.linkLimit {
+            for one in old.sorted(by: { positions.records[$0]?.changed ?? 0 > positions.records[$1]?.changed ?? 0 }).dropFirst(Self.linkLimit - 1) { sources[one] = nil }
+        }
+        saveSources()
+    }
+
+    private func saveSources() { Keychain.set(try? JSONEncoder().encode(sources), for: "sources") }
+
+    func source(of file: FileID) -> Source? { sources[file.description] }
+
+    /// The addon that the show's last video from an addon came from, so that its next episode can come from there too.
+    func provider(for show: TitleID) -> String? {
+        sources.filter { $0.value.id == show.description }.max {
+            (positions.records[$0.key]?.changed ?? 0, $0.key) < (positions.records[$1.key]?.changed ?? 0, $1.key)
+        }?.value.provider
+    }
+
+    /// The titles that play through an addon's own link. The library holds only what is in TorBox, so these are not in it.
+    var linkVideos: [FileID: Video] {
+        let files = Set(sources.filter { $0.value.link != nil }.keys).union(positions.records.keys.filter { $0.hasPrefix("link:") })
+        return Dictionary(uniqueKeysWithValues: files.compactMap { FileID($0) }.compactMap { id in linkVideo(id).map { (id, $0) } })
+    }
+
+    private func linkVideo(_ id: FileID) -> Video? {
+        guard id.kind == .link else { return nil }
+        let (source, record) = (source(of: id), positions[id])
+        // One that was watched on another device is known by its place only.
+        guard let name = source?.name ?? record.map({ $0.folder.isEmpty ? $0.title : $0.folder }) else { return nil }
+        let title = id.linkedPlace.map { "\(name), S\($0.season) E\($0.episode)" } ?? name
+        return Video(id: id, title: title, fileName: source?.fileName ?? title, size: 0, added: .distantPast, folder: "link:\(id.download)", folderName: name)
+    }
+
+    func video(_ id: FileID) -> Video? { library.videos[id] ?? linkVideo(id) }
+
+    /// Whether this device can open the video without asking the addons for their streams again.
+    func canOpen(_ video: Video) -> Bool { video.id.kind != .link || source(of: video.id)?.link != nil }
+
+    func take(link: String, for file: FileID) { links[file] = (link, Date()) }
+
+    /// The same for the TV, which uses it for skip times and the next episode.
+    func handoffSource(of file: FileID) -> Message.StreamSource? {
+        source(of: file).map {
+            .init(id: $0.id, name: $0.name, kind: $0.kind == .show ? .show : .movie, season: $0.season, episode: $0.episode, provider: $0.provider, link: $0.link, fileName: $0.fileName)
+        }
+    }
+
+    /// The TV says where the video that it plays came from, so that it can be moved here.
+    func learn(from state: Message.State) {
+        guard let given = state.source, given.link != nil, let id = state.file.flatMap(FileID.init), id.kind == .link, handoffSource(of: id) != given else { return }
+        remember(Source(
+            id: given.id, name: given.name, kind: given.kind == .show ? .show : .movie, season: given.season, episode: given.episode, provider: given.provider ?? "",
+            link: given.link, fileName: given.fileName
+        ), for: id)
+    }
+
+    /// Puts a torrent that was just added to TorBox in the library, without waiting for the whole list.
+    func addTorrent(_ download: Download, done: @escaping () -> Void) {
+        downloads[.torrent] = (downloads[.torrent] ?? []).filter { $0.id != download.id } + [download]
+        rebuild(done)
+    }
+
     // MARK: Loading the library
 
     func refreshIfOld() { refresh(ifOlderThan: Self.refreshAfter) }
@@ -124,6 +201,7 @@ final class Model {
         if fresh { refreshedFresh = Date() }
         refresh(ifOlderThan: 0, fresh: fresh, done: done)
         TV.shared.check()
+        TraktAccount.shared.sync(after: 0)
     }
 
     private func refresh(ifOlderThan age: TimeInterval, fresh: Bool = false, done: @escaping () -> Void = {}) {
@@ -204,7 +282,11 @@ final class Model {
     func link(to id: FileID, renew: Bool = false) throws -> String {
         let (saved, key) = Work.main { (links[id], self.key) }
         if !renew, let saved, Date().timeIntervalSince(saved.time) < Self.linkLife { return saved.link }
-        let link = try TorBox(key: key).link(to: id)
+        let link: String
+        if id.kind == .link {
+            guard let address = Work.main({ source(of: id)?.link }) else { throw TorBoxError.ended }
+            link = try StreamLink.follow(address)
+        } else { link = try TorBox(key: key).link(to: id) }
         Work.main { links[id] = (link, Date()) }
         return link
     }
@@ -212,7 +294,16 @@ final class Model {
     // MARK: Positions
 
     var continueWatching: [ShelfItem] {
-        Titles.shared.catalogue.shelf(positions, upNext, videos: library.videos) { self.sources[$0.description]?.showPlace }
+        Titles.shared.catalogue.shelf(positions, upNext, videos: library.videos, links: linkVideos) { self.source(of: $0)?.showPlace }
+    }
+
+    var startedShows: [Int: [ShowPlay]] { Titles.shared.catalogue.startedShows(positions) { self.source(of: $0)?.showPlace } }
+
+    /// Another account has other shows.
+    func forgetUpNext() {
+        guard upNext != UpNextList() else { return }
+        merge(UpNextList(read: nowInMilliseconds))
+        TV.shared.sendUpNext()
     }
 
     private func savePositions() {
@@ -241,6 +332,7 @@ final class Model {
         }
         savePositions()
         TV.shared.sendPositions()
+        TraktAccount.shared.sync(after: 2)
     }
 
     /// Forgets where every started file of this title was left, so that an older one does not take its place.
@@ -316,7 +408,7 @@ final class Model {
     /// Adds what was watched. The newest record of each video wins, as between devices.
     func restore(_ records: [PositionRecord], _ next: UpNextList?, _ given: [String: FolderTracks], _ sources: [String: Source]) {
         self.sources.merge(sources) { here, _ in here }
-        Keychain.set(try? JSONEncoder().encode(self.sources), for: "sources")
+        saveSources()
         let now = nowInMilliseconds
         // A time that is still to come would win from everything that is watched until then.
         let known = records.map { record -> PositionRecord in

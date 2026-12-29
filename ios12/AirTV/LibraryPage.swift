@@ -44,6 +44,16 @@ final class PosterCell: UICollectionViewCell {
         line.share = 0
     }
 
+    /// A title that need not be in the library.
+    func show(_ title: TitleSummary) {
+        picture.show(title.poster, .poster)
+        tile.text = title.poster == nil ? title.name : nil
+        name.text = title.name
+        detail.text = title.year.map(String.init) ?? (title.id.kind == .show ? "Show" : "")
+        mark.isHidden = Titles.shared.catalogue.card(title.id.description)?.isDone(Model.shared.positions) != true
+        line.share = 0
+    }
+
     func show(_ item: ShelfItem) {
         let (model, titles) = (Model.shared, Titles.shared)
         mark.isHidden = true
@@ -112,7 +122,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Theme.background
+        view.dress()
         definesPresentationContext = true
         layout.sectionInset = UIEdgeInsets(top: 8, left: 20, bottom: 24, right: 20)
         (layout.minimumInteritemSpacing, layout.minimumLineSpacing) = (16, 18)
@@ -268,6 +278,8 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
     private func open(_ item: ShelfItem) {
         switch item {
         case .video(let video, _): Player.play(video, on: self)
+        case .missing(let next) where Addons.shared.isReady && next.release?.isOut(nowInMilliseconds) != false:
+            findStreams(next.title, next.name, next.season, next.episode, prefer: Model.shared.provider(for: next.title))
         case .missing(let next):
             if let card = Titles.shared.catalogue.card(next.title.description) { open(card) } else {
                 tell(next.name, "Season \(next.season), episode \(next.episode) is not in your TorBox library.")
@@ -279,8 +291,8 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
         var choices: [Choice] = []
         if let video = item.video {
             choices = Player.choices(for: video, on: self)
-            if let card = Titles.shared.catalogue.card(for: video.id) { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
-        }
+            if let card = Titles.shared.catalogue.card(for: video.id) ?? video.id.linkedTitle.flatMap({ Titles.shared.catalogue.card($0.description) }) { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
+        } else if case .missing(let next) = item, let card = Titles.shared.catalogue.card(next.title.description) { choices.append(Choice(title: "Open \(card.name)") { self.open(card) }) }
         choices.append(Choice(title: "Remove from Continue Watching", isDestructive: true) { Model.shared.removeFromContinueWatching(item) })
         choose(item.video.map { Titles.shared.name(of: $0) }, from: source, choices)
     }

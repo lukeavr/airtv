@@ -13,6 +13,25 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 
 ## Changes
 
+### 1.1 (29 December 2026)
+
+Not yet tried on the iPad.
+
+- Explore: rows of movies and shows, search, browsing with filters, and streaming providers. Every title has a page, also when it is not in the library, with "More like this".
+- Stremio addons: adding, testing and removing them, their streams for a movie or episode with filters, and torrents that are added to TorBox. Addons that version 1.0 kept from an import work at once.
+- Trakt on the iPad itself: signing in, history and places in both directions, Up Next, and what is playing now.
+- English subtitles from the internet, lined up with the video, and remembered for each video. They go along to the TV.
+- Buttons that skip intros and recaps, in the player and in the remote. The next episode can come from an addon.
+- A wallpaper with frosting.
+- Still not there: switching on an Apple TV, YouTube and Twitch.
+
+### 1.0.1 (29 December 2026)
+
+- Closing a video froze the app until iOS closed it. The most likely cause is that VLC was stopped on the main thread, where its own threads can wait for it. It now stops in the background, and each video gets a player of its own. Not yet confirmed on the iPad.
+- The app did not notice that a video had started, because VLC puts another object in `player.media` once it plays. Pausing, skipping and remembering the place depend on that.
+- The library asks for its sizes again when the iPad is turned.
+- The problem report has each step of opening and closing a video.
+
 ### 1.0 (29 December 2026)
 
 The first version of AirTV itself for iOS 12, in place of the test app, whose code is in git before this change. Not yet tried on the iPad.
@@ -21,7 +40,6 @@ The first version of AirTV itself for iOS 12, in place of the test app, whose co
 - Plays with the engine that the test app proved: Apple's decoder inside VLC, and HDR converted. Sound, subtitles (also separate SRT files), resuming, and the next episode. 4K HEVC gives a warning that offers the TV, and can be played here anyway.
 - The TV: pairing, profiles, waking it by its network address, handing videos over in both directions, a remote, and watch history in both directions.
 - Import and export of the main app's settings file, also by AirDrop. Addons, Trakt and online services in it are kept for later and exported again.
-- Not there yet: Explore, Trakt on the iPad itself, Stremio addons, subtitles from the internet on the iPad, skip buttons, switching on an Apple TV, YouTube, Twitch, and wallpapers.
 
 ### Results of test app 0.3 (first iPad Air, iOS 12.5.8)
 

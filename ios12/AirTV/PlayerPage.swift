@@ -19,6 +19,16 @@ final class PlayerPage: UIViewController {
     private var isWanted = true
     private var hasChosenTracks = false
     private var subtitleFile: Library.Subtitle?
+    /// The subtitles from the internet that are shown, and whether the TV can show them too.
+    private var web: (subtitle: WebSubtitle, worksOnTV: Bool)?
+    private var webFound: [FoundSubtitle]?
+    private var isFindingWeb = false
+    /// The movie or episode that this is, when that is known.
+    private var item: TraktItem?
+    private var parts: [SkipPart] = []
+    private var part: SkipPart?
+    private var upcoming: (status: SkipPart.NextEpisode, episode: Upcoming.Episode?) = (.unknown, nil)
+    private var hasAsked = false
     private var retries = 0
     private var opened = Date()
     private var startTook: Double?
@@ -53,7 +63,8 @@ final class PlayerPage: UIViewController {
     private var nextButton: ActionButton!
     private var soundButton: ActionButton!
     private var subtitleButton: ActionButton!
-    private var creditsButton: ActionButton!
+    /// Skips an intro or recap, or goes to the next episode.
+    private var skipButton: ActionButton!
 
     init(_ video: Video, from place: Double?) {
         (self.video, wantedStart) = (video, place)
@@ -99,6 +110,10 @@ final class PlayerPage: UIViewController {
                 if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.pause() }
             },
         ]
+        TraktAccount.shared.playing = { [weak self] in
+            guard let self, self.phase == .playing, self.duration > 0 else { return nil }
+            return .init(file: self.video.id, position: self.position, duration: self.duration, isPlaying: self.isWanted)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
         begin()
     }
@@ -128,8 +143,8 @@ final class PlayerPage: UIViewController {
         }
 
         nextButton = ActionButton("Next", .overVideo) { [weak self] _ in self?.playNext(finished: false) }
-        creditsButton = ActionButton("Next episode", .filled) { [weak self] _ in self?.playNext(finished: true) }
-        creditsButton.isHidden = true
+        skipButton = ActionButton("Next episode", .filled) { [weak self] _ in self?.skipPart() }
+        skipButton.isHidden = true
         slider.addTarget(self, action: #selector(dragged), for: .valueChanged)
         slider.addTarget(self, action: #selector(dropped), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         for label in [passed, left] {
@@ -139,7 +154,7 @@ final class PlayerPage: UIViewController {
         let row = UIStackView(.horizontal, 14, [passed, slider, left, nextButton], align: .center)
         bottom.add(row)
         message.textAlignment = .center
-        for item in [top, bottom, middle, message, spinner, creditsButton!] { view.add(item) }
+        for item in [top, bottom, middle, message, spinner, skipButton!] { view.add(item) }
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             top.topAnchor.constraint(equalTo: safe.topAnchor), top.leadingAnchor.constraint(equalTo: safe.leadingAnchor), top.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
@@ -149,7 +164,7 @@ final class PlayerPage: UIViewController {
             middle.centerXAnchor.constraint(equalTo: view.centerXAnchor), middle.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.bottomAnchor.constraint(equalTo: middle.topAnchor, constant: -24),
             message.centerXAnchor.constraint(equalTo: view.centerXAnchor), message.topAnchor.constraint(equalTo: middle.bottomAnchor, constant: 24), message.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.7),
-            creditsButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20), creditsButton.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -16),
+            skipButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20), skipButton.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -16),
         ])
     }
 
@@ -170,6 +185,7 @@ final class PlayerPage: UIViewController {
         media = nil
         UIApplication.shared.isIdleTimerDisabled = false
         TV.shared.sendPositions()
+        TraktAccount.shared.closed()
         EventLog.shared.add("Player: closed")
     }
 
@@ -194,8 +210,9 @@ final class PlayerPage: UIViewController {
         name.text = Titles.shared.name(of: video)
         viewing = Viewing(isWatched: Model.shared.positions[video.id]?.watched == true)
         resumeAt = wantedStart ?? Titles.shared.start(of: video)
-        (subtitleFile, retries, creditsButton.isHidden) = (nil, 0, true)
-        nextButton.isHidden = Titles.shared.following(video, limit: 1).isEmpty
+        (subtitleFile, web, webFound, isFindingWeb, retries, skipButton.isHidden) = (nil, nil, nil, false, 0, true)
+        (item, parts, part, upcoming, hasAsked) = (Upcoming.item(for: video), [], nil, (.unknown, nil), false)
+        updateNext()
         open(renew: false, isAllowed: false)
     }
 
@@ -321,7 +338,9 @@ final class PlayerPage: UIViewController {
             if !hasChosenTracks { chooseTracks() }
             viewing.moved(to: place, duration: duration)
             if Date().timeIntervalSince(savedAt) > 10 { save() }
-            creditsButton.isHidden = nextButton.isHidden || duration < 300 || place / duration < 0.96
+            // The names of the chapters are there a moment after the start.
+            if !hasAsked, duration > 0, Date().timeIntervalSince(opened) > (startTook ?? 0) + 1 { askAhead() }
+            updateSkip(at: place)
         }
         let isStuck = isWanted && Date().timeIntervalSince(lastMoved) > 1
         if isStuck { spinner.startAnimating() } else { spinner.stopAnimating() }
@@ -350,25 +369,88 @@ final class PlayerPage: UIViewController {
         let length = duration
         if length > 0 { Model.shared.save(video, position: length, duration: length, watched: true) }
         // Episodes follow each other. After a movie there is nothing more to see.
-        guard Titles.shared.catalogue.entry(for: video.id)?.season != nil, let next = Titles.shared.following(video, limit: 1).first else { return dismiss(animated: true) }
-        start(next)
+        guard isEpisode, hasNext else { return dismiss(animated: true) }
+        skipButton.isHidden = true
+        goToNext()
     }
 
     /// `finished` means that only the credits are left.
     private func playNext(finished: Bool) {
-        guard let next = Titles.shared.following(video, limit: 1).first else { return }
+        guard hasNext else { return }
         if finished, phase == .playing, duration > 0 {
             viewing.finish()
             Model.shared.save(video, position: position, duration: duration, watched: true)
         } else { save() }
         logResult()
-        start(next)
+        goToNext()
+    }
+
+    // MARK: What comes next, and what can be skipped
+
+    private var following: Video? { Titles.shared.following(video, limit: 1).first }
+    private var isEpisode: Bool { item?.place != nil || Titles.shared.catalogue.entry(for: video.id)?.season != nil }
+
+    /// The file of the next episode, with one from the same folder first.
+    private var nextVideo: Video? {
+        guard upcoming.status == .yes, let episode = upcoming.episode else { return upcoming.status == .no && isEpisode ? nil : following }
+        if let following, Titles.shared.catalogue.entry(for: following.id)?.place == episode.place { return following }
+        return episode.video
+    }
+    /// An episode that the library does not have can come from an addon.
+    private var hasNext: Bool { nextVideo != nil || upcoming.status == .yes && Addons.shared.isReady }
+    private var nextKind: SkipPart.Next { following == nil ? .nothing : isEpisode ? .episode : .video }
+    /// Without a way to play it, a next episode is no use.
+    private var nextStatus: SkipPart.NextEpisode { upcoming.status == .yes && !hasNext ? .no : upcoming.status }
+
+    private func updateNext() { nextButton.isHidden = !hasNext }
+
+    private func goToNext() {
+        if let next = nextVideo { return start(next) }
+        guard let episode = upcoming.episode else { return }
+        pause()
+        findStreams(episode.title, episode.name, episode.place.season, episode.place.episode, prefer: Model.shared.provider(for: episode.title)) { [weak self] in self?.start($0) }
+    }
+
+    /// Asks once for each video what can be skipped and which episode follows.
+    private func askAhead() {
+        hasAsked = true
+        let (number, item, duration) = (number, item, duration)
+        let chapters = (player.chapterDescriptions(ofTitle: player.currentTitleIndex) as? [[AnyHashable: Any]] ?? []).compactMap { chapter -> VideoChapter? in
+            guard let start = (chapter[VLCChapterDescriptionTimeOffset] as? NSNumber)?.doubleValue else { return nil }
+            return VideoChapter(start: start / 1000, title: chapter[VLCChapterDescriptionName] as? String ?? "")
+        }
+        Work.run({ SkipFinder.parts(of: item, duration: duration, chapters: chapters) }) { [weak self] found in
+            if let self, number == self.number { self.parts = found }
+        }
+        guard let item, item.place != nil else { return }
+        let name = Upcoming.name(of: item, video)
+        Work.run({ Upcoming.find(after: item, name: name) }) { [weak self] found in
+            guard let self, number == self.number else { return }
+            self.upcoming = found
+            self.updateNext()
+        }
+    }
+
+    private func updateSkip(at place: Double) {
+        part = SkipPart.current(parts, at: place)
+        var label = part?.label(before: nextKind, isEpisode: isEpisode, nextEpisode: nextStatus)
+        if part == nil, !parts.contains(where: { $0.kind == .credits }), hasNext, duration >= 300, place / duration >= 0.96 { label = isEpisode ? "Next episode" : "Play next" }
+        skipButton.isHidden = label == nil
+        if let label, skipButton.title(for: .normal) != label { UIView.performWithoutAnimation { skipButton.setTitle(label, for: .normal); skipButton.layoutIfNeeded() } }
+    }
+
+    private func skipPart() {
+        guard let part else { return playNext(finished: true) }
+        if part.leads(to: nextKind, isEpisode: isEpisode, nextEpisode: nextStatus) { return playNext(finished: true) }
+        skipButton.isHidden = true
+        seek(to: part.end)
     }
 
     private func start(_ next: Video) {
         (video, wantedStart) = (next, nil)
         begin()
         TV.shared.sendPositions()
+        TraktAccount.shared.sync(after: 2)
     }
 
     private func logResult() {
@@ -399,7 +481,8 @@ final class PlayerPage: UIViewController {
         let all = (media?.tracksInformation as? [[String: Any]] ?? []).filter { $0[VLCMediaTracksInformationType] as? String == kind }
         return all.enumerated().compactMap { place, track in
             guard let id = (track[VLCMediaTracksInformationId] as? NSNumber)?.int32Value else { return nil }
-            if let known, known.count == all.count { return Track(id: id, stream: known[place]) }
+            // Subtitles that were loaded from a separate file come after the video's own.
+            if let known, known.count <= all.count { return place < known.count ? Track(id: id, stream: known[place]) : nil }
             let code = UInt32(truncatingIfNeeded: (track[VLCMediaTracksInformationCodec] as? NSNumber)?.intValue ?? 0)
             let name = String(decoding: (0..<4).map { UInt8((code >> ($0 * 8)) & 0xFF) }, as: UTF8.self)
             return Track(id: id, stream: .init(
@@ -424,7 +507,10 @@ final class PlayerPage: UIViewController {
         let wanted = chosen.map { texts[$0].id } ?? -1
         if player.currentVideoSubTitleIndex != wanted { player.currentVideoSubTitleIndex = wanted }
         // A separate file is used when the video has none that fit.
-        if chosen == nil, Matroska.Stream.wantsSubtitles(video.folder), let file = Model.shared.library.subtitles(for: video).first { use(file) }
+        let wants = Matroska.Stream.wantsSubtitles(video.folder)
+        if let kept = OnlineSubtitles.kept(for: video.id) { use(kept) } else if chosen == nil, wants {
+            if let file = Model.shared.library.subtitles(for: video).first { use(file) } else if TrackChoice.same(Options.subtitleLanguage, "en") { findWeb(byHand: nil) }
+        }
     }
 
     private func chooseSound(_ source: UIView) {
@@ -441,24 +527,67 @@ final class PlayerPage: UIViewController {
     private func chooseSubtitles(_ source: UIView) {
         let now = player.currentVideoSubTitleIndex
         var all = [Choice(title: "Off", isChosen: now < 0) {
-            self.subtitleFile = nil
+            self.forgetFiles()
             self.player.currentVideoSubTitleIndex = -1
             Model.shared.remember(in: self.video.folder) { $0.subtitles = .off }
         }]
         all += texts.enumerated().map { place, track in
-            Choice(title: track.stream.menuName(place + 1), isChosen: track.id == now && subtitleFile == nil) {
-                self.subtitleFile = nil
+            Choice(title: track.stream.menuName(place + 1), isChosen: track.id == now && subtitleFile == nil && web == nil) {
+                self.forgetFiles()
                 self.player.currentVideoSubTitleIndex = track.id
                 Model.shared.remember(in: self.video.folder) { $0.subtitles = .track(track.stream.memory) }
             }
         }
         all += Model.shared.library.subtitles(for: video).map { file in Choice(title: file.name, isChosen: file == subtitleFile) { self.use(file) } }
-        choose("Subtitles", from: source, all)
+        if let webFound {
+            all += webFound.map { found in Choice(title: found.name, isChosen: found.subtitle == web?.subtitle) { self.use(found.subtitle) } }
+        } else if item != nil {
+            all.append(Choice(title: isFindingWeb ? "Finding English subtitles" : "Find English subtitles online") { [weak source] in if let source { self.findWeb(byHand: source) } })
+        }
+        choose(webFound?.isEmpty == true ? "Subtitles (none found online)" : "Subtitles", from: source, all)
+    }
+
+    private func forgetFiles() {
+        (subtitleFile, web) = (nil, nil)
+        OnlineSubtitles.keep(nil, for: video.id)
+    }
+
+    /// With a button, the list opens again with what was found. Without one, the best is shown at once.
+    private func findWeb(byHand source: UIView?) {
+        guard let item, let link = prepared?.link, !isFindingWeb else { return }
+        isFindingWeb = true
+        let (number, name, duration) = (number, video.fileName, duration)
+        Work.run({ OnlineSubtitles.find(for: item, fileName: name, link: link, duration: duration) }) { [weak self] found in
+            guard let self, number == self.number else { return }
+            self.isFindingWeb = false
+            self.webFound = found
+            if let source {
+                if found == nil { self.tell("No answer", "The subtitle service is not responding.") } else if self.presentedViewController == nil { self.chooseSubtitles(source) }
+            } else if let best = found?.first, self.subtitleFile == nil, self.web == nil, self.player.currentVideoSubTitleIndex < 0 { self.use(best.subtitle) }
+        }
+    }
+
+    private func use(_ subtitle: WebSubtitle) {
+        (subtitleFile, web) = (nil, (subtitle, true))
+        let (number, video) = (number, video)
+        Work.attempt({ try OnlineSubtitles.file(subtitle) }) { [weak self] result in
+            guard let self, number == self.number, self.web?.subtitle == subtitle else { return }
+            switch result {
+            case .success(let place):
+                self.web?.worksOnTV = place.pathExtension != "ass"
+                OnlineSubtitles.keep(subtitle, for: video.id)
+                _ = self.player.addPlaybackSlave(place, type: .subtitle, enforce: true)
+            case .failure:
+                self.web = nil
+                self.tell("These subtitles could not be loaded.")
+            }
+        }
     }
 
     /// VLC reads the file from this device, because the link does not say what it is.
     private func use(_ file: Library.Subtitle) {
-        subtitleFile = file
+        (subtitleFile, web) = (file, nil)
+        OnlineSubtitles.keep(nil, for: video.id)
         let number = number
         Work.attempt({ () -> URL in
             let link = try Model.shared.link(to: file.id)
@@ -547,7 +676,7 @@ final class PlayerPage: UIViewController {
         guard phase == .playing else { return }
         let (sounds, texts) = (sounds, texts)
         let sound = sounds.firstIndex { $0.id == player.currentAudioTrackIndex } ?? 0
-        let chosen = subtitleFile == nil ? texts.firstIndex { $0.id == player.currentVideoSubTitleIndex } : nil
+        let chosen = subtitleFile == nil && web == nil ? texts.firstIndex { $0.id == player.currentVideoSubTitleIndex } : nil
         let video = video
         var result = Player.request(
             video, picture: prepared?.contents?.video?.name ?? "", audio: sounds.map(\.stream), sound: sound, subtitles: texts.map(\.stream), chosen: chosen, duration: duration,
@@ -555,13 +684,15 @@ final class PlayerPage: UIViewController {
         )
         // What is shown now counts, also when the settings say something else.
         if case .success(var request) = result, chosen == nil {
-            request.subtitle = subtitleFile.map { "srt:\($0.id)" } ?? "off"
+            // The TV finds others by itself when it cannot show these.
+            request.subtitle = subtitleFile.map { "srt:\($0.id)" } ?? web.map { $0.worksOnTV ? $0.subtitle.text : WebSubtitle.auto } ?? "off"
             result = .success(request)
         }
         HandoverPage.start(on: self, video, make: { $0(result) }) { [weak self] in
             guard let self, let page = self.presentingViewController else { return }
             self.pause()
             self.logResult()
+            TraktAccount.shared.handedOver()
             page.dismiss(animated: true) { page.show(RemotePage()) }
         }
     }

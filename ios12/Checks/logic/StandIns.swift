@@ -69,4 +69,13 @@ final class TVFinder {
     func stop() {}
 }
 
+extension Old { static func digest(_ text: String) -> String { text.utf8.map { String(format: "%02x", $0) }.joined() } }
+enum Background { static func hold(_ expired: @escaping () -> Void) -> () -> Void { {} } }
+
+enum Wallpaper {
+    static let isOn = false
+    static let original: Data? = nil
+    static func use(_ picture: Data, done: @escaping (Bool) -> Void) {}
+}
+
 enum Theme { static let accents = [(name: "amber", 0), (name: "teal", 0)] }

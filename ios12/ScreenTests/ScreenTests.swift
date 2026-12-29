@@ -46,6 +46,14 @@ final class ScreenTests: XCTestCase {
         sleep(2)
         take("6-after-playing")
 
+        app.tabBars.buttons["Explore"].tap()
+        XCTAssert(app.staticTexts["Far Orchard"].firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        take("6-explore")
+        app.staticTexts["Far Orchard"].firstMatch.tap()
+        sleep(3)
+        take("6-title-elsewhere")
+
         // The TV.
         app.tabBars.buttons["Settings"].tap()
         sleep(1)

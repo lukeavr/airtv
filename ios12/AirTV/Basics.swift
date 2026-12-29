@@ -70,11 +70,28 @@ enum Device {
     }
 }
 
+/// Asks iOS for a moment longer when the app is left. Call what it returns when the work has ended.
+enum Background {
+    static func hold(_ expired: @escaping () -> Void) -> () -> Void {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask {
+            expired()
+            end()
+        }
+        return end
+    }
+}
+
 func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }
 
 /// What this app tells the screens. They look at the stores again when they hear it.
 enum Change: String {
-    case library, positions, titles, tv, look
+    case library, positions, titles, tv, look, trakt, addons
 
     var name: Notification.Name { Notification.Name("airtv.\(rawValue)") }
     func post() { NotificationCenter.default.post(name: name, object: nil) }

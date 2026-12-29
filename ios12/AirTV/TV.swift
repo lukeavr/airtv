@@ -46,6 +46,8 @@ final class TV {
     private var libraryOnTV: String?
     private var sending = 0
     private var choicesOnTV: Message.Choices?
+    /// The TV shares its addons in both directions. An older one only takes the whole list.
+    private var sharesAddons = false
     private var reconnecting: Job?
     private var isChecking = false
     private var job: Job?
@@ -256,6 +258,8 @@ final class TV {
         sendPositions()
         sendUpNext()
         sendLocal(Model.shared.local.all)
+        sharesAddons = welcome.sharesAddons == true
+        if sharesAddons || Addons.shared.isReady && welcome.stremio != Addons.shared.forTV { sendAddons(Addons.shared.shared) }
         if !Model.shared.key.isEmpty, !welcome.hasKey || paired?.needsKey == true { sendKey() }
         (libraryOnTV, choicesOnTV) = (welcome.library, nil)
         sendChoices()
@@ -292,6 +296,17 @@ final class TV {
         for start in stride(from: 0, to: entries.count, by: LocalLibrary.messageSize) {
             send("local", LocalLibrary.Message(entries: Array(entries[start..<min(start + LocalLibrary.messageSize, entries.count)])))
         }
+    }
+
+    func sendAddons(_ entries: [AddonEntry]) {
+        guard isRecognised, !entries.isEmpty else { return }
+        if sharesAddons { send("addons", AddonList.Message(entries: entries)) } else { send("stremio.set", Message.StremioSet(addons: Addons.shared.forTV)) }
+    }
+
+    /// The TV's own sign-in to Trakt. Nil signs it out.
+    func setTrakt(_ tokens: TraktTokens?, clientID: String) {
+        guard isRecognised else { return }
+        send("trakt.set", tokens.map { Message.TraktSet(clientId: clientID, access: $0.access, refresh: $0.refresh, expiresIn: $0.expires.timeIntervalSinceNow) } ?? Message.TraktSet())
     }
 
     private func sendKey() {
@@ -473,7 +488,7 @@ final class TV {
             audio: request.audio, subtitle: request.subtitle,
             srt: Model.shared.library.subtitles(for: video).map { Message.FileRef(file: $0.id.description, title: $0.name) },
             next: titles.following(video).map { Message.FileRef(file: $0.id.description, title: titles.name(of: $0)) },
-            tracks: request.tracks, deviceName: ThisDevice.name
+            tracks: request.tracks, deviceName: ThisDevice.name, source: Model.shared.handoffSource(of: video.id)
         )
     }
 
@@ -706,13 +721,18 @@ final class TV {
             let failed = Self.value(Message.Failed.self, body)
             if failed == nil || failed?.file == startingFile { finish(.failure(.refused(failed?.reason ?? "unknown"))) }
         case "positions":
-            if let new = Self.value(Message.Positions.self, body) { Model.shared.merge(new.records) }
+            if let new = Self.value(Message.Positions.self, body), Model.shared.merge(new.records) { TraktAccount.shared.sync(after: 5) }
         case "upnext":
             if let new = Self.value(UpNextList.self, body) { Model.shared.merge(new) }
         case "local":
             if let new = Self.value(LocalLibrary.Message.self, body) { Model.shared.merge(local: new.entries) }
+        case "addons":
+            if let new = Self.value(AddonList.Message.self, body) { Addons.shared.merge(new.entries) }
         case "trakt":
-            if let new = Self.value(Message.TraktState.self, body) { remember { $0.trakt = new.signedIn } }
+            if let new = Self.value(Message.TraktState.self, body) {
+                remember { $0.trakt = new.signedIn }
+                Change.tv.post()
+            }
         case "profiles":
             guard isRecognised, let new = Self.value(Message.Profiles.self, body) else { return }
             remember { ($0.profiles, $0.profile, $0.group) = (new.profiles, new.profile, new.group) }
@@ -735,6 +755,8 @@ final class TV {
             if isSmooth { new.position = livePosition + (new.position - livePosition) * 0.3 }
         }
         (state, stateRead) = (new, Date())
+        Model.shared.learn(from: new)
+        TraktAccount.shared.watch()
         Change.tv.post()
     }
 
