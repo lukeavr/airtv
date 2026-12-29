@@ -23,8 +23,9 @@ struct LibraryView: View {
             } else if section == .folders {
                 List {
                     Group { notices }.cardRows()
-                    if app.library.items.isEmpty { empty } else { ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) }.cardRows() }
+                    if app.library.items.isEmpty { empty.onWallpaper() } else { ForEach(app.settings.sort.sorted(app.library.items)) { ItemRow(item: $0) }.cardRows() }
                 }
+                .cardList()
             } else {
                 ScrollView {
                     // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and the grid is lazy itself.
@@ -194,6 +195,7 @@ struct LibraryResults: View {
 
     var body: some View {
         List { results }
+            .cardList()
             .task(id: Search(text: text, videos: app.library.videos.count, titles: searched?.count)) {
                 // A new letter cancels this, so a search only starts when typing pauses for a moment.
                 try? await Task.sleep(for: .milliseconds(120))
@@ -225,13 +227,13 @@ struct LibraryResults: View {
     private var results: some View {
         if let found {
             if found.cards.isEmpty, found.files.isEmpty {
-                ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
+                ContentUnavailableView.search(text: text).onWallpaper().listRowBackground(Color.clear)
             }
             if !found.cards.isEmpty {
-                Section("Titles") { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) }.cardRows() }
+                Section { ForEach(found.cards.prefix(Self.resultLimit)) { CardRow(card: $0) }.cardRows() } header: { Text("Titles").onWallpaper() }
             }
             if !found.files.isEmpty {
-                Section("Files and folders") {
+                Section {
                     Group {
                         ForEach(found.files.prefix(Self.resultLimit)) { ItemRow(item: $0, showsFolder: true) }
                         if found.files.count > Self.resultLimit {
@@ -239,6 +241,8 @@ struct LibraryResults: View {
                         }
                     }
                     .cardRows()
+                } header: {
+                    Text("Files and folders").onWallpaper()
                 }
             }
         }
