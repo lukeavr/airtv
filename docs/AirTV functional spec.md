@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.1 (1.0 approved)**
+**Version 15.2 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.1 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.2 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -227,7 +227,7 @@ Six titles are looked up at a time, and the library updates after every 40. Each
 
 - **By default,** the file you opened last. If none has been opened, the largest one.
 - **TorBox**, in the play button, card and episode menus, lists every file of the title or episode with its quality, size and file name. On the iPad and iPhone the list opens over the page, in the same look as the addon streams, and the chosen file plays once the list has closed. Touch and hold a file to play it from the beginning or mark it. For a show it starts at the episode watched last, or the next one when the last was marked as watched. **Touch and hold any play button,** poster or episode to open the menu: **TorBox** first when the title is in the library, then **Stremio Addons** when add-ons are added, then the other options (Play from the beginning, watched marks, Remove from Continue Watching, Show original file name). A card in the Library has **Play** at the top, then **TorBox**, **Stremio Addons** and the rest, with **Change this title** at the end. An Explore card that is in the library has the same choices, without Change this title; one that is not has only **Stremio Addons**. On the TV, hold OK, or press **Choose a file** on the title page. The old list of file versions is no longer in a play button’s menu.
-- **The position belongs to the title,** so another file carries on from the same place.
+- **The place belongs to the movie or episode,** so another file or addon carries on from there. See Stremio addons.
 - **Play next** offers the next episode of a show that you have, by its season and episode number, also from another folder or season. If there are several files, one in the same folder comes first, then the one watched last, then the largest. Specials never follow a normal season. For any other video, it offers the next one in the same folder.
 
 ### The library screen
@@ -306,7 +306,9 @@ Stremio addons are a read-only way to find a stream for a title that is not in T
 - **TV:** Ready has a **Stremio addons** button. Its page lists the same addons with **Test** and **Remove**, and has the same field and **Add addon**.
 - **An address** is an `http` or `https` address. `manifest.json` and a trailing slash are removed before it is kept.
 - **Adding** fetches the addon’s manifest and keeps the addon’s own name. **Testing** fetches it again and shows the name, or why it did not answer. **Remove** asks first on the iPad and iPhone.
-- **Where they are kept:** the addresses and names are in the iPad’s Keychain, and in the TV’s database. They go to the TV when it connects and whenever they change, like the key for The Movie Database. Forgetting the last device removes them from the TV, and **Clear saved data** forgets them on the iPad and sends that to the TV.
+- **Where they are kept:** the addresses and names are in the iPad’s Keychain, and in the TV’s database.
+- **Shared addons.** The main TV and the devices linked to it have the same addons, or those of one profile when the TV has several. An addon that is added, removed or renamed on one of them changes on the others when they are connected to the TV. For each addon, whatever was done last counts, so a device that was away does not bring a removed addon back. Lists that differed before this version are joined the first time, and nothing is lost. A removed addon keeps only a hash of its address for a year, because the address can hold a key. Another TV than the main TV gets the addons, and does not change those of the device.
+- **Clear saved data** forgets the addons on that device only. Forgetting the last device of a TV or profile removes them from the TV.
 
 ### Which titles
 
@@ -316,8 +318,9 @@ Stremio addons are a read-only way to find a stream for a title that is not in T
 ### Asking an addon
 
 - AirTV looks up the title’s IMDb ID through The Movie Database and asks `stream/{movie|series}/tt<number>[:S:E].json`. Only when that gives no streams, or there is no IMDb ID, it asks `stream/{movie|series}/tmdb:<number>[:S:E].json`. Almost every addon knows only IMDb IDs. An addon has 30 seconds to answer, because some of them ask many others first.
-- **As they come.** The list opens at once and fills as each addon answers. A line says which addons are still being asked. The addon answers do not wait for each other, and one that fails does not hold up the rest.
+- **As they come.** The list opens at once and fills as each addon answers. On the iPad and iPhone, the line below the filters says how many streams there are, and which addons are still being asked. The addon answers do not wait for each other, and one that fails does not hold up the rest.
 - **Two filters** are at the top of the list, in the same look as the filters of the Library and Explore. **Debrid service** offers TorBox and Real-Debrid, as far as the streams come from them. **Addon** offers each addon that was added. Both can be used together, and there is a button to clear them. The choice is remembered on each device, or for each profile on a TV, and counts for every title until it is changed. An addon that has been removed is no choice any more.
+- **Space around the filters** on the iPad and iPhone: 16 points from the bottom of the Close button to the filters, and the same from the filters to the number of streams. The frosting of the top bar ends half way between the Close button and the filters.
 - **Which service** a stream uses is read from its link, its name (`TB`, `RD` and the like), its description, or the addon’s name, in that order. A stream whose service cannot be told shows only with All debrid services.
 - **What is kept:** an info hash, a magnet link, or a debrid link for TorBox whose hash and file can be read from the address, such as Torrentio’s `resolve/torbox/<key>/<hash>/…` and MediaFusion’s `streaming_provider/<key>/playback/torbox/<hash>`, is added to TorBox. Every other `https` link plays directly; see Playing an addon’s own link.
 - Each stream shows its title, quality, seeders, size, debrid service and the addon’s name. Streams that are not ready yet are last; the rest are sorted by quality, then seeders, then size.
@@ -333,7 +336,7 @@ Stremio addons are a read-only way to find a stream for a title that is not in T
 - **Not cached:** it is added with `as_queued=true` and started with `controlqueued`. AirTV waits for the torrent to have its video, asking TorBox with `bypass_cache=true` every 2 seconds for up to 15 minutes, then plays it.
 - **Already in TorBox:** if TorBox answers `DUPLICATE_ITEM`, the torrent is found in the account by its hash and used instead of being added again.
 - **The video** is the addon’s file name when it matches one, else the file at the addon’s index, else the largest real video. Samples, infected and zipped files are left out.
-- **The position belongs to the title,** so a video played before carries on from the same place.
+- **The place belongs to the movie or episode.** It is kept when it plays from another source: another file in TorBox, a torrent from an addon or an addon’s own link. The source that was used last says where. The same source carries on exactly there, and another one 10 seconds earlier, because its opening can have another length. Once it was watched to the end in any source, it is watched, and starts at the beginning.
 - **While adding,** both apps show the title and “Adding to Torbox, please wait.” The iPad sheet can be cancelled; after a failure both apps offer **Try again** and a way back.
 - **Dark pages and their menus.** On the iPad and iPhone, the page of a movie or show is dark in light mode too, and so are the bottom bar, the TV bar and every menu, list and question opened from that page. The same goes for what opens from the player and the full-screen remote. Everywhere else, all of these follow the device’s light or dark setting. The stream list, the TorBox list and the “Adding to Torbox, please wait.” screen follow this rule, which replaces the 12.3 rule that the stream list and wait screen are always dark.
 - **No library needed.** A video added from an addon keeps the title number, season and episode it came from, and the addon’s name, so that its skip times and next episode can be found without the library knowing the addon.
@@ -682,6 +685,7 @@ Messages are JSON text. Each has `v` (always 1), `type`, `id` and `body`. Replie
 | `local` | Both | `entries`, up to 400 at a time: `id`, `changed` and either `removed` or the title’s `name`, `originalName`, `year`, `genres`, `rating`, `poster`, `backdrop`, `language` and `themes`. Everything after `hello` and `welcome`, and then each change. The TV passes on what was new to it. Only for the main TV. |
 | library | iPad | version, part, parts, movieKey, titles. Each title has its details and files. The TV’s welcome message says which version it has, in library. |
 | `stremio.set` | iPad | addons: each one’s address and name |
+| `addons` | iPad and TV | entries: for each addon `id` (a SHA-256 of its address), `changed`, and its address and name, or `removed`. A TV that takes it says `sharesAddons` in `welcome`; older ones still get `stremio.set` |
 | `look.set` | iPad | `accent` and `onAccent` such as `#FFB020`, `picture`: a frosted JPEG of 640 by 360 as Base64, or empty, `art`: whether titles use their own picture, and `changed`. The TV keeps the look that was changed last on any device. It is sent only to a TV whose `welcome` has `look`. |
 | `refresh` | TV | Nothing. Asks a paired iPad or iPhone to refresh its TorBox lists and Trakt history. Each refreshes once at a time. |
 
@@ -1044,6 +1048,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A127 | Play a Real-Debrid stream in each app, and hand it over from the iPad to each TV and back | It plays, and carries on from the same moment each time |
 | A128 | Compare the streams of MediaFusion, AIOStreams and Torrentio | Languages, subtitle icon, quality, peers and size stand in the same places, where the addon gives them |
 | A129 | Set an addon up with a wrong key and open the stream list | The addon’s message is shown, and no stream that plays an error video |
+| A130 | Watch part of an episode from TorBox, then play it from an addon, then from another addon, in each app | Each carries on about 10 seconds before the place where the last one stopped. Continue Watching has it once |
+| A131 | Finish that episode from the addon, and open the show | It is marked as watched, and the show carries on with the next episode |
+| A132 | Look at the top of the stream list on the iPhone and iPad, with a wallpaper | The filters are as far from the Close button as from the number of streams. The frosting ends half way between the button and the filters |
+| A133 | Link two devices with different addons to the same TV and profile | Both, and the TV, have all of them |
+| A134 | Remove an addon on one device while the other is off, then connect the other | It is gone there too, and does not come back |
 
 ## Version history
 
@@ -1051,6 +1060,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.2 | 29 Dec 2026 | A movie or episode keeps its place across sources. Addons are shared between a main TV and the devices of a profile, with the new `addons` message. Less space around the stream filters. A130 to A134 added. | Your notes on build 0.34 |
 | 15.1 | 29 Dec 2026 | Streams that are not torrents play from the addon’s own link, so MediaFusion, AIOStreams and Real-Debrid work. The stream list fills as addons answer, with filters for debrid service and addon. Languages and subtitles from more addons. IMDb IDs are asked first. A124 to A129 added, A45 changed. | You chose it after the stream provider investigation, and asked for the filters |
 | 15.0 | 29 Dec 2026 | Profiles on the LG TV and the Apple TV: data, screens, linking, handing over, `profiles`, `profile.set`, `profile.done` and the new fields of other messages. Control between iPhones and iPads goes by profile. 20 devices instead of 10. A117 to A123 added. | You asked for it, and accepted the recommendations |
 | 14.4 | 29 Dec 2026 | The version after 0.31 of all three apps. The local library, the choice between it and the TorBox library, Add to Library, and the `local` message. A113 to A116 added. | You asked for it, and chose to share it with the linked TV |

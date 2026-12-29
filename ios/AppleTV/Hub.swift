@@ -351,6 +351,7 @@ final class TVModel {
             library: home?.tv.library ?? "",
             trakt: home?.trakt.isSignedIn ?? false,
             stremio: home?.stremio.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) } ?? [],
+            sharesAddons: true,
             look: home?.appearance.changed ?? 0,
             kind: Self.kind,
             app: Bundle.main.bundleIdentifier,

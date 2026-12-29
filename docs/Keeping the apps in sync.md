@@ -18,6 +18,8 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Title, its frosting and the first heading | `FrostedTopBar` in `Screens/Wallpaper.swift`, `topSpace` in `LibraryView.swift` | `TitledPage` and `Measure` in `AppleTV/Style.swift` | `tv/app/src/ui.ts` |
 | Library, Continue Watching, filters | `Screens/LibraryView.swift`, `Filters.swift` | `AppleTV/LibraryScreens.swift` | `tv/app/src/library.ts`, `filters.ts` |
 | Local library: rules and storage | `Core/LocalLibrary.swift`, `Services/LocalStore.swift` | the same files | `tv/service/src/local.ts`, `tv/app/src/local.ts` |
+| Shared addons: rules and storage | `Core/AddonList.swift`, `Services/StremioStore.swift` | the same files, `HomeOnTV.swift` | `tv/service/src/addons.ts` |
+| Where a video carries on, whatever its source | `Core/Positions.swift`, `start(of:)` in `Services/TitleStore.swift` | the same files | `startOf` in `shared/streams.ts`, `start` in `tv/service/src/home.ts` |
 | Choosing the library | `SettingsView.swift` | `SourceMenu` in `AppleTV/LibraryScreens.swift` | `chooseLibrary` in `tv/app/src/library.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |

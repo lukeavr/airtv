@@ -21,6 +21,8 @@ export interface Settings {
   torboxKey: string;
   /** The Stremio addons the iPad or iPhone added. Kept here so that the TV works without it. */
   stremio: { address: string; name: string }[];
+  /** When each addon was added or removed, by the hash of its address. */
+  addonTimes?: Record<string, { changed: number; removed?: boolean }>;
   /** Where videos that were added from Stremio came from, by their file ID. */
   sources?: Record<string, StreamSource>;
   /** What the list of addon streams was last set to show. */

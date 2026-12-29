@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
@@ -1103,8 +1104,46 @@ test('streams appear as each addon answers, the filters stay for the next title,
   await tv.key('Escape');
   await tv.call('mark', { files: [{ file: 'link:1206:0', title: 'Sample Matrix', folder: 'Sample Matrix' }], watched: false });
   await until('the card to go', async () => !(await ids('.library')).includes('continue:link:1206:0'));
-  ipad.send('stremio.set', { addons: [{ address, name: 'Sample Addon' }] });
+  ipad.send('addons', { entries: [{ id: createHash('sha256').update(slowAddress).digest('hex'), changed: Date.now(), removed: true }] });
   await until('one addon', async () => (await ipad.hello()).body.stremio?.length === 1);
+});
+
+test('the devices of a TV share their addons', async () => {
+  const entry = (address, name, changed = Date.now()) => ({ id: createHash('sha256').update(address).digest('hex'), changed, address, name });
+  const gone = (address, changed = Date.now()) => ({ id: entry(address, '').id, changed, removed: true });
+  const known = async () => (await tv.call('addons')).addons.map(({ name }) => name);
+  const own = 'https://own.example/key';
+  await iphone.connect();
+  iphone.received.length = 0;
+  assert.equal((await iphone.hello()).body.sharesAddons, true);
+  // The iPhone gets what is there, and its own addon from before is added to it.
+  const first = await iphone.next('addons');
+  assert.ok(first.entries.some(({ name }) => name === 'Sample Addon'));
+  assert.ok(first.entries.filter(({ removed }) => removed).every((one) => !('address' in one) && !('name' in one)), 'nothing of the address of a removed addon');
+  ipad.received.length = 0;
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', 1)] });
+  assert.deepEqual((await ipad.next('addons')).entries.map(({ address, name }) => [address, name]), [[own, 'Own Addon']]);
+  assert.deepEqual(await known(), ['Sample Addon', 'Own Addon']);
+  // Removed on one device, it goes everywhere, and a list from before does not bring it back.
+  iphone.received.length = 0;
+  ipad.send('addons', { entries: [gone(own)] });
+  assert.deepEqual((await iphone.next('addons')).entries.map(({ removed, address }) => [removed, address]), [[true, undefined]]);
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', 1)] });
+  iphone.send('stremio.set', { addons: [{ address: own, name: 'Own Addon' }] });
+  // An address that does not belong to its ID is not taken.
+  iphone.send('addons', { entries: [{ ...entry(own, 'Wrong'), address: 'https://other.example' }, null, { id: 'x' }] });
+  // Nor is an empty list of an older app a removal of everything.
+  iphone.send('stremio.set', { addons: [] });
+  await iphone.hello();
+  assert.deepEqual(await known(), ['Sample Addon']);
+  // Removed on the TV, the devices hear of it, and adding it again later counts.
+  iphone.send('addons', { entries: [entry(own, 'Own Addon', Date.now() + 1)] });
+  await until('the addon again', async () => (await known()).length === 2);
+  ipad.received.length = 0;
+  await tv.call('removeAddon', { address: own });
+  assert.equal((await ipad.next('addons')).entries[0].removed, true);
+  assert.deepEqual(await known(), ['Sample Addon']);
+  iphone.close();
 });
 
 test('a movie or episode keeps its place when it plays from another source', async () => {

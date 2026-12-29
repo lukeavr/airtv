@@ -1,5 +1,28 @@
 # Changelog
 
+## Notes on 0.34 (0.35, Apple TV 0.10, LG TV 0.16.0)
+
+### What changed
+
+- **All apps:** a movie or episode keeps its place when it plays from another source, such as a file in TorBox, a torrent from an addon or an addon's own link. The same source carries on exactly there, another one 10 seconds earlier. Watched marks and Continue Watching follow the source that was used last.
+- **All apps:** a main TV and the devices linked to it, or to one of its profiles, share their addons. Adding or removing one on a device or TV does the same on the others. Lists that differ are joined the first time. Clear saved data no longer removes them from the TV and the other devices. All of them need this version.
+- **iPhone and iPad:** the frosting above the list of streams ends higher, and there is less space around the filters. The number of streams and the addons that are still being asked are on one line. The Apple TV and the LG TV have neither that frosting nor a Close button, so nothing changes there.
+
+### Files
+
+- New: `Core/AddonList.swift`, `CoreTests/AddonTests.swift`, `tv/service/src/addons.ts`
+- `Core/Positions.swift`, `Catalogue.swift`, `CardMenus.swift`, `Services/TitleStore.swift`, `StremioStore.swift`, `AppModel.swift`, `PlayerSession.swift`, `RootView.swift`, `WatchedMenu.swift`, `Messages.swift`, `TVModel.swift`
+- `Screens/StremioView.swift`, `StremioSettingsView.swift`, `Wallpaper.swift`, `Style.swift`, `AppleTV/Hub.swift`, `HomeOnTV.swift`, `TVPlayback.swift`, `PickerScreens.swift`, `AirTVForAppleTV.swift`
+- `shared/protocol.ts`, `streams.ts`, `tv/service/src/home.ts`, `hub.ts`, `main.ts`, `store.ts`, `tv/app/src/titles.ts`, `library.ts`
+
+### Test steps
+
+See `airtv-stream-providers-test.md`.
+
+### What has not run on a device
+
+All of it. The new layout on the iPhone and iPad has not been compiled or seen.
+
 ## The addons' own links, and stream filters (0.34, Apple TV 0.9, LG TV 0.15.0)
 
 ### What changed

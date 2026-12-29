@@ -33,6 +33,8 @@ struct StremioSettingsView: View {
                 }
             } header: {
                 Text("Your addons")
+            } footer: {
+                Text("Your main TV and the devices linked to it, or to your profile on it, have the same addons. Adding or removing one here does the same there.")
             }
         }
     }

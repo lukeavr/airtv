@@ -36,7 +36,6 @@ final class HomeOnTV {
     let livePosition = 0.0
     func setTrakt(_ tokens: TraktTokens?, clientID: String) {}
     /// Paired devices have the addons they use themselves. The ones added here stay here, as on an LG TV.
-    func addonsChanged() {}
     /// The iPad and the iPhone make the library that everything else follows.
     func libraryChanged() {}
 
@@ -60,7 +59,9 @@ final class HomeOnTV {
         case "trakt.set":
             if let given = TVModel.body(Message.TraktSet.self, data) { home.trakt.use(given) }
         case "stremio.set":
-            if let given = TVModel.body(Message.StremioSet.self, data) { home.stremio.take(given.addons) }
+            if let given = TVModel.body(Message.StremioSet.self, data) { sendAddons(home.stremio.mergeOld(given.addons), except: link) }
+        case "addons":
+            if let entries = TVModel.body(AddonList.Message.self, data)?.entries { receiveAddons(link, entries) }
         case "look.set":
             if let look = TVModel.body(Message.Look.self, data) { home.appearance.take(look) }
         case "online.set":
@@ -129,6 +130,7 @@ final class HomeOnTV {
         sendPositions(to: link)
         if home.app.upNext.read > 0 { hub.send(link, "upnext", home.app.upNext) }
         send(home.local.library.all, to: link)
+        send(home.stremio.shared, to: link)
     }
 
     // MARK: The local library
@@ -154,6 +156,29 @@ final class HomeOnTV {
             return entry
         })
         for other in links where other !== link { send(new, to: other) }
+    }
+
+    // MARK: Addons
+
+    /// Sends every device which addons were added here or removed.
+    func sendAddons(_ entries: [AddonEntry], except: HubLink? = nil) { for link in links where link !== except { send(entries, to: link) } }
+
+    private func send(_ entries: [AddonEntry], to link: HubLink) {
+        guard !entries.isEmpty else { return }
+        hub.send(link, "addons", AddonList.Message(entries: entries.map { entry in
+            var entry = entry
+            entry.changed -= link.offset
+            return entry
+        }))
+    }
+
+    private func receiveAddons(_ link: HubLink, _ entries: [AddonEntry]) {
+        let new = home.stremio.merge(entries.prefix(500).map { entry in
+            var entry = entry
+            entry.changed = min(entry.changed + link.offset, TVModel.now)
+            return entry
+        })
+        sendAddons(new, except: link)
     }
 
     // MARK: Positions

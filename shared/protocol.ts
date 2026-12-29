@@ -299,6 +299,20 @@ export interface LibraryPart {
   titles: Title[];
 }
 
+/**
+ * An addon that was added or removed, in the `addons` message, which goes both ways between a TV and the devices of a profile: everything after
+ * `welcome`, and then each change. For each addon, whatever was done last counts. A removed addon has only its `id`, a SHA-256 of the
+ * address, because an address can hold a key. `AddonList.swift` has the same rules.
+ */
+export interface AddonEntry {
+  id: string;
+  /** Milliseconds since 1970, on the clock of the iPad or iPhone, as with positions. */
+  changed: number;
+  removed?: boolean;
+  address?: string;
+  name?: string;
+}
+
 /** One Stremio addon as the TV gets it. Its address is kept in the TV's database and never logged. */
 export interface StremioAddon {
   address: string;

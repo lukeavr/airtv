@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 /// The Stremio addons the owner has added, and what they offer. Addresses are kept in the Keychain and sent to the TV.
@@ -9,10 +10,14 @@ final class StremioStore {
     static var shared: StremioStore { Homes.shared.current.stremio }
     @ObservationIgnored private let home: Home
 
+    /// The addons that were added or removed, which the main TV and its devices share.
+    private var list = AddonList()
     /// The addons, in the order they were added, as normalized addresses.
-    private(set) var addons: [String] = []
+    var addons: [String] { list.shown.compactMap(\.address) }
     /// The addon's own name once its manifest has answered.
-    private(set) var names: [String: String] = [:]
+    var names: [String: String] {
+        Dictionary(list.shown.compactMap { entry in entry.address.flatMap { address in entry.name.flatMap { $0.isEmpty ? nil : (address, $0) } } }) { first, _ in first }
+    }
     /// Why an addon did not answer, without its address.
     private(set) var problems: [String: String] = [:]
     /// Addons whose manifest is being fetched.
@@ -27,14 +32,13 @@ final class StremioStore {
     }
 
     /// True when at least one addon is configured.
-    var isReady: Bool { !addons.isEmpty }
+    var isReady: Bool { !list.order.isEmpty }
 
     init(_ home: Home) {
         self.home = home
         key = home.secret("stremio")
         let saved = Self.load(key)
-        addons = saved.addons
-        names = saved.names
+        list = AddonList(saved.addons.map { (Self.id($0), $0, saved.names[$0] ?? "") }, known: saved.entries ?? [], now: Self.now)
         sources = saved.sources ?? [:]
         filter = saved.filter ?? StreamFilter()
     }
@@ -47,13 +51,17 @@ final class StremioStore {
         var names: [String: String] = [:]
         var sources: [String: Source]? = nil
         var filter: StreamFilter? = nil
+        var entries: [AddonEntry]? = nil
     }
+
+    private static func id(_ address: String) -> String { SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined() }
+    private static var now: Double { (Date.now.timeIntervalSince1970 * 1000).rounded() }
 
     private static func load(_ key: String) -> Saved {
         guard let text = Keychain.text(key), let data = text.data(using: .utf8) else { return Saved(addons: []) }
         if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             let addons = saved.addons.compactMap { StremioRule.normalize($0) }.filter { !$0.isEmpty }
-            return Saved(addons: addons, names: saved.names.filter { addons.contains($0.key) }, sources: saved.sources, filter: saved.filter)
+            return Saved(addons: addons, names: saved.names.filter { addons.contains($0.key) }, sources: saved.sources, filter: saved.filter, entries: saved.entries)
         }
         // A list of addresses on its own, from before names were kept.
         let list = (try? JSONDecoder().decode([String].self, from: data)) ?? []
@@ -61,7 +69,7 @@ final class StremioStore {
     }
 
     private func save() {
-        let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names, sources: sources, filter: filter))).flatMap { String(data: $0, encoding: .utf8) }
+        let text = (try? JSONEncoder().encode(Saved(addons: addons, names: names, sources: sources, filter: filter, entries: list.all))).flatMap { String(data: $0, encoding: .utf8) }
         Keychain.set(text, for: key)
     }
 
@@ -154,16 +162,53 @@ final class StremioStore {
         take(source, for: id)
     }
 
-    #if os(tvOS)
-    /// The addons of a paired iPad or iPhone, which are the ones to use here too.
-    func take(_ given: [Message.StremioEntry]) {
-        let known = given.prefix(20).compactMap { entry in StremioRule.normalize(entry.address).map { (address: $0, name: entry.name) } }
-        addons = known.map(\.address)
-        names = Dictionary(known.filter { !$0.name.isEmpty }.map { ($0.address, $0.name) }) { first, _ in first }
-        problems = [:]
+    // MARK: Sharing the addons
+
+    /// What other devices have to know, also of the addons that were removed.
+    var shared: [AddonEntry] { list.all }
+
+    /// Takes in what another device knows, without sending anything. Returns what was new.
+    @discardableResult
+    func merge(_ entries: [AddonEntry]) -> [AddonEntry] {
+        let new = entries.filter { entry in
+            if !entry.isRemoved, let address = entry.address, StremioRule.normalize(address) == nil || Self.id(address) != entry.id { return false }
+            return list.put(entry)
+        }
+        guard !new.isEmpty else { return [] }
+        problems = problems.filter { addons.contains($0.key) }
         save()
+        return new
+    }
+
+    #if os(tvOS)
+    /// An app from before addons were shared sends its whole list. It cannot say what was removed, so its addons are only added.
+    func mergeOld(_ given: [Message.StremioEntry]) -> [AddonEntry] {
+        merge(given.prefix(20).compactMap { entry in
+            guard let address = StremioRule.normalize(entry.address), list.entries[Self.id(address)] == nil else { return nil }
+            return AddonEntry(id: Self.id(address), changed: AddonList.before, address: address, name: entry.name)
+        })
     }
     #endif
+
+    /// Adds addons from a file, as if they were added now, and tells the TV and through it the other devices. The addons are not asked first.
+    func restore(addons given: [(address: String, name: String)]) {
+        changed(given.compactMap { addon in
+            StremioRule.normalize(addon.address).flatMap { list.set(Self.id($0), address: $0, name: addon.name.isEmpty ? names[$0] ?? "" : addon.name, again: true, now: Self.now) }
+        })
+    }
+
+    /// Adds where videos came from. What is known here already stays as it is.
+    func restore(sources given: [String: Source]) {
+        sources.merge(given) { here, _ in here }
+        save()
+    }
+
+    /// Keeps a change that was made here, and tells the TV, which passes it on to the other devices.
+    private func changed(_ entries: [AddonEntry]) {
+        guard !entries.isEmpty else { return }
+        save()
+        home.tv.sendAddons(entries)
+    }
 
     /// Where a video that another device handed over came from.
     func take(_ source: Message.StreamSource, for file: FileID) {
@@ -190,21 +235,15 @@ final class StremioStore {
         if addons.contains(address) { return names[address] ?? "Stremio addon" }
         guard let addon = StremioAddon(address: address) else { throw StremioError.badUrl }
         let name = try await addon.manifest()
-        addons.append(address)
-        names[address] = name
         problems[address] = nil
-        save()
-        sync()
+        changed([list.set(Self.id(address), address: address, name: name, now: Self.now)].compactMap(\.self))
         return name
     }
 
     func remove(_ address: String) {
-        addons.removeAll { $0 == address }
-        names[address] = nil
         problems[address] = nil
         checking.remove(address)
-        save()
-        sync()
+        changed([list.set(Self.id(address), address: nil, name: nil, now: Self.now)].compactMap(\.self))
     }
 
     /// Asks the addon for its manifest again, to show its name or why it did not answer.
@@ -213,29 +252,24 @@ final class StremioStore {
         checking.insert(address)
         defer { checking.remove(address) }
         do {
-            names[address] = try await addon.manifest()
+            let name = try await addon.manifest()
             problems[address] = nil
-            save()
-            sync()
+            // It can have been removed while it was asked.
+            if addons.contains(address) { changed([list.set(Self.id(address), address: address, name: name, now: Self.now)].compactMap(\.self)) }
         } catch {
             problems[address] = (error as? StremioError)?.errorDescription ?? "This addon is not responding."
         }
     }
 
-    /// Forgets every addon. The TV is told, so that it forgets them too.
+    /// Forgets every addon on this device only. The TV and the other devices keep theirs.
     func clear() {
-        addons = []
-        names = [:]
+        list = AddonList()
         problems = [:]
         checking = []
         sources = [:]
         filter = StreamFilter()
         Keychain.set(nil as String?, for: key)
-        sync()
     }
-
-    /// Tells the TV, which keeps its own copy so that it works without this device.
-    private func sync() { home.tv.addonsChanged() }
 
     /// The stream's title without the addon's extra lines, if any.
     nonisolated static func describe(_ stream: StremioStream) -> String {
