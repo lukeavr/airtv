@@ -312,7 +312,7 @@ private struct OnCard: ViewModifier {
 }
 
 /// The top bar of a page over the wallpaper: clearer than a card, up to the top of the screen, behind the title and the buttons.
-private struct FrostedTopBar: ViewModifier {
+struct FrostedTopBar: ViewModifier {
     /// How far the frosting goes on below the system's bar, so that it does not end close under the title.
     static let extra: CGFloat = 8
 
