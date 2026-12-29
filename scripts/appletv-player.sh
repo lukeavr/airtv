@@ -33,6 +33,8 @@ for t in r["threads"]:
 print("BACKTRACE", json.dumps(r.get("lastExceptionBacktrace"))[:6000])
 P
 done
+# The note that AirTV keeps itself.
+cat "$(xcrun simctl get_app_container "$device" app.airtv.tv data)/Library/Caches/AirTV/crash.txt"
 kill $(jobs -p) 2> /dev/null
 if [ $found = 1 ]; then echo "AirTV closed"; exit 1; fi
 grep -qE 'position [1-9]' app.log || { echo "Nothing played"; exit 1; }
