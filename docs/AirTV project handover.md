@@ -17,7 +17,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.39 | Luke's test of 0.40 | 0.39 tested by Luke on 29 Dec 2026, no notes. 0.40 is a fix for Twitch streams that pause and go black on the iPad, not tried on a device |
+| iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
