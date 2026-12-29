@@ -10,6 +10,7 @@ When a video starts, the app asks the TV for the video's frame rate and HDR. It 
 
 - **Apple TV:** AVKit is always part of the app, and the build fails without it. If it were ever missing, the video plays without changing the TV.
 - **Apple TV:** if the app ever closes by itself, Settings shows **Last crash** the next time, with where it happened. A photo of that page is enough for a report. It holds no titles, links or keys.
+- **Apple TV:** 0.12 also has the Twitch changes of 0.40, below.
 - The iPhone, iPad and LG TV apps do not change.
 - **Builds:** `appletv.yml` builds only the Apple TV app, and `appletv-player.yml` plays a sample in a simulated Apple TV: chosen there, with subtitles, a pause and a skip, and handed over. Both use GitHub's usual Macs.
 
@@ -25,6 +26,32 @@ A170 and A171 in the functional spec.
 ### What has not run on a device
 
 All of it. A simulated Apple TV does not use the video chip, HDR or a real TV.
+
+## Twitch pauses on the iPad (0.40)
+
+### Cause
+
+Luke's report shows a stream that got nothing new for 20 seconds, with nothing left to play, and was then opened again. A test with a stand-in for Twitch gives the same picture when one request never gets an answer: the player waited up to 60 seconds for it, while only 5 seconds of video were ready. In the same test, a few seconds of refused requests, or a list without new parts, made the player take the stream as finished. Why a request to Twitch gets no answer on that connection is not known.
+
+### What changed
+
+- **iPhone, iPad and Apple TV:** a request for a live stream that gets no answer is given up after 4 seconds and made again. Refused requests are made again too, and a list without new parts no longer ends the stream.
+- **iPhone, iPad and Apple TV:** about 11 seconds of a live stream are kept ready instead of 5, so a short break is not seen. The picture is about 6 seconds further behind the live moment.
+- **iPhone, iPad and Apple TV:** if the stream still stops, it is opened again after 10 seconds instead of 20. The last picture is meant to stay on the screen, instead of black, and Twitch is asked for up to 30 seconds while the connection is away.
+- **Problem report:** says how long a live stream waited, and how many requests failed.
+- The version of the Apple TV app is not raised here. The LG TV app has another player and does not change.
+
+### Files
+
+- `Player/MPVCore.swift`, `Player/LiveSession.swift`, `Screens/LivePlayerView.swift`, `AppleTV/LiveScreen.swift`
+
+### Test steps
+
+A168 and A169 in the functional spec.
+
+### What has not run on a device
+
+All of it. The settings of the player were tested with mpv 0.37 on Linux, not with the app's own player.
 
 ## Notes on build 0.38 (0.39)
 

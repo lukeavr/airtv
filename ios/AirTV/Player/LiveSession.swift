@@ -16,6 +16,8 @@ final class LiveSession: Identifiable {
     private(set) var quality: TwitchQuality?
     /// Waiting for more of the stream for longer than half a second.
     private(set) var isWaiting = false
+    /// The stream stopped and is opened again. Its last picture stays on the screen until the new one is there.
+    private(set) var isReopening = false
     /// The TV has taken over.
     private(set) var isOnTV = false
     /// Why it failed, in one word for a paired device.
@@ -29,6 +31,10 @@ final class LiveSession: Identifiable {
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var openedAt = Date.now
     @ObservationIgnored private var waitingSince: Date?
+    /// When the player was last given a link.
+    @ObservationIgnored private var loadedAt = Date.now
+    /// How much of the stream had not arrived when the wait began.
+    @ObservationIgnored private var missedBefore = 0
     @ObservationIgnored private var pausedSince: Date?
     @ObservationIgnored private var reopenedAt: Date?
     @ObservationIgnored private var hasLeft = false
@@ -36,8 +42,11 @@ final class LiveSession: Identifiable {
     @ObservationIgnored private var isAsking = false
 
     private static let qualityKey = "twitchQuality"
-    /// Without anything new for this long, the stream is opened again.
-    private static let stuckAfter: TimeInterval = 20
+    /// Without anything new for this long, the stream is opened again. Opening it can take longer.
+    private static let stuckAfter: TimeInterval = 10
+    private static let opensWithin: TimeInterval = 20
+    /// How long to keep asking Twitch for a stream that was playing until now, while the connection is away.
+    private static let asksAgainFor: TimeInterval = 30
     /// After a longer pause the stream starts again at the live moment, because its old parts are gone.
     private static let longestPause: TimeInterval = 20
 
@@ -50,6 +59,7 @@ final class LiveSession: Identifiable {
     }
 
     var isPlaying: Bool { phase == .playing && player.isPlaying }
+    var showsPicture: Bool { phase == .playing || isReopening }
 
     // MARK: Opening and closing
 
@@ -88,15 +98,19 @@ final class LiveSession: Identifiable {
     }
 
     /// Opens the stream at the live moment.
-    func open() {
+    func open() { open(keepsPicture: false) }
+
+    private func open(keepsPicture: Bool) {
         work?.cancel()
-        player.stop()
+        // Stopping the player would take down the picture.
+        if !keepsPicture { player.stop() }
+        isReopening = keepsPicture
         isAsking = true
         phase = .opening
         (openedAt, waitingSince, pausedSince) = (.now, .now, nil)
         work = Task {
             do {
-                let found = try await TwitchStreams.qualities(of: channel)
+                let found = try await findQualities()
                 guard !Task.isCancelled else { return }
                 qualities = found
                 log("address after \(seconds(Date.now.timeIntervalSince(openedAt))), \(found.count) qualities")
@@ -111,6 +125,17 @@ final class LiveSession: Identifiable {
                 // It was live until now.
                 if failure == .offline, reopenedAt != nil { return end() }
                 fail(failure.text, reason: failure.reason, code: failure.code)
+            }
+        }
+    }
+
+    /// A new stream shows at once that Twitch did not answer. A stream that was playing gets more time, because the connection may come back.
+    private func findQualities() async throws -> [TwitchQuality] {
+        while true {
+            do {
+                return try await TwitchStreams.qualities(of: channel)
+            } catch TwitchFailure.noAnswer where isReopening && Date.now.timeIntervalSince(openedAt) < Self.asksAgainFor {
+                try await Task.sleep(for: .seconds(1))
             }
         }
     }
@@ -134,6 +159,7 @@ final class LiveSession: Identifiable {
     }
 
     private func load(_ quality: TwitchQuality) {
+        loadedAt = .now
         player.load(PlayerRequest(link: quality.link, position: 0, audioLanguages: "", subtitleLanguages: "", paused: startsPaused, isLive: true))
     }
 
@@ -190,20 +216,31 @@ final class LiveSession: Identifiable {
 
     private func check() {
         let state = player.state
-        if phase == .opening, state.startTime != nil {
+        // Until Twitch has answered, the player still has the stream that stopped.
+        if phase == .opening, !isAsking, state.startTime != nil {
             phase = .playing
+            isReopening = false
             log("started in \(seconds(Date.now.timeIntervalSince(openedAt))), \(quality?.name ?? ""), steps: \(state.steps.joined(separator: ", "))")
         }
         let waits = phase == .opening || (phase == .playing && state.buffering)
-        if !waits { waitingSince = nil } else if waitingSince == nil { waitingSince = .now }
+        if !waits {
+            if phase == .playing, isWaiting, let waitingSince, !state.paused {
+                log("waited \(seconds(Date.now.timeIntervalSince(waitingSince))) for more, \(state.missed - missedBefore) requests failed")
+            }
+            waitingSince = nil
+            missedBefore = state.missed
+        } else if waitingSince == nil {
+            waitingSince = .now
+        }
         let waited = waitingSince.map { Date.now.timeIntervalSince($0) } ?? 0
         if isWaiting != (waited > 0.5) { isWaiting = waited > 0.5 }
-        if phase == .opening || phase == .playing {
+        if !isAsking, phase == .opening || phase == .playing {
+            let since = Date.now.timeIntervalSince(loadedAt)
             if let failure = state.failure {
                 reopen(failure)
             } else if phase == .playing, state.ended {
                 reopen("ended")
-            } else if waited > Self.stuckAfter {
+            } else if min(waited, since) > (phase == .opening ? Self.opensWithin : Self.stuckAfter) {
                 reopen("stuck")
             }
         }
@@ -215,22 +252,24 @@ final class LiveSession: Identifiable {
     /// Asks Twitch again once. It then says whether the channel is still live.
     private func reopen(_ cause: String) {
         let state = player.state
-        log("opening again, \(cause), \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready, steps: \(state.steps.joined(separator: ", "))")
+        log("opening again, \(cause), \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready, \(state.missed) requests failed, steps: \(state.steps.joined(separator: ", "))")
         if let reopenedAt, Date.now.timeIntervalSince(reopenedAt) < 60 {
             return fail("This stream could not be played.", reason: "format", code: cause)
         }
         reopenedAt = .now
-        open()
+        open(keepsPicture: state.startTime != nil)
     }
 
     private func end() {
         logResult()
         player.stop()
+        isReopening = false
         phase = .ended
     }
 
     private func fail(_ text: String, reason: String, code: String) {
         player.stop()
+        isReopening = false
         failureReason = reason
         phase = .failed(text)
         log("failed, \(code)")
@@ -240,7 +279,7 @@ final class LiveSession: Identifiable {
         let state = player.state
         guard state.startTime != nil else { return }
         log("played \(state.height) lines at \(Int(state.rate.rounded())), decoder \(state.decoder), stalled \(seconds(state.stalled)), "
-            + "speed \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready")
+            + "speed \(Int(state.speed)) Mbit/s, \(Int(state.ahead)) s ready, \(state.missed) requests failed")
     }
 
     private func log(_ text: String) { EventLog.shared.add("Twitch: \(text)") }
