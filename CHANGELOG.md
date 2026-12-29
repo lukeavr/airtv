@@ -5,6 +5,7 @@
 ### What changed
 
 - **iPhone and iPad:** a YouTube video or live that plays on one shows on the others, with the bar, the remote, the volume buttons and the lock screen. It can move between them, and to YouTube's app on the TV.
+- **iPhone and iPad:** the remote for such a video has the **Quality** button too, when YouTube's page offers a choice.
 - **iPhone and iPad:** holding the TV button on YouTube's page also lists the other iPhones and iPads.
 - **iPhone and iPad:** the list of the remote's wide button should no longer flash. It was made anew every second, with each report from the device that plays.
 - **iPhone and iPad:** a video that starts on another device no longer stops YouTube's page here.
@@ -30,7 +31,6 @@ All of it. It has not been compiled with Apple's tools yet, because that needs a
 
 - **iPhone and iPad:** while YouTube plays on the TV, the volume buttons change the TV's volume, and the video shows in Control Centre and on the lock screen with its name, place, pause and skips. This works as for AirTV's own videos.
 - **iPhone and iPad:** AirTV stays connected to YouTube on the TV while the device is locked. When YouTube ends the connection or the network is away for a moment, AirTV connects again by itself.
-- **iPhone and iPad:** the remote for a YouTube video on another iPhone or iPad can choose the quality, when YouTube's page there offers a choice.
 - **iPhone and iPad:** the remote for YouTube on the TV can choose the quality, for a TV whose YouTube app says which ones it has. If the TV does not change it, AirTV says so.
 - **Apple TV and LG TV:** no change.
 

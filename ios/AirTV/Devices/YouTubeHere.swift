@@ -6,9 +6,8 @@ final class YouTubeHere {
     static let shared = YouTubeHere()
 
     private var place: YouTubePage.Place?
-    private var read = Date.distantPast
-    /// The qualities that the page offers for the video. Nil without a choice.
     private var quality: Message.Quality?
+    private var read = Date.distantPast
     private var asked = Date.distantPast
     private var isAsking = false
     /// The video that has played on the page. One that was only opened, or was stopped from another device, does not count.
@@ -45,9 +44,11 @@ final class YouTubeHere {
         (isAsking, asked) = (true, .now)
         Task {
             let new = await page.place()
-            let offered = new == nil ? nil : await page.qualities()
-            (isAsking, place, read) = (false, new, .now)
-            quality = offered.map { Message.Quality(names: $0.names, now: $0.now) }
+            let answered = Date.now
+            // Not every video has a choice.
+            let found = new == nil ? nil : await page.qualities()
+            quality = found.map { Message.Quality(names: $0.names, now: $0.now) }
+            (isAsking, place, read) = (false, new, answered)
             guard let new, !isStopping else { return }
             if new.isPlaying {
                 (played, playedAt) = (new.video, .now)
