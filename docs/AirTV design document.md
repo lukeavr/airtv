@@ -2,7 +2,7 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.8**
+**Version 15.9**
 
 AirTV lets you start a TorBox video on an iPad or iPhone, tap a TV icon, and carry on from the same spot on the TV. A video can also move between the iPad and the iPhone, and each can control what plays on the other. It is three apps: one for iOS and iPadOS, one for a rooted Dixon TV running webOS 22 (7.3.2), and one for an Apple TV 4K. They are kept in step with each other: see “Keeping the apps in sync”. It is for personal use and is installed directly, not through an app store.
 
@@ -214,9 +214,9 @@ AirTV uses Apple’s standard controls wherever possible, so it picks up the sys
 
 - **Glass is for controls only.** The bottom bar, search field, toolbars, player controls and TV picker use glass. File lists and video do not, which follows [Apple’s split between controls and content](https://liquidglassdesign.com/blog/ios-27-liquid-glass-changes).
 - **Lists and filters are frosted cards and capsules.** They sit on the background, so they are not glass.
-- **The background is plain or your wallpaper**, frosted a little behind the places, more behind Settings, and most behind opened pages and sheets. Over a dark wallpaper, text on the background is white. Cards are made just solid enough to read. The lists of streams and files are see-through: the page behind them shows, blurred, under half the frosting of the title bar.
+- **The background is plain or your wallpaper**, frosted a little behind the places, more behind Settings, and most behind opened pages and sheets. Over a dark wallpaper, text on the background is white. Cards are made just solid enough to read. The lists of streams and files have the clearer wallpaper of the places, so that they are more see-through than their title bar.
 - **The top bar has the system’s own buttons, with the title on the same line.** Over the wallpaper it gets the frosted background of the filters, on every page, which ends a little below the title. In the Library it ends half way between the title and Continue Watching. Titles are in line with the left of the content below them, and half way between the status bar and the end of the frosting. The top bar, the filters, and All, Movies and TV shows, have a little of the accent over their frosting. A title keeps its size and place while the page scrolls. No text on the wallpaper has a glow.
-- **Custom glass in two places.** The player’s controls use clear glass, grouped so that they move and merge as one. The bottom bar has a sliding disc that follows a finger and grows a little under it. The choices of More open on glass above it. Over a wallpaper, that glass takes the wallpaper’s colour and its text that of Continue Watching.
+- **Custom glass in three places.** The player’s controls use clear glass, grouped so that they move and merge as one. The bottom bar has a sliding disc that follows a finger and grows a little under it. The choices of More open on glass above it. Over a wallpaper, that glass takes the wallpaper’s colour and its text that of Continue Watching. The list that a filter opens is on glass too, because it floats over the page. It fades in below its filter, which does not move or change its shape.
 - **One accent everywhere.** It can match the wallpaper, or be amber, teal, blue, indigo, purple, pink, green or graphite. The app icon follows.
 - **A title brings its own background.** Its page is dark, and its picture fades into a frosted copy of itself. The remote uses the same picture. A setting turns this off.
 - **Your settings win.** Layouts must stay readable across the iOS 27 glass slider, and with Reduce Transparency, Increase Contrast, Reduce Motion and larger text.
@@ -436,6 +436,7 @@ Drafts are numbered 0.1, 0.2 and so on. Your approval makes the document 1.0, an
 
 | Version | Date | What changed | Reason | Decisions affected |
 | --- | --- | --- | --- | --- |
+| 15.9 | 29 Dec 2026 | The lists of streams and files have the wallpaper of the places, and the lists of filters fade in. | Your notes on build 0.37 | None |
 | 15.8 | 29 Dec 2026 | The bottom bar takes the colours of the wallpaper, pages end above it, and the lists of streams and files share one frosted look. | Your notes on build 0.36 | None |
 | 15.7 | 29 Dec 2026 | Page titles and filters have the colour of Continue Watching, and the iPhone’s title bar keeps its mode while scrolling. YouTube pauses in other places. | Your notes on build 0.35 | None |
 | 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs, with the followed live channels or an app of your choice. | Your notes on build 0.34 |

@@ -276,6 +276,8 @@ struct RootView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { barsHeight = $0 }
             }
         }
+        // Over the bottom bar too, so that a tap there first closes the list of a filter.
+        .filterLists()
         .alert("Stream over mobile data?", isPresented: asks) {
             Button("Allow") { navigation.answer(allow: true) }
             Button("Not now", role: .cancel) { navigation.answer(allow: false) }

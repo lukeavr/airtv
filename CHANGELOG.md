@@ -31,6 +31,29 @@
 
 All of it. How well this iPad plays 10-bit HEVC and 4K is the biggest unknown.
 
+## Notes on build 0.37 (0.38)
+
+### What changed
+
+- **iPhone and iPad:** the lists of streams and of TorBox files have the clear wallpaper of the Library behind them, with its cards and its frosted title bar. In 0.37 they were meant to show the page behind them, but iOS puts a solid layer under every large sheet, so the background came out pale and solid.
+- **iPhone and iPad:** the filters of those lists start 32 points below Close, so the frosting ends half way between the two. The list had ignored the margin that was to give half of that room. It belongs to the first row now.
+- **iPhone and iPad:** the list of a filter fades in below it. The system’s menu grew out of a drop of glass that squashed the filter. This is the same for the filters of the Library and Explore, and for Providers.
+- **iPhone and iPad:** the cross and the text of Clear are as close together as in the other filters.
+- **iPhone and iPad:** the number of TorBox files has the look and place of the number of streams.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/FilterList.swift` (new), `Filters.swift`, `Style.swift` (`PickerPage`, `PickerTop`), `Wallpaper.swift` (`pickerBackground`), `StremioView.swift`, `WatchedMenu.swift`, `ExploreView.swift`, `RootView.swift`, `Services/Appearance.swift`, `Core/AccentMatch.swift`
+
+### Test steps
+
+A161, A162, A164 and A165 in the functional spec.
+
+### What has not run on a device
+
+All of it.
+
 ## Notes on build 0.36 (0.37)
 
 ### What changed

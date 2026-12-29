@@ -71,36 +71,24 @@ struct StremioView: View {
         .onDisappear { work?.cancel() }
     }
 
-    /// Beside the cards and the filters.
-    private static let margin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16
-
     private func list(_ list: StreamList) -> some View {
         let filter = stremio.filter
         let rows = list.rows(filter)
         let problems = list.problems(filter)
         return List {
-            Section {
-                // One row, so that the list adds no space of its own between the filters and the number of streams.
-                VStack(alignment: .leading, spacing: 0) {
-                    StreamFilterBar(filter: Binding(get: { stremio.filter }, set: { (isTouched, stremio.filter) = (true, $0) }), list: list, margin: Self.margin)
-                    status(rows.count, list.waiting(filter))
-                        .padding(.top, FilterRoom.above(.subheadline))
-                        .padding(.leading, Self.margin + 16)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            PickerTop {
+                StreamFilterBar(filter: Binding(get: { stremio.filter }, set: { (isTouched, stremio.filter) = (true, $0) }), list: list, margin: FilterRoom.listMargin)
+                status(rows.count, list.waiting(filter))
+                    .padding(.top, FilterRoom.above(.subheadline))
+                    .padding(.leading, FilterRoom.listMargin + 16)
             }
-            .listSectionMargins(.vertical, 0)
-            // The whole width of the menu. The system rounds the corners of a section, which cut into the filter at its edge.
-            .listSectionMargins(.horizontal, 0)
             if !problems.isEmpty {
                 Section { ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }.cardRows() }
-                    .listSectionMargins(.horizontal, Self.margin)
+                    .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
             if let nothing = list.nothing(filter) {
                 Section { Label(nothing, systemImage: "play.slash").foregroundStyle(.secondary).cardRows() }
-                    .listSectionMargins(.horizontal, Self.margin)
+                    .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
             if !rows.isEmpty {
                 Section {
@@ -110,7 +98,7 @@ struct StremioView: View {
                     .cardRows()
                 }
                 .listSectionMargins(.top, 8)
-                .listSectionMargins(.horizontal, Self.margin)
+                .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
         }
     }
@@ -171,8 +159,8 @@ struct StremioView: View {
     private func addingView(_ stream: StremioStream) -> some View {
         if let failure {
             VStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary)
-                Text(failure).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Color.onBackground)
+                Text(failure).multilineTextAlignment(.center).foregroundStyle(Color.onBackground)
                 HStack {
                     Button("Try again") { choose(stream) }
                     Button("Close") { self.adding = nil }

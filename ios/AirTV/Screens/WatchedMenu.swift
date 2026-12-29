@@ -134,7 +134,10 @@ struct FilesView: View {
                 files(card, sorted(card.entries))
             } else {
                 ForEach(card.seasons, id: \.self) { season in
-                    files(card, sorted(card.entries.filter { $0.season == season }), in: season == 0 ? "Specials" : "Season \(season)")
+                    files(
+                        card, sorted(card.entries.filter { $0.season == season }), in: season == 0 ? "Specials" : "Season \(season)",
+                        isFirst: season == card.seasons.first
+                    )
                 }
             }
         }
@@ -142,13 +145,17 @@ struct FilesView: View {
 
     private func sorted(_ entries: [TitleCard.Entry]) -> [Video] { entries.map(\.video).sorted { Library.inOrder($0.title, $1.title) } }
 
-    private func files(_ card: TitleCard, _ videos: [Video], in season: String? = nil) -> some View {
-        Section {
-            ForEach(videos) { FileRow(card: card, video: $0, play: play) }.cardRows()
-        } header: {
+    @ViewBuilder private func files(_ card: TitleCard, _ videos: [Video], in season: String? = nil, isFirst: Bool = true) -> some View {
+        PickerTop(isFirst: isFirst) {
             Text([season, videos.count == 1 ? "1 file" : "\(videos.count) files"].compactMap { $0 }.joined(separator: ", "))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.onBackground)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, FilterRoom.listMargin + 16)
         }
+        Section { ForEach(videos) { FileRow(card: card, video: $0, play: play) }.cardRows() }
+            .listSectionMargins(.vertical, 8)
+            .listSectionMargins(.horizontal, FilterRoom.listMargin)
     }
 }
 

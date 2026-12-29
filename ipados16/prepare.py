@@ -25,8 +25,7 @@ PATCHES = [
     ("AirTV/Screens/Wallpaper.swift",
      "(covers ?? (UIDevice.current.userInterfaceIdiom == .phone))", "(covers ?? true)"),
     # A list keeps the margins of the system, because iPadOS 16 cannot change them. Ours would come on top of those.
-    ("AirTV/Screens/StremioView.swift",
-     "private static let margin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16", "private static let margin: CGFloat = 0"),
+    ("AirTV/Screens/Filters.swift", "static let listMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16", "static let listMargin: CGFloat = 0"),
     # The older name for the same thing.
     ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
     # For HDR, which the screens of these iPads do not have.
