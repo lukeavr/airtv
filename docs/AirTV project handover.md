@@ -20,6 +20,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 | iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
+| iPadOS 16 | 0.40 (12), run [52566085705](https://github.com/lukeavr/airtv/actions/runs/52566085705) | Check with the Apple TV | On 29 Dec 2026 Luke reported that 0.40 (12) is working on the first 12.9-inch iPad Pro. No separate result was reported for picture in picture or the close button. Using it with the Apple TV app is untested |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
@@ -55,6 +56,7 @@ Start one thread for each only when there is work for it.
 | Title bars and spacing | In `next` | Luke checks the look. Lowering iPad titles once froze Settings, so check that first |
 | Profiles, local library | Done, in 0.33 and later | Only if Luke reports a problem |
 | Apple TV port | Separate feedback is on hold at Luke's request | Wait for Luke; the app itself still gets every change |
+| iPadOS 16 port | `ipados16/`, made from the code in `ios/` | Read `ipados16/README.md`. Start its build by hand for each new version |
 | iOS 12 port | Test app 0.2 built | See below |
 
 ## iOS 12 port (first iPad Air, iOS 12.5.8)

@@ -1,5 +1,71 @@
 # Changelog
 
+## AirTV for iPadOS 16 (0.37 and later)
+
+### What changed
+
+- **New:** the whole app for iPads that stop at iPadOS 16, for the first 12.9-inch iPad Pro. It is not a separate app: `ipados16/prepare.py` makes it from the code in `ios/` each time it is built, so later changes come along. The code in `ios/` is not changed for it.
+- What came after iPadOS 16 is filled in under Apple's own names. Liquid Glass is a plain blur, and over a video a dark background. iPadOS decides the room above a list and between its sections.
+- Foreign titles are not translated on this iPad.
+- Views follow changes through [swift-perception](https://github.com/pointfreeco/swift-perception) 2.0.11 (MIT), because `@Observable` needs iOS 17.
+- It is built with Xcode 26, for which GitHub has more Macs. Start **iPadOS 16** under Actions for each new version. If the main app has moved on and a change no longer fits, `prepare.py` stops and names it.
+
+**After Luke's test of 0.37:** it works very well on the iPad Pro. The TV is not tested yet, and the Library and Explore stutter a little while scrolling. From 0.38 on, only in this app:
+
+- The touch and hold menu of a poster is made once the page stands still, one at a time. It goes through every episode of a show, for every poster that comes on screen.
+- Pictures are prepared one after another, behind everything else.
+- The tick on a watched poster has a plain border, without a blur of its own.
+- Cards and watch positions are found directly, instead of by going through the library.
+- The problem report says how many pictures came late while scrolling, by place. **The causes are found by reading the code, not measured.**
+
+**After Luke's test of 0.38:** scrolling was not better. The problem report shows about a third of the pictures coming late, on both pages, so the app itself was too busy.
+
+- The posters of the Library and Explore are now drawn by UIKit (`ipados16/Shims/Posters.swift`). SwiftUI built every card from nothing when it scrolled into view. Now a card that leaves the screen is used again, and only the rows near the screen have cards at all.
+- A poster is made in its own size with its corners cut off, away from the main thread, so that nothing is clipped while it moves.
+- The menu of a poster is made when a finger rests on it, not before.
+- All rows of the Library have the same height, with room for two lines of name.
+- The problem report also says how busy the app was while scrolling. Many late pictures with a low number would mean that drawing is the slow part.
+
+**Also from Luke's test of 0.38:**
+
+- The menus of the player (skip times, audio, subtitles and Play on) opened blank. They were there, in white on white: the player is dark in light mode too, but iPadOS 16 draws the popover itself in the mode of the device. They now have a dark background.
+- The buttons of the player often took several taps. Read from the code, not measured: only the small symbol took touches, and a tap beside it went to the video, which showed or hid the controls. The whole room of a button now takes touches, also in the live player, the remote and YouTube's controls. The first tap on the picture also shows the controls at once.
+- The picture in picture window opened empty. The sound goes on, it is the same from the Home Screen and with 1080p without HDR, and it does not open by itself on leaving AirTV. **The cause is not proven.** The video's layer is now that of its view, as in Apple's example, and the picture starts again once the window is open. The problem report says what iPadOS makes of it, on the lines that start with "Small window".
+
+**After Luke's test of 0.39:** scrolling is smooth. The picture in picture window still opened empty and did not open by itself, and closing the player still took several taps, playing or paused.
+
+- Picture in picture now uses the window that Apple has for video calls, which AirTV fills itself (`Shims/OwnSmallWindow.swift`). **It has no pause and skip buttons**; pause from Control Centre, or go back to AirTV. Why iPadOS's own kind stays empty is not known. To try that one again, now made once the video is on the screen, touch and hold the picture in picture button.
+- The button that closes the player is made by UIKit. It pauses the video at once and closes the player directly, and a tap just beside it counts too. The problem report says when it was tapped and how long closing took.
+- The menus of the player are dark whatever the mode.
+- The rows of Folders make their touch and hold menu once the page stands still, as the posters did. The report for 0.39 showed most late pictures there.
+
+**After Luke's test of 0.39 (11):** AirTV closed as soon as a video opened. Which of the two new parts did it is not known: the small window or the button that closes the player.
+
+- The button takes its touches in another way, and the small window is only offered while a video plays.
+- If AirTV closes right after the small window is offered, the next start leaves that window out, so that videos play. The picture in picture button then opens iPadOS's own kind.
+- The problem report says why AirTV closed by itself, on a line that starts with "AirTV closed by itself".
+
+### Files
+
+- New: `ipados16/`, `.github/workflows/ipados16.yml`
+
+### Test steps
+
+1. Install it and add the TorBox key, or import the settings file from another device.
+2. Go through every place in the bottom bar, with and without a wallpaper, in light and dark mode. Check that titles, filters and the last row of each page can be read and tapped.
+3. Open a movie and a show, mark an episode as watched and go back. The mark shows at once, on the page and in the library.
+4. Play H.264 1080p, HEVC 8-bit, HEVC 10-bit and 4K, about 2 minutes each. Note which stutter or stay black.
+5. During a video: skip, scrub, change audio and subtitles, swipe for volume and brightness, and use picture in picture.
+6. Open the stream list of a title and play a stream.
+7. Play something on the TV, use the remote, and bring it back to the iPad.
+8. Open YouTube and Twitch, and play one of each.
+9. Leave AirTV during a video, lock the iPad, and come back.
+10. Share the problem report from Settings.
+
+### What has not run on a device
+
+Playing to and controlling a TV, and the smoother scrolling. Luke has not said how each video format plays.
+
 ## Twitch pauses on the iPad (0.40)
 
 ### Cause
