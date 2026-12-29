@@ -1,34 +1,39 @@
-# A throwaway test app for the first iPad Air on iOS 12. It answers what a real port could do there.
-# Xcode 27 refuses iOS 12, so this one is built with Xcode 16.4.
-name: AirTVTest
+# AirTV for the first iPad Air and other devices that stay on iOS 12. Xcode 27 refuses iOS 12, so this one is built with Xcode 16.4.
+# `prepare.py` makes Shared/ first.
+name: AirTV12
 options:
   bundleIdPrefix: app.airtv
   deploymentTarget:
     iOS: "12.2"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
 targets:
-  AirTVTest:
+  AirTV12:
     type: application
     platform: iOS
-    sources: [App, Link, Video, Engine]
+    sources: [AirTV, Shared, Shims, Link, Video, Engine]
     dependencies:
       - framework: Vendor/MobileVLCKit.framework
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.test12
-        PRODUCT_NAME: AirTVTest
-        MARKETING_VERSION: "0.3"
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios12
+        PRODUCT_NAME: AirTV12
+        MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: Engine/EngineFixes.h
-        ARCHS: arm64
-        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      configs:
+        Release:
+          ARCHS: arm64
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: AirTV Test
+        CFBundleDisplayName: AirTV
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchStoryboardName: LaunchScreen
@@ -38,5 +43,33 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIBackgroundModes: [audio]
-        NSLocalNetworkUsageDescription: AirTV Test connects to your TV on your home network.
+        UIViewControllerBasedStatusBarAppearance: true
+        # Lets a file with settings that comes by AirDrop open in AirTV.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: AirTV settings
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+        LSSupportsOpeningDocumentsInPlace: false
+        NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.
         NSBonjourServices: [_airtv._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  ScreenTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ScreenTests]
+    dependencies:
+      - target: AirTV12
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios12.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  AirTV12:
+    build:
+      targets:
+        AirTV12: all
+        ScreenTests: [test]
+    test:
+      targets: [ScreenTests]

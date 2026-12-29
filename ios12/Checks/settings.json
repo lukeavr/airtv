@@ -1,0 +1,11 @@
+{
+  "airTV" : { "version" : 1 },
+  "keys" : { "torBox" : "sample-box-pass", "theMovieDatabase" : "sample" },
+  "settings" : { "audioLanguage" : "en", "subtitleLanguage" : "", "sort" : "name" },
+  "appearance" : { "accent" : "teal" },
+  "localLibrary" : [],
+  "continueWatching" : [
+    { "file" : "torrent:3:0", "title" : "The Quiet Harbour", "folder" : "The Quiet Harbour", "position" : 100, "duration" : 300, "watched" : false, "changed" : 1760000000000, "device" : "Other iPad" },
+    { "file" : "torrent:1:0", "title" : "Tide Pools", "folder" : "Tide Pools", "position" : 0, "duration" : 300, "watched" : true, "changed" : 1750000000000, "device" : "Other iPad" }
+  ]
+}

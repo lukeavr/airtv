@@ -35,6 +35,21 @@ enum Matroska {
         }
     }
 
+    /// A sound or subtitle track, with its codec under the name that the TV uses.
+    struct Stream: Equatable {
+        var codec: String
+        var language: String
+        var name: String
+    }
+
+    struct Contents {
+        var video: Track?
+        var audio: [Stream] = []
+        var subtitles: [Stream] = []
+        /// Seconds, or 0 when the file does not say.
+        var duration = 0.0
+    }
+
     struct Picture {
         /// In the file's own steps, which are nearly always milliseconds.
         var time: Int
@@ -43,22 +58,38 @@ enum Matroska {
     }
 
     /// The video track, from the first part of a file.
-    static func track(in head: Data) -> Track? {
+    static func track(in head: Data) -> Track? { contents(of: head)?.video }
+
+    /// Everything that the first part of a file says about its tracks. Nil for another kind of file.
+    static func contents(of head: Data) -> Contents? {
         guard head.starts(with: [0x1A, 0x45, 0xDF, 0xA3]) else { return nil }
         var tracks: [Track] = []
-        var isVideo: [Bool] = []
-        walk(head, from: 0, into: [0x1853_8067, 0x1654_AE6B, 0xAE, 0xE0, 0x6D80, 0x6240, 0x5034, 0x55B0, 0x41E4]) { id, place in
+        // 1 is video, 2 is sound and 17 is subtitles.
+        var kinds: [Int] = []
+        // A track without a language is in English, says the format.
+        var streams: [Stream] = []
+        var (step, length) = (1_000_000.0, 0.0)
+        walk(head, from: 0, into: [0x1853_8067, 0x1549_A966, 0x1654_AE6B, 0xAE, 0xE0, 0x6D80, 0x6240, 0x5034, 0x55B0, 0x41E4]) { id, place in
             if id == 0xAE {
                 tracks.append(Track())
-                isVideo.append(false)
+                kinds.append(0)
+                streams.append(Stream(codec: "", language: "eng", name: ""))
             }
             // The first cluster ends the part that describes the file.
             guard id != 0x1F43_B675 else { return false }
+            if id == 0x2AD7B1 { step = Double(number(head, place)) }
+            if id == 0x4489 { length = decimal(head, place) }
             guard let last = tracks.indices.last else { return true }
             switch id {
+            case 0x22B59C: streams[last].language = text(head, place)
+            // The newer way to say it, such as pt-BR.
+            case 0x22B59D: streams[last].language = text(head, place)
+            case 0x536E: streams[last].name = text(head, place)
             case 0xD7: tracks[last].number = number(head, place)
-            case 0x83: isVideo[last] = number(head, place) == 1
-            case 0x86: tracks[last].codec = String(decoding: head[place], as: UTF8.self).trimmingCharacters(in: ["\0"])
+            case 0x83: kinds[last] = number(head, place)
+            case 0x86:
+                tracks[last].codec = text(head, place)
+                streams[last].codec = codec(tracks[last].codec)
             case 0x63A2: tracks[last].settings = Data(head[place])
             case 0xB0: tracks[last].width = number(head, place)
             case 0xBA: tracks[last].height = number(head, place)
@@ -70,7 +101,34 @@ enum Matroska {
             }
             return true
         }
-        return zip(tracks, isVideo).first { $0.1 }?.0
+        return Contents(
+            video: zip(tracks, kinds).first { $0.1 == 1 }?.0, audio: zip(streams, kinds).filter { $0.1 == 2 }.map { $0.0 },
+            subtitles: zip(streams, kinds).filter { $0.1 == 17 }.map { $0.0 }, duration: length * step / 1_000_000_000
+        )
+    }
+
+    private static let codecs = [
+        "A_AAC": "aac", "A_AC3": "ac3", "A_EAC3": "eac3", "A_DTS": "dts", "A_TRUEHD": "truehd", "A_MLP": "mlp", "A_FLAC": "flac", "A_OPUS": "opus",
+        "A_VORBIS": "vorbis", "A_MPEG/L3": "mp3", "A_MPEG/L2": "mp2", "A_PCM/INT/LIT": "pcm_s16le", "S_TEXT/UTF8": "subrip", "S_TEXT/ASCII": "subrip",
+        "S_TEXT/ASS": "ass", "S_TEXT/SSA": "ass", "S_ASS": "ass", "S_SSA": "ass", "S_TEXT/WEBVTT": "webvtt", "S_HDMV/PGS": "hdmv_pgs_subtitle",
+        "S_VOBSUB": "dvd_subtitle", "S_DVBSUB": "dvb_subtitle",
+    ]
+
+    /// What the players call it. A name can have more after a slash, such as `A_AAC/MPEG4/LC`.
+    private static func codec(_ name: String) -> String {
+        if let known = codecs[name] { return known }
+        let start = String(name.prefix { $0 != "/" })
+        return codecs[start] ?? name.lowercased()
+    }
+
+    private static func text(_ data: Data, _ place: Range<Int>) -> String {
+        String(decoding: data[place], as: UTF8.self).trimmingCharacters(in: ["\0"])
+    }
+
+    /// A number with decimals, in 4 or 8 bytes.
+    private static func decimal(_ data: Data, _ place: Range<Int>) -> Double {
+        let bits = data[place].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        return place.count == 4 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) : place.count == 8 ? Double(bitPattern: bits) : 0
     }
 
     /// Every whole picture of one track in a piece from anywhere in a file, in decoding order.

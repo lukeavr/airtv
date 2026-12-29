@@ -23,9 +23,7 @@ final class TVSession {
                 link.onClose = { [weak self, weak link] reason in
                     guard let self = self, self.link === link else { return }
                     self.link = nil
-                    let all = self.waiting.values
-                    self.waiting = [:]
-                    all.forEach { $0(.failure(.closed)) }
+                    self.fail()
                     self.onClose(reason)
                 }
                 done(.success(()))
@@ -38,8 +36,18 @@ final class TVSession {
         }
     }
 
+    /// Closed by hand, so `onClose` is not called.
     func close() {
-        link?.close()
+        let old = link
+        link = nil
+        fail()
+        old?.close()
+    }
+
+    private func fail() {
+        let all = waiting.values
+        waiting = [:]
+        all.forEach { $0(.failure(.closed)) }
     }
 
     func send(_ type: String, _ body: [String: Any] = [:], id: String = UUID().uuidString) {

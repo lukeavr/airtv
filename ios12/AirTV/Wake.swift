@@ -56,8 +56,8 @@ enum Wake {
     }
 
     /// Whether anything answers at LG's own port.
-    static func answers(_ host: String, done: @escaping (Bool) -> Void) {
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: 3001, using: .tcp)
+    static func answers(_ host: String, port: Int = 3001, done: @escaping (Bool) -> Void) {
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: UInt16(clamping: port)) ?? 3001, using: .tcp)
         var finished = false
         func finish(_ result: Bool) {
             guard !finished else { return }
@@ -81,13 +81,19 @@ enum Wake {
 final class TVFinder: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
     private let browser = NetServiceBrowser()
     private var services: [NetService] = []
-    private var found: (String, String, Int, Double) -> Void = { _, _, _, _ in }
-    private var began = Date()
+    private var found: (Found) -> Void = { _ in }
 
-    /// Calls `found` with the name, address, port and seconds for each TV.
-    func start(found: @escaping (String, String, Int, Double) -> Void) {
+    struct Found {
+        var name: String
+        var host: String
+        var port: Int
+        /// `appletv` for an Apple TV.
+        var kind: String?
+    }
+
+    /// Calls `found` for each TV.
+    func start(found: @escaping (Found) -> Void) {
         self.found = found
-        began = Date()
         browser.delegate = self
         browser.searchForServices(ofType: "_airtv._tcp.", inDomain: "")
     }
@@ -96,7 +102,7 @@ final class TVFinder: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
         browser.stop()
         services.forEach { $0.stop() }
         services = []
-        found = { _, _, _, _ in }
+        found = { _ in }
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
@@ -115,7 +121,8 @@ final class TVFinder: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
                 return inet_ntop(AF_INET, &address, &name, socklen_t(INET_ADDRSTRLEN)).map { String(cString: $0) }
             }
             guard let host = text else { continue }
-            return found(service.name, host, service.port, Date().timeIntervalSince(began))
+            let details = service.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
+            return found(Found(name: service.name, host: host, port: service.port, kind: details["kind"].flatMap { String(data: $0, encoding: .utf8) }))
         }
     }
 }

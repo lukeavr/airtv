@@ -1,6 +1,6 @@
-name: iOS 12 test
+name: iOS 12
 
-# The test app for the first iPad Air. Xcode 27 refuses iOS 12, so this one uses Xcode 16.4.
+# AirTV for the first iPad Air. Xcode 27 refuses iOS 12, so this one uses Xcode 16.4.
 on:
   push:
     branches: ["**"]
@@ -34,11 +34,8 @@ jobs:
           ios12/Checks/matroska.sh "$RUNNER_TEMP/matroska" "$RUNNER_TEMP/samples"
       - name: Test the change to VLC's picture code
         run: cc -Wall -Werror -Iios12/Engine -o "$RUNNER_TEMP/shader" ios12/Engine/Shader.c ios12/Checks/shader.c && "$RUNNER_TEMP/shader"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: samples
-          path: ${{ runner.temp }}/samples
-          retention-days: 1
+      - name: Test the library, the import and the export
+        run: ios12/Checks/logic.sh
 
   build:
     needs: check
@@ -96,10 +93,11 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
+          python3 -I prepare.py
           which xcodegen || brew install xcodegen
           xcodegen generate
           defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
-          xcodebuild build -project AirTVTest.xcodeproj -scheme AirTVTest -configuration Release \
+          xcodebuild build -project AirTV12.xcodeproj -scheme AirTV12 -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             | tee build.log | grep -E 'error:|warning: .*(iOS|deployment)|BUILD'
@@ -107,7 +105,7 @@ jobs:
       - name: Check that it can open on iOS 12
         working-directory: ios12
         run: |
-          app=build/Build/Products/Release-iphoneos/AirTVTest.app
+          app=build/Build/Products/Release-iphoneos/AirTV12.app
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist"
           find "$app" -type f | while read -r file; do
             file "$file" | grep -q Mach-O || continue
@@ -122,14 +120,14 @@ jobs:
         working-directory: ios12
         run: |
           mkdir -p ipa/Payload
-          cp -R build/Build/Products/Release-iphoneos/AirTVTest.app ipa/Payload/
-          (cd ipa && zip -qry ../AirTVTest.ipa Payload)
-          ls -lh AirTVTest.ipa
+          cp -R build/Build/Products/Release-iphoneos/AirTV12.app ipa/Payload/
+          (cd ipa && zip -qry ../AirTV-iOS12.ipa Payload)
+          ls -lh AirTV-iOS12.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AirTVTest-ipa-${{ matrix.mac }}
-          path: ios12/AirTVTest.ipa
+          name: AirTV-iOS12-ipa-${{ matrix.mac }}
+          path: ios12/AirTV-iOS12.ipa
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
@@ -139,7 +137,7 @@ jobs:
           path: |
             ios12/build.log
             ios12/libraries.txt
-            ios12/build/Build/Products/Release-iphoneos/AirTVTest.app.dSYM
+            ios12/build/Build/Products/Release-iphoneos/AirTV12.app.dSYM
 
       # The app's own connection code, on this Mac, against the TV service.
       - name: Check the connection to the TV
@@ -150,14 +148,30 @@ jobs:
           (cd tv && npm ci && npm run build)
           node tv/test/connection.mjs "$RUNNER_TEMP/check"
 
-      # The same decoding code as in the app, on this Mac.
-      - uses: actions/download-artifact@v4
-        if: always()
+  # Uses the app on a simulated iPad, with stand-ins for TorBox, The Movie Database and the TV. Simulated devices often hang GitHub's Macs, so this
+  # only runs when it is asked for, by hand or with [screens] in the commit message.
+  screens:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      VLC: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.0-20260922-1512.tar.xz
+      VLC_SHA256: c649c4c47bd065b3a5511746361b5a9066a34033f2df9cbc9454409c0f363b52
+      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: engine
         with:
-          name: samples
-          path: samples
-      - name: Check the test of Apple's decoder
-        if: always()
+          path: ios12/Vendor
+          key: vlckit-3.7.4-simulator
+      - if: steps.engine.outputs.cache-hit != 'true'
         run: |
-          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/speed" ios12/Video/*.swift ios12/Checks/speed.swift
-          for name in 8 10 h264; do "$RUNNER_TEMP/speed" "samples/$name.mkv"; done
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vlc.tar.xz" "$VLC"
+          echo "$VLC_SHA256  $RUNNER_TEMP/vlc.tar.xz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/vlc" ios12/Vendor
+          tar -xf "$RUNNER_TEMP/vlc.tar.xz" -C "$RUNNER_TEMP/vlc"
+          mv "$(find "$RUNNER_TEMP/vlc" -path '*simulator/MobileVLCKit.framework' -type d)" ios12/Vendor/
+      - run: ios12/Checks/screens.sh

@@ -26,4 +26,12 @@ done
 for wanted in "pq 16" "hlg 18"; do
   [ "$("$1" "$work/${wanted% *}.mkv" | head -1 | awk '{ print $NF }')" = "${wanted#* }" ] || { echo "FAILED: wrong brightness for $wanted"; exit 1; }
 done
+
+# The sound and subtitles, in their order, with their languages and names.
+printf '1\n00:00:01,000 --> 00:00:02,000\nHello\n' > "$work/a.srt"
+ffmpeg -v error -y -f lavfi -i testsrc2=s=320x180:r=24 -f lavfi -i sine -f lavfi -i sine -i "$work/a.srt" -i "$work/a.srt" -t 6 \
+  -map 0 -map 1 -map 2 -map 3 -map 4 -c:v libx264 -c:a:0 ac3 -c:a:1 aac -c:s:0 srt -c:s:1 ass \
+  -metadata:s:a:0 language=eng -metadata:s:a:0 title=Main -metadata:s:a:1 language=fre -metadata:s:s:0 language=ger -metadata:s:s:1 language=eng -metadata:s:s:1 title=Signs "$work/streams.mkv"
+"$1" "$work/streams.mkv" streams | sed 's/ *$//' > "$work/found"
+printf '6\nac3 eng Main\naac fre\nsubrip ger\nass eng Signs\n' | diff "$work/found" - || { echo "FAILED: the list of sound and subtitles is wrong"; exit 1; }
 echo PASSED

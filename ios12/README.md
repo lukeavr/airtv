@@ -1,26 +1,42 @@
-# iOS 12 test app
+# AirTV for iOS 12
 
-A small, throwaway app for the first iPad Air on iOS 12.5.8. It shows whether that iPad can play the videos, reach the TV and wake it, before AirTV itself is ported. It shares no code with `ios`, because that needs iOS 27.
+AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` needs iOS 27, so the screens and the player are written again here, in UIKit and with VLC as the engine. The rules are shared: how files become titles, what counts as watched, what goes to the TV, and the settings file.
 
-- `App`: the screens and tests, in UIKit. `Link`: the connection to the TV, without anything newer than iOS 12.
-- `Video`: reads MKV files and their HDR details, and times Apple's own decoder.
+- `prepare.py` copies those rules from `ios/AirTV` to `Shared/` and changes what iOS 12 does not have. `Shared/` is not in git. When a change in `ios` no longer fits, `prepare.py` stops and says where. Run it before anything else here.
+- `Shims`: small replacements for what later versions of iOS do by themselves.
+- `AirTV`: the app. `Model` has the library and what was watched, `Titles` the movies and shows, `TV` and `LG` the TV. The rest are screens. Nothing waits for the network on the main thread: see `Work` in `Basics.swift`.
+- `Link`: the connection to the TV. `Video`: reads what an MKV file holds.
 - `Engine`: two changes to VLC while the app runs. Its own file stays as VideoLAN made it, so both must be checked when the VLC version changes. The build does that.
-- `Checks`: tests of `Link` and `Video` on Linux and on a Mac.
-- Built by `.github/workflows/ios12.yml` with Xcode 16.4, the video engine being VLC's MobileVLCKit 3.7.4 from VideoLAN. It holds FFmpeg 8.1, which has fast HEVC code for this iPad's kind of chip. Version 3.6.0 held FFmpeg 4.4, which has little.
-- The report holds no titles, file names, links, keys or addresses.
+- `Checks`: tests. `logic.sh` runs the stores on Linux with made-up videos. `screens.sh` uses the whole app on a simulated iPad with a simulated TV, only when a commit message has `[screens]` or the workflow is started by hand.
+- Built by `.github/workflows/ios12.yml` with Xcode 16.4, and VLC's MobileVLCKit 3.7.4 from VideoLAN.
+- The problem report holds no titles, file names, links, keys or addresses.
 
 ## Changes
 
-### 0.3 (29 December 2026)
+### 1.0 (29 December 2026)
 
-Not yet tried on the iPad.
+The first version of AirTV itself for iOS 12, in place of the test app, whose code is in git before this change. Not yet tried on the iPad.
+
+- Library with posters, Continue Watching, sorting, filters and search. Title pages with seasons, episodes, files and watched marks. Folders.
+- Plays with the engine that the test app proved: Apple's decoder inside VLC, and HDR converted. Sound, subtitles (also separate SRT files), resuming, and the next episode. 4K HEVC gives a warning that offers the TV, and can be played here anyway.
+- The TV: pairing, profiles, waking it by its network address, handing videos over in both directions, a remote, and watch history in both directions.
+- Import and export of the main app's settings file, also by AirDrop. Addons, Trakt and online services in it are kept for later and exported again.
+- Not there yet: Explore, Trakt on the iPad itself, Stremio addons, subtitles from the internet on the iPad, skip buttons, switching on an Apple TV, YouTube, Twitch, and wallpapers.
+
+### Results of test app 0.3 (first iPad Air, iOS 12.5.8)
+
+- HEVC 1080p in 8 and 10 bits, and H.264 1080p: smooth, every picture shown for 4 minutes, at 110 to 150 MB of memory. Late pictures only just after a skip.
+- HDR10 at 1080p is converted, and its colors look right.
+- 4K HEVC HDR: the warning shows. Played here anyway, there was no picture (283 shown, 292 lost). Apple's decoder reaches 0.56 times the speed needed. Such videos are meant for the TV.
+
+### Test app 0.3 (29 December 2026)
 
 - **HEVC plays through Apple's decoder, inside VLC.** VLC asks whether the chip can decode HEVC and skips Apple's decoder if not. The app answers yes, because on iOS 12 that decoder also works without the chip. VLC's own decoder is still there to compare with.
 - **HDR colors are converted for an ordinary screen.** VLC does not do this well here, for a reason not yet known. The app puts its own conversion in the code that VLC gives the graphics chip, in place of any that VLC has. Subtitles are left alone. The app reads from an MKV file whether it is HDR; for other files it goes by the name.
 - 10-bit HEVC no longer gives a warning. 4K HEVC, 10-bit H.264 and Dolby Vision profile 5 do.
 - "Faster decoding" is gone.
 
-### Results of 0.2 (first iPad Air, iOS 12.5.8)
+### Results of test app 0.2 (first iPad Air, iOS 12.5.8)
 
 | Video | VLC's decoder | Apple's decoder, against the speed needed |
 | --- | --- | --- |
