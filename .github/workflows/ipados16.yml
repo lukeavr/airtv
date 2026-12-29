@@ -27,13 +27,19 @@ jobs:
 
   build:
     needs: prepare
-    runs-on: xcode-27
+    # GitHub is often short of Macs with Xcode 27, so another kind is asked for too. Either one's app will do.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [xcode-27, macos-26]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Create the project
         run: |
+          xcodebuild -version
           python3 ipados16/prepare.py
           which xcodegen || brew install xcodegen
           cd ipados16/build
@@ -46,7 +52,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           path: ipados16/build/packages
-          key: ipados16-packages-${{ hashFiles('ipados16/prepare.py', 'ios/VideoEngine/Package.swift') }}
+          key: ipados16-packages-${{ matrix.mac }}-${{ hashFiles('ipados16/prepare.py', 'ios/VideoEngine/Package.swift') }}
 
       - name: Build
         if: ${{ !cancelled() }}
@@ -76,18 +82,18 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AirTV-iPadOS16-ipa
+          name: AirTV-iPadOS16-ipa-${{ matrix.mac }}
           path: ipados16/build/AirTV-iPadOS16.ipa
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
-          name: symbols-iPadOS16
+          name: symbols-iPadOS16-${{ matrix.mac }}
           path: ipados16/build/derived/Build/Products/Release-iphoneos/AirTV.app.dSYM
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: build-log-iPadOS16
+          name: build-log-iPadOS16-${{ matrix.mac }}
           path: ipados16/build/build.log

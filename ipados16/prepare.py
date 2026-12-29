@@ -133,7 +133,7 @@ def project():
     text = text[:text.index("  # The Apple TV app.")]
     for old, new in [
         ('    iOS: "27.0"\n    tvOS: "26.0"\n', f'    iOS: "{TARGET}"\n'),
-        ("packages:\n", "packages:\n  Perception:\n    url: https://github.com/pointfreeco/swift-perception\n    exactVersion: 2.0.12\n"),
+        ("packages:\n", "packages:\n  Perception:\n    url: https://github.com/pointfreeco/swift-perception\n    exactVersion: 2.0.11\n"),
         ("      - AirTV\n", "      - AirTV\n      - Shims\n"),
         ("      - package: VideoEngine\n", "      - package: VideoEngine\n      - package: Perception\n"),
     ]:
