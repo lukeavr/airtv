@@ -42,7 +42,7 @@ All of it. The page's scripts ran in a browser against a copy of the player, not
 
 All of it.
 
-## YouTube between iPhones and iPads (for the next build)
+## YouTube between iPhones and iPads (0.35)
 
 ### What changed
 
@@ -67,7 +67,7 @@ A140 to A143 in the functional spec.
 
 All of it. It has not been compiled with Apple's tools yet, because that needs a Mac build.
 
-## Volume buttons, lock screen and quality for YouTube on the TV (for the next build)
+## Volume buttons, lock screen and quality for YouTube on the TV (0.35)
 
 ### What changed
 
@@ -89,7 +89,7 @@ See `airtv-youtube-test.md`, version 2.5, step 4.
 
 All of it. iOS decides which video Control Centre shows, so it could still show the paused video of YouTube's page. YouTube does not document the message that sets the quality, so a TV can ignore it.
 
-## The quality of a live channel on the remote (all apps, next version)
+## The quality of a live channel on the remote (0.35, Apple TV 0.10, LG TV 0.16.0)
 
 ### What changed
 
@@ -117,7 +117,7 @@ All of it. iOS decides which video Control Centre shows, so it could still show 
 
 All of it. The LG TV app has passed its tests on a computer with a stand-in for Twitch. Whether the LG TV plays one quality by itself as well as the whole list is not known yet. The new menu on the iPhone and iPad has not been compiled yet, because that needs a Mac build.
 
-## Export and import of settings (also in 0.35)
+## Export and import of settings (0.35)
 
 ### What changed
 
