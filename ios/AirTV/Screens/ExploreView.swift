@@ -55,15 +55,9 @@ struct ExploreView: View {
             .buttonStyle(CapsuleButton())
             .accessibilityHint("Browse with filters")
         }
-        Menu {
-            ForEach(Provider.all) { provider in
-                Button(provider.name) { navigation.path.append(.explore(.browse(.init(kind: .show, provider: provider.id)))) }
-            }
-        } label: {
-            Label("Providers", systemImage: "play.rectangle.on.rectangle").frame(minHeight: 32)
-        }
-        .menuStyle(.button)
-        .buttonStyle(CapsuleButton())
+        CapsuleMenu(text: "Providers", symbol: "play.rectangle.on.rectangle", isOn: false, choices: Provider.all.map { provider in
+            FilterChoice(name: provider.name) { navigation.path.append(.explore(.browse(.init(kind: .show, provider: provider.id)))) }
+        })
         .accessibilityHint("Browse what a service such as Netflix or the BBC has")
     }
 

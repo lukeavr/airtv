@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.8 (1.0 approved)**
+**Version 15.9 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.8 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.9 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -514,7 +514,8 @@ iPhones and iPads that are linked to the same profile on the same TV see what pl
 - **Bottom bar.** A tap or a drag moves the disc to a place. Letting go selects it. A tap on More opens its choices, and a tap beside them closes them. When a drag reaches More the choices open too, and the same finger can move up onto one: letting go there opens it, letting go on More leaves the choices open, and letting go above them chooses nothing. The choices are rows of 50 points in the order Recently added, Folders, Settings, with Continue Watching before them while YouTube or Twitch is on. While one of them is on screen, the disc is on More. The bar grows by 4% while it is held, except with Reduce Motion.
 - **Colours of the bottom bar.** Over a wallpaper, its items have the colour of Continue Watching, its glass is tinted with 60% of the wallpaper’s average colour, and the chosen item has a shade of the accent with a contrast of 3 on that. The choices of More are the same.
 - **Room for the bottom bar.** Every page ends above it, and above the bars for what plays elsewhere, when it is scrolled to its end.
-- **Lists of files and streams** open at full height on the iPhone and iPad. Over a wallpaper they are see-through: the page behind them is blurred, with the frosting of the title bar at half its strength over it. Their title bar has the full strength. Both lists have the same title: 26 points, or less for a long one.
+- **Lists of files and streams** open at full height on the iPhone and iPad. Over a wallpaper they have the clear copy that the places have, with the cards of Folders and the title bar of the Library, so that the background is more see-through than the title bar. A sheet this large can’t show the page behind it, because iOS puts a solid layer under it. Both lists have the same title: 26 points, or less for a long one. The first row starts 32 points below Close, and the frosting ends half way.
+- **Lists of filters.** A tap on a filter opens its list 8 points below it, or above it where there is little room. The list is 260 points wide, on glass that is 70% white, or black in dark mode. It fades in and out in 0.15 seconds, and the filter keeps its shape. A tap beside it closes it.
 - **The search of the iPad** has the accent for its magnifying glass.
 - **Top bar and filters.** Over the wallpaper, the top bar of every page and sheet has the frosting of the filters: a card with 30% of the accent over it. The page of a title keeps its picture there. On the iPad and iPhone it ends 8 points below the system’s bar, and the Library’s first heading follows 20 points after that, so that the frosting ends half way between the title and Continue Watching. The Apple TV app does the same at its own size: 16 points of frosting below the line of the title, and 22 to the first heading. The filters, and All, Movies and TV shows, have the same frosting. A filter that is on has the accent itself. Page titles and the text of filters have the colour of Continue Watching: white in light mode over a dark wallpaper too. There, the card behind them gets less white, and if needed more of the accent, until white reaches a contrast of 3. On the iPhone the bar has the wallpaper under its frosting and hides what scrolls there, so that iOS does not change it to the other mode. Text under pictures has no shade behind it.
 - **Titles on the iPad.** In a wide window a title starts where the content below it does: 28 points from the edge, and 20 in Folders and Settings. The title and buttons of the system’s bar are drawn 4 points lower, while the bar itself and the frosting stay where they are, so that nothing is laid out again. The Library’s first heading follows after 16 points instead of 20, so that the frosting still ends half way.
@@ -1119,9 +1120,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A158 | With a wallpaper, look at the bottom bar and the choices of More over dark and light posters, on the iPhone and iPad | The items have the colour of Continue Watching, the chosen one the accent, and all are easy to read |
 | A159 | Scroll Settings, a page of Settings, the Library, Folders, a show's page and YouTube to the end, also while something plays elsewhere | The last row is above the bars and can be tapped |
 | A160 | In the list of streams, choose a filter so that Clear shows, and scroll the filters | Clear and every other filter are whole |
-| A161 | Look at the top of the list of streams | There is more room between Close and the filters, and the frosting ends half way |
-| A162 | Open the TorBox files and the streams of the same title | Both have the same title and Close button. The page behind shows through, blurred, more than through the title bar, and all text is easy to read |
+| A161 | Look at the top of the list of streams, with and without a chosen filter | The frosting ends half way between the bottom of Close and the top of the filters |
+| A162 | Open the TorBox files and the streams of the same title | Both have the same title and Close button. The background below the title bar shows more of the wallpaper than the title bar does, and all text is easy to read |
 | A163 | On the iPad, look at the magnifying glass in the Library and Explore, open the search and close it, and turn the iPad | It has the accent each time |
+| A164 | Open and close the list of each filter in the streams, the Library and Explore, also Providers, and choose something | The list fades in and out. The filter does not move, stretch or get squashed, and is as wide as its text |
+| A165 | Open a long list of a filter near the bottom of the screen, scroll it, and tap beside it | The list stays on the screen, scrolls, and closes without choosing anything |
 
 ## Version history
 
@@ -1129,6 +1132,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.9 | 29 Dec 2026 | The wallpaper of the places behind the lists of streams and files, the room above their filters, and lists of filters that fade in. A164 and A165 added. | Your notes on build 0.37 |
 | 15.8 | 29 Dec 2026 | The bottom bar in the colours of the wallpaper, room for it at the end of every page, one see-through look for the lists of streams and files, 32 points above the stream filters, and the accent for the iPad’s search. A157 to A163 added. | Your notes on build 0.36 |
 | 15.7 | 29 Dec 2026 | Titles and filters in the colour of Continue Watching, a title bar on the iPhone that keeps its mode, filters as wide as their text, YouTube paused in other places, and another Twitch quality without stopping the player. A152 to A156 added. | Your notes on build 0.35 |
 | 15.6 | 29 Dec 2026 | One row of buttons, Settings, More and Twitch on the TVs. A147 to A151 added. | Your notes on build 0.34 |

@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 enum FilterRoom {
     static let gap: CGFloat = 16
+    /// Beside the cards and the filters in the lists of streams and files.
+    static let listMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16
 
     /// From filters to a line of text below them, so that the distance to its capitals is the gap. A line has empty space above those.
     static func above(_ style: UIFont.TextStyle, _ gap: CGFloat = FilterRoom.gap) -> CGFloat {
@@ -26,7 +28,7 @@ struct FilterBar: View {
             FilterMenu("Language", "globe", all: "All languages", $filter.language, choices.languages, name: languageName)
             FilterMenu("Watched", "checkmark.circle", all: "Watched or not", $filter.state, TitleFilter.State.allCases) { $0.name }
             Button { filter.lacksDetails.toggle() } label: {
-                Label("Without details", systemImage: filter.lacksDetails ? "checkmark" : "questionmark.folder")
+                FilterLabel(text: "Without details", symbol: filter.lacksDetails ? "checkmark" : "questionmark.folder")
             }
             .buttonStyle(CapsuleButton(isOn: filter.lacksDetails))
             .accessibilityAddTraits(filter.lacksDetails ? .isSelected : [])
@@ -106,11 +108,9 @@ struct ProviderBar: View {
     }
 
     private var menu: some View {
-        CapsuleMenu(text: provider.name, symbol: "play.rectangle.on.rectangle", isOn: true) {
-            Picker("Provider", selection: Binding(get: { provider }, set: { filter = filter.with($0) })) {
-                ForEach(Provider.all) { Text($0.name).tag($0) }
-            }
-        }
+        CapsuleMenu(text: provider.name, symbol: "play.rectangle.on.rectangle", isOn: true, choices: Provider.all.map { choice in
+            FilterChoice(name: choice.name, isChosen: choice.id == provider.id) { filter = filter.with(choice) }
+        })
         .accessibilityLabel("Provider")
         .accessibilityValue(provider.name)
     }
@@ -153,11 +153,9 @@ private struct FilterRow<Content: View>: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                if count > 0 { Button("Clear", systemImage: "xmark", action: clear) }
+                if count > 0 { Button(action: clear) { FilterLabel(text: "Clear", symbol: "xmark") } }
                 content
             }
-            .lineLimit(1)
-            .menuStyle(.button)
             .buttonStyle(CapsuleButton())
             .padding(.horizontal, margin)
         }
@@ -184,40 +182,45 @@ private struct FilterMenu<Value: Hashable>: View {
 
     var body: some View {
         if !values.isEmpty || chosen != nil || showsAlways {
-            CapsuleMenu(text: chosen.map(name) ?? title, symbol: symbol, isOn: chosen != nil) {
-                Picker(title, selection: $chosen) {
-                    Text(all).tag(Value?.none)
-                    ForEach(values, id: \.self) { Text(name($0)).tag(Value?.some($0)) }
-                }
-            }
-            .accessibilityLabel(title)
-            .accessibilityValue(chosen.map(name) ?? all)
+            CapsuleMenu(text: chosen.map(name) ?? title, symbol: symbol, isOn: chosen != nil, choices: choices)
+                .accessibilityLabel(title)
+                .accessibilityValue(chosen.map(name) ?? all)
+        }
+    }
+
+    private var choices: [FilterChoice] {
+        [FilterChoice(name: all, isChosen: chosen == nil) { chosen = nil }]
+            + values.map { value in FilterChoice(name: name(value), isChosen: chosen == value) { chosen = value } }
+    }
+}
+
+/// The symbol and text of a filter. A list would put more space between those of a system label.
+struct FilterLabel: View {
+    var text: String
+    var symbol: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(text).lineLimit(1)
         }
     }
 }
 
-/// A filter that opens a list, as wide as its text.
-///
-/// The menu lies over the filter instead of holding it: iOS can keep the old width of a menu's own label when its text changes.
-private struct CapsuleMenu<Content: View>: View {
+/// A filter that opens a list, as wide as its text. The list belongs to `filterLists()`.
+struct CapsuleMenu: View {
     var text: String
     var symbol: String
     var isOn: Bool
-    @ViewBuilder var content: Content
+    var choices: [FilterChoice]
+    @Environment(\.filterList) private var list
+    @State private var place = ScreenPlace()
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-            Text(text).lineLimit(1)
-        }
-        .filterCapsule(isOn: isOn)
-        .accessibilityHidden(true)
-        .overlay {
-            Menu { content } label: {
-                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.capsule)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-        }
+        Button { list?.show(choices, below: place) } label: { FilterLabel(text: text, symbol: symbol) }
+            .buttonStyle(CapsuleButton(isOn: isOn))
+            .background { PlaceMarker(place: place).accessibilityHidden(true) }
+            // An addon can answer while the list is open.
+            .onChange(of: choices.map(\.name)) { list?.update(choices, for: place) }
     }
 }

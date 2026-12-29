@@ -381,8 +381,6 @@ struct FrostPlan: Sendable, Hashable, Codable {
     /// The extra black or white tint of opened pages and sheets.
     static let darkPageTint = 0.25
     static let lightPageTint = 0.35
-    /// How solid the lists of streams and files are, as a share of their title bar. The page behind them shows through, blurred.
-    static let sheetShare = 0.5
     /// The colour of a card in Dark mode before it is laid over the image.
     static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)
 

@@ -8,33 +8,41 @@ extension View {
             .transformEnvironment(\.colorScheme) { if isDark { $0 = .dark } }
     }
 
-    /// The look that the lists of streams and of TorBox files share. The colour is set in full, because a sheet can take over white text from the
-    /// page that opened it.
+    /// The look that the lists of streams and of TorBox files share: the wallpaper as clear as in the places, below a frosted title bar. The colour
+    /// is set in full, because a sheet can take over white text from the page that opened it.
     func pickerPage(_ title: String, close: @escaping () -> Void) -> some View { modifier(PickerPage(title: title, close: close)) }
 
-    /// Opens at full height on the iPhone and the iPad, over a blurred view of the page behind it.
-    func pickerSheet() -> some View { modifier(PickerSheet()).presentationDetents([.large]).presentationSizing(.page) }
+    /// Opens at full height on the iPhone and the iPad.
+    func pickerSheet() -> some View { filterLists().presentationDetents([.large]).presentationSizing(.page) }
 }
 
-/// The background of the lists of streams and of TorBox files: the page behind them, blurred, with the frosting of the title bar at half its
-/// strength. Without a wallpaper it is the plain one.
-private struct PickerSheet: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
+extension EnvironmentValues {
+    /// From the end of the frosting to the first row of the lists of streams and files.
+    @Entry var pickerRoom: CGFloat = 16
+}
 
-    func body(content: Content) -> some View {
-        content.presentationBackground {
-            if Appearance.shared.showsWallpaper {
-                let layers = Appearance.shared.sheetFrosting(dark: scheme == .dark)
-                ZStack {
-                    Rectangle().fill(.thinMaterial)
-                    ForEach(layers.indices, id: \.self) { layers[$0] }
-                }
-                .environment(\.colorScheme, scheme)
-                .ignoresSafeArea()
-            } else {
-                Color(.systemGroupedBackground).ignoresSafeArea()
-            }
+/// What stands above the cards in the lists of streams and files: how many there are, with the filters above that for streams.
+///
+/// The room above it belongs to the row. A list does not always keep to the margin that it is given for that.
+struct PickerTop<Content: View>: View {
+    /// Whether it is at the top of the list, below the title, and not further down.
+    var isFirst = true
+    @ViewBuilder var content: Content
+    @Environment(\.pickerRoom) private var room
+
+    var body: some View {
+        Section {
+            // One row, so that the list adds no space of its own inside it.
+            VStack(alignment: .leading, spacing: 0) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, isFirst ? room : 24)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         }
+        .listSectionMargins(.vertical, 0)
+        // The whole width of the menu. The system rounds the corners of a section, which cut into the filter at its edge.
+        .listSectionMargins(.horizontal, 0)
     }
 }
 
@@ -75,9 +83,11 @@ private struct PickerPage: ViewModifier {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(Color.primary)
-            // The list starts at the end of the bar, or of its frosting when that goes on below it.
-            .contentMargins(.top, room - belowClose - max(0, frostingEnd), for: .scrollContent)
-            .pageBackground(frostingEnd: frostingEnd, isPicker: true)
+            // The list starts at the end of the bar, or of its frosting when that goes on below it. Its first row brings the room above it.
+            .contentMargins(.top, 0, for: .scrollContent)
+            .environment(\.pickerRoom, room - belowClose - max(0, frostingEnd))
+            .environment(\.defaultMinListRowHeight, 1)
+            .pickerBackground(frostingEnd: frostingEnd)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { barEnd = $0 }
             .onGeometryChange(for: CGRect.self) {
                 // Only its place from left to right, because the menu slides up when it opens.
