@@ -264,6 +264,7 @@ final class PlayerPage: UIViewController {
         player.media = media
         player.play()
         isWanted = true
+        EventLog.shared.add("Player: opening")
     }
 
     private func fail(_ text: String, _ code: String) {
@@ -298,9 +299,11 @@ final class PlayerPage: UIViewController {
             (lastPlace, lastMoved) = (place, Date())
             if let target, abs(place - target.place) < 6 || Date().timeIntervalSince(target.time) > 8 { self.target = nil }
         }
-        if phase == .opening, player.media === media, place > 0, player.isPlaying {
+        // VLC puts an object of its own in `player.media` once it plays, so that cannot be compared with `media`.
+        if phase == .opening, place > 0, player.isPlaying {
             phase = .playing
             startTook = Date().timeIntervalSince(opened)
+            EventLog.shared.add("Player: started")
             savedAt = Date()
             barsSince = Date()
         }
@@ -322,7 +325,7 @@ final class PlayerPage: UIViewController {
         }
         let isStuck = isWanted && Date().timeIntervalSince(lastMoved) > 1
         if isStuck { spinner.startAnimating() } else { spinner.stopAnimating() }
-        if phase == .opening, player.media === media, Date().timeIntervalSince(opened) > 45 { return recover("no start") }
+        if phase == .opening, player.media != nil, Date().timeIntervalSince(opened) > 45 { return recover("no start") }
         if phase == .playing, isWanted, !isDragging, presentedViewController == nil, !top.isHidden, Date().timeIntervalSince(barsSince) > 5 { showBars(false) }
         updateTimes()
     }
@@ -533,6 +536,7 @@ final class PlayerPage: UIViewController {
     }
 
     private func close() {
+        EventLog.shared.add("Player: closing, \(phase)")
         save()
         logResult()
         dismiss(animated: true)
