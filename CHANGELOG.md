@@ -1,5 +1,26 @@
 # Changelog
 
+## YouTube's desktop site and picture in picture (0.35)
+
+### What changed
+
+- **iPhone and iPad:** a button on YouTube's page changes to the desktop site and back. The page and the place in the video stay, and AirTV remembers the choice on that device.
+- **iPhone and iPad:** a button on YouTube's page puts the video in the small window, which stays when AirTV is left. iOS does not open that window by itself for a video on a web page, unless it fills the screen. That works already.
+- **iPhone and iPad:** Home and Reload of YouTube's page are under More, to make room.
+- **Apple TV and LG TV:** no change. They play YouTube in its own app.
+
+### Files
+
+- `Screens/SiteBrowser.swift`, `OnlineView.swift`, `YouTubeControls.swift`, `TV/YouTubePage.swift`, `YouTubeQualityOnPage.swift`, `YouTubeOnTV.swift`, `Devices/YouTubeHere.swift`, `Core/YouTube.swift`
+
+### Test steps
+
+A144 to A146 in the functional spec.
+
+### What has not run on a device
+
+All of it. The page's scripts ran in a browser against a copy of the player, not against YouTube.
+
 ## Page titles with the frosting of the filters (0.35)
 
 ### What changed

@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.4 (1.0 approved)**
+**Version 15.5 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.5 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -368,6 +368,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 ### Library and folders
 
 - **iPad and iPhone:** a Liquid Glass bar along the bottom with Library, Explore, Watching and More. More opens Recently added, Folders and Settings above the bar. Settings, YouTube and Twitch, has a switch for each service, off at first. A service that is on has its own place between Explore and More, and Watching then moves to the top of More. The sidebar is gone. Each place keeps its own stack of pages, and choosing a place clears that stack. Settings opens as a place, not a sheet.
+- **YouTube’s page on the iPad and iPhone:** the title bar has Back, the TV button, **Picture in picture**, **Desktop site**, and More with Home and Reload. Desktop site changes to YouTube’s site for computers, keeps the page and the place in the video, and is remembered on that device; the button then reads **Mobile site**. Picture in picture opens iOS’s small window, which stays when AirTV is left. iOS opens it by itself only when the video fills the screen, not from the page. The window closes when the video moves to a TV or another device.
 - **Titles** are on the same line as the buttons at the top right: large on the left for the six places, small in the middle for pages opened from them. The large ones are 30 points, always shown in full. All keep their size and place while the page scrolls.
 - **Search on the iPhone** is a button at the top right of every page except Settings and its pages, beside Sort where there is one. It opens a glass field below the title, and becomes the button that closes it. On a page opened from a place, such as a folder or a show, it searches the whole library, or The Movie Database when the page was opened from Explore; the results cover the page until the search is closed. The iPad has the system search field at the top right of the places.
 - **The bars for other devices** stay above the bottom bar: one for the paired TV while it plays, and one for each other iPhone or iPad that plays. A tap opens its remote. Pulling down in the library brings TorBox and Trakt up to date before it finishes, and checks the paired TV so that its bar appears if it is playing.
@@ -1094,6 +1095,9 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A141 | Do the same with a YouTube live | Play, pause and Back to live work, and no position is shown |
 | A142 | Move a YouTube video from the iPad to the iPhone in the remote, and back by holding the page’s TV button | Each time it plays on within 2 seconds of the same place, and stops where it was |
 | A143 | Keep the list of the remote’s wide button open for 10 seconds while something plays | It does not flash |
+| A144 | On YouTube’s page, play a video and tap Desktop site, close AirTV fully and open it, then tap Mobile site | The page changes each time and the video goes on from its place. The choice is still there after AirTV was closed |
+| A145 | With the desktop site on, hand a video to the TV, control it from another device, choose its quality, use full screen, and play a Short | All work as on the mobile site, and the page stops after it was handed over |
+| A146 | Tap Picture in picture on a playing video, then go to the Home Screen. Also hand such a video to the TV | The small window plays on. It closes once the TV has the video |
 
 ## Version history
 
@@ -1101,6 +1105,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.5 | 29 Dec 2026 | YouTube’s desktop site and a button for picture in picture on YouTube’s page. A144 to A146 added. | Your notes on build 0.34 |
 | 15.4 | 29 Dec 2026 | iPhones and iPads control each other’s YouTube page, and move its video. A140 to A143 added. | Your notes on build 0.34 |
 | 15.3 | 29 Dec 2026 | Exporting and importing settings on the iPad and iPhone, as a text file that can be edited. A135 to A139 added. Less space below the filters of Explore. A larger title in the middle of the stream list. | You asked for it, and for a file that you can edit |
 | 15.2 | 29 Dec 2026 | A movie or episode keeps its place across sources. Addons are shared between a main TV and the devices of a profile, with the new `addons` message. Less space around the stream filters. A130 to A134 added. | Your notes on build 0.34 |
