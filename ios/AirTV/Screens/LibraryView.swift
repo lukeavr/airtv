@@ -177,7 +177,7 @@ struct LibraryView: View {
     }
 
     private var shown: [TitleCard] {
-        app.settings.sort.sorted(titles.shown.filter { filter.shows($0, app.positions) })
+        app.settings.sort.sorted(titles.shown.filter { filter.shows($0, app.positions, isDone: { titles.isDone($0) }) })
     }
 }
 

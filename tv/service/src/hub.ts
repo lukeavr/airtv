@@ -24,7 +24,7 @@ const SAVE_EVERY = 5000;
 /** The addon links that are kept, for the titles that were watched last. */
 const LINKS = 100;
 
-/** The movie or episode that plays through an addon's own link. Its ID says which one it is. */
+/** The movie or episode that plays through an addon's own link, or was marked without a file. Its ID says which one it is. */
 function linked(file: string): Item | undefined {
   const item = linkedItem(file);
   return item && { kind: item.kind, number: item.number, season: item.season, episodes: item.kind === 'show' ? [item.episode!] : [] };
@@ -549,11 +549,13 @@ export class Hub {
     // that came from an addon and is not in the library. The iPad or iPhone waits for the TV to tell it.
     // Nothing is sent when it was not accepted above, when it is unwatched, or when the TV is not signed in to Trakt.
     if (watched && home.trakt?.isSignedIn) {
+      const marks: { item: Item; time: number; duration: number }[] = [];
       for (const record of accepted) {
-        const item = home.library.item(record.file) ?? itemOf(home.settings.sources?.[record.file]);
-        if (item) home.trakt.marked(item, record.changed, record.duration);
+        const item = home.library.item(record.file) ?? itemOf(home.settings.sources?.[record.file]) ?? linked(record.file);
+        if (item) marks.push({ item, time: record.changed, duration: record.duration });
         if (home === this.home && this.current?.file === record.file) this.isTold = true;
       }
+      home.trakt.marked(marks);
     }
     this.sendSnapshot(home);
     for (const link of this.devices(home)) this.sendPositions(link, accepted);

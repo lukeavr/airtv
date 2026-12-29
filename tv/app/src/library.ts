@@ -1,4 +1,4 @@
-import type { About, Card, ExploreQuery, LibrarySource, LiveChannel, NextCard, ProfileCard, StreamFilter, TwitchCard } from '../../../shared/internal';
+import type { About, Card, ExploreQuery, LibrarySource, LiveChannel, NextCard, ProfileCard, SeasonList, StreamFilter, TwitchCard } from '../../../shared/internal';
 import type { FileRef, StremioAddon, StreamOffer, StreamSource, Title, TitleFile } from '../../../shared/protocol';
 import { bestFirst, languageLine, linkedItem, SERVICES, startOf } from '../../../shared/streams';
 import { hasMovies, type Provider, providerNote, PROVIDERS, providerOf } from '../../../shared/providers';
@@ -135,6 +135,8 @@ export class LibraryScreens {
   profile?: ProfileCard;
   private pages: Page[] = [{ name: 'home' }];
   private about = new Map<string, About>();
+  /** The lists of episodes that are on their way. */
+  private asked = new Map<string, Promise<boolean>>();
   /** A list over the page: what can be done with a title, or its files. */
   private choosing?: { heading: string; items: () => HTMLElement[] };
   /** The streams the addons offer for one title or episode, over its page. */
@@ -149,7 +151,9 @@ export class LibraryScreens {
     private playStream: (request: StreamRequest) => void = () => {},
     private refreshNow?: () => void,
     private openProfiles: () => void = () => {},
-  ) {}
+  ) {
+    this.titles.needsList = (title) => this.askList(title);
+  }
 
   close(): void {
     this.isClosed = true;
@@ -179,12 +183,14 @@ export class LibraryScreens {
         arrived = reply.version;
         list.push(...reply.titles);
         this.hasMovieKey = reply.hasMovieKey;
+        this.titles.canAsk = this.hasMovieKey;
         if (!reply.titles.length || list.length >= reply.total) break;
       }
       this.version = arrived;
       this.titles.set(list);
       this.local.arrange();
       this.about.clear();
+      this.titles.lists.clear();
     }
     this.changed();
   }
@@ -1117,7 +1123,7 @@ export class LibraryScreens {
         (title.overview || root?.overview) && el('p', 'overview', title.overview || root!.overview!),
         about && about.cast.length > 0 && el('p', 'cast', `With ${about.cast.join(', ')}`),
       ),
-      (seasons.length > 1 || (isInTorBox && seasons.length > 0) || hasSpecials) &&
+      (seasons.length > 1 || (titles.canMark(title) && seasons.length > 0) || hasSpecials) &&
         this.line(
           [
             ...seasons.map((number) =>
@@ -1202,7 +1208,7 @@ export class LibraryScreens {
 
   private seasonButton(title: Title, number: number, isChosen: boolean, press: () => void): HTMLElement {
     const node = this.focusable(`season:${number}`, button(isChosen ? 'season chosen' : 'season', press, number ? `Season ${number}` : 'Specials'));
-    return title.files.length ? this.withMenu(node, () => this.showSeasonMenu(title, number)) : node;
+    return this.titles.canMark(title) ? this.withMenu(node, () => this.showSeasonMenu(title, number)) : node;
   }
 
   private showSeason(page: Extract<Page, { name: 'title' }>, season: number): void {
@@ -1268,7 +1274,7 @@ export class LibraryScreens {
     // A title from Explore can be in TorBox too.
     const known = this.titles.get(title.id);
     const record = title.kind === 'movie' ? this.titles.record(known ?? title) : undefined;
-    const isDone = !!known && this.titles.isDone(known);
+    const isDone = this.titles.isDone(known ?? title);
     const node = this.focusable(
       `${row}:${title.id}`,
       button(
@@ -1279,7 +1285,7 @@ export class LibraryScreens {
         this.page.name !== 'home' && this.page.name !== 'all' && el('span', 'left', [title.year, known && 'in TorBox'].filter(Boolean).join(', ')),
       ),
     );
-    // A card of a title in TorBox has what can be played and marked. Another one has Add to Library, and the addons when they are set up.
+    // A card of a title in TorBox has what can be played and marked. Another one has the same without its files.
     if (known?.files.length) return this.withMenu(node, () => this.showCardMenu(known));
     if (this.canKeep(title)) return this.withMenu(node, () => this.showCardMenu(title));
     return node;
@@ -1328,6 +1334,7 @@ export class LibraryScreens {
         this.openShow(title);
       }),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, { season, episode })),
+      ...this.markItems(title, { place: { season, episode } }),
       this.item('Remove from Continue Watching', () => {
         this.choosing = undefined;
         this.draw();
@@ -1448,16 +1455,11 @@ export class LibraryScreens {
   /** Plays the usual file. Holding OK lists every file, or what else can be done with an episode.
    *  For a title or episode that is not in TorBox, it asks the Stremio addons instead. */
   private playButton(id: string, className: string, title: Title, place: Place | undefined, ...children: Child[]): HTMLElement {
-    if (!title.files.length) {
-      const canAddon = this.canAddon(title);
-      const node = this.focusable(id, button(className, () => canAddon && this.findStreams(title, place), ...children));
-      return canAddon ? this.withMenu(node, () => this.showPlayMenu(title, place)) : node;
-    }
-    const file = this.titles.version(title, place);
+    const file = title.files.length ? this.titles.version(title, place) : undefined;
     if (!file) {
       const canAddon = this.canAddon(title);
       const node = this.focusable(id, button(className, () => canAddon && this.findStreams(title, place), ...children));
-      return canAddon ? this.withMenu(node, () => this.showPlayMenu(title, place)) : node;
+      return canAddon || this.titles.canMark(title) ? this.withMenu(node, () => this.showPlayMenu(title, place)) : node;
     }
     const node = this.focusable(id, button(className, () => this.start(title, file, undefined, place), ...children));
     return this.withMenu(node, () => this.showPlayMenu(title, place));
@@ -1494,16 +1496,21 @@ export class LibraryScreens {
   }
 
   /** The mark items of a title, an episode or a season. */
-  private markItems(title: Title, range: Range): HTMLElement[] {
+  private markItems(card: Title, range: Range): HTMLElement[] {
     const { titles } = this;
+    if (!titles.canMark(card)) return [];
+    // Without the list of episodes, it is not known whether all of them have been watched. The menu follows when it arrives.
+    const isWhole = titles.isWhole(card, range);
+    if (!isWhole || !titles.isWhole(card, 'all')) this.askList(card);
+    const title = titles.forMarks(card, range);
     const kind = title.kind === 'folder' ? 'all' : range === 'all' ? (title.kind === 'show' ? 'show' : '') : 'season' in range ? (range.season ? `season ${range.season}` : 'specials') : '';
     const mark = (state: string) => ['Mark', kind, 'as', state].filter(Boolean).join(' ');
     const isWatched = titles.isWatched(title, range);
     const end = range === 'all' || 'upTo' in range ? undefined : titles.end(title, range);
     return [
-      !isWatched && this.item(mark('watched'), () => this.mark(title, range, true)),
-      (isWatched || titles.hasStarted(title, range)) && this.item(mark('unwatched'), () => this.mark(title, range, false)),
-      end && !titles.isWatched(title, { upTo: end }) && this.item('Mark all up to here as watched', () => this.mark(title, { upTo: end }, true)),
+      (!isWhole || (!isWatched && titles.toMark(title, range, true).length > 0)) && this.item(mark('watched'), () => void this.mark(card, range, true)),
+      (isWatched || titles.hasStarted(title, range)) && this.item(mark('unwatched'), () => void this.mark(card, range, false)),
+      end && !(titles.isWhole(card, 'all') && titles.isWatched(title, { upTo: end })) && this.item('Mark all up to here as watched', () => void this.mark(card, { upTo: end }, true)),
     ].filter(Boolean) as HTMLElement[];
   }
 
@@ -1541,7 +1548,7 @@ export class LibraryScreens {
       this.keepItem(title),
       isInTorBox && this.item('TorBox', () => this.choose(title, current)),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, current)),
-      ...(isInTorBox ? this.markItems(title, 'all') : []),
+      ...this.markItems(title, 'all'),
     ].filter(Boolean) as HTMLElement[]);
   }
 
@@ -1573,7 +1580,7 @@ export class LibraryScreens {
       usual && this.item('TorBox', () => this.choose(title, place)),
       this.canAddon(title) && this.item('Stremio Addons', () => this.findStreams(title, place)),
       usual && this.item('Play from the beginning', () => this.start(title, usual, 0, place)),
-      ...(usual ? this.markItems(title, range) : []),
+      ...this.markItems(title, range),
       usual && this.titles.shelf(this.cards, this.upNext).some((item) => ('card' in item ? item.card.file : item.known?.file.file) === usual.file) && this.item('Remove from Continue Watching', () => this.stopContinuing(title)),
     ].filter(Boolean) as HTMLElement[]);
   }
@@ -1604,14 +1611,58 @@ export class LibraryScreens {
     return button('file', action, el('span', 'detail', name));
   }
 
-  private mark(title: Title, range: Range, watched: boolean): void {
-    this.markFiles(title, this.titles.toMark(title, range, watched), watched);
+  /** Marks a title or a part of it, also what is not in TorBox. The list of episodes is loaded first. */
+  private async mark(title: Title, range: Range, watched: boolean): Promise<void> {
+    this.choosing = undefined;
+    this.draw();
+    const isWhole = !watched || this.titles.isWhole(title, range) || (await this.loadList(title));
+    if (this.isClosed) return;
+    const files = this.titles.toMark(this.titles.forMarks(title, range), range, watched);
+    if (files.length) this.sendMarks(title, files, watched);
+    if (isWhole) return;
+    this.show(title.name, () => [
+      el('p', 'quiet', `The list of episodes could not be loaded, so ${files.length ? 'some episodes were not' : 'nothing was'} marked. Try again in a moment.`),
+      this.item('OK', () => this.back()),
+    ]);
+  }
+
+  /** Whether every episode of a show is known now. */
+  private loadList(title: Title): Promise<boolean> {
+    if (this.titles.lists.has(title.id)) return Promise.resolve(true);
+    const waiting = this.asked.get(title.id);
+    if (waiting) return waiting;
+    const asked = call(`${SERVICE}/episodes`, { id: title.id }).then((reply) => {
+      this.asked.delete(title.id);
+      const seasons: SeasonList[] | undefined = reply.returnValue ? reply.seasons : undefined;
+      if (seasons) this.titles.lists.set(title.id, seasons);
+      return !!seasons;
+    });
+    this.asked.set(title.id, asked);
+    return asked;
+  }
+
+  /** Asks for the episodes of a show, and draws the ticks and the open menu again when they arrive. */
+  private askList(title: Title): void {
+    if (!this.hasMovieKey || this.asked.has(title.id)) return;
+    void this.loadList(title).then((isKnown) => {
+      if (!isKnown || this.isClosed) return;
+      const { choosing } = this;
+      const chosen = choosing && document.activeElement?.textContent;
+      this.changed();
+      if (!choosing || this.choosing !== choosing) return;
+      const same = Array.from(this.stage.querySelectorAll<HTMLElement>('.choice:last-child button')).find((node) => node.textContent === chosen);
+      if (same) this.focus(same);
+    });
   }
 
   /** The service answers with a new snapshot, which draws the page again. */
   private markFiles(title: Title, files: TitleFile[], watched: boolean): void {
     this.choosing = undefined;
     this.draw();
+    this.sendMarks(title, files, watched);
+  }
+
+  private sendMarks(title: Title, files: TitleFile[], watched: boolean): void {
     void call(`${SERVICE}/mark`, { files: files.map(({ file, title: name }) => ({ file, title: name, folder: title.name })), watched });
   }
 
