@@ -23,9 +23,9 @@ When a video starts, the app asks the TV for the video's frame rate and HDR. It 
 
 A170 and A171 in the functional spec.
 
-### What has not run on a device
+### Tested
 
-All of it. A simulated Apple TV does not use the video chip, HDR or a real TV.
+Luke tested 0.12 on the Apple TV on 29 December 2026: it works correctly. Last crash in Settings has not been seen there, because nothing crashed.
 
 ## Twitch pauses on the iPad (0.40)
 
