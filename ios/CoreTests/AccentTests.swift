@@ -104,15 +104,17 @@ struct ClearFrostTests {
         }
     }
 
-    @Test("A large title stays readable on the clearer top bar, on every part", arguments: FrostLevel.allCases)
+    @Test("A large title stays readable on the top bar, with any accent over it, on every part", arguments: FrostLevel.allCases)
     func topBar(level: FrostLevel) throws {
         for (a, b) in [(Self.night, Self.sea), (Self.snow, Self.sea), (Self.night, Self.snow), (Self.grey, Self.grey), (.black, .white)] {
             let clear = try #require(FrostPlan(pixels: image(a, b), width: 64, level: level).clear)
             for part in [a, b] {
-                let light = RGBColor.white.over(.white.over(part, opacity: clear.lightTint), opacity: clear.lightCardOpacity * FrostPlan.barShare)
-                #expect(RGBColor.black.contrast(with: light) >= 3)
-                let dark = FrostPlan.darkCardColor.over(.black.over(part, opacity: clear.darkTint), opacity: clear.darkCardOpacity * FrostPlan.barShare)
-                #expect(RGBColor.white.contrast(with: dark) >= 3)
+                let light = RGBColor.white.over(.white.over(part, opacity: clear.lightTint), opacity: clear.lightCardOpacity)
+                let dark = FrostPlan.darkCardColor.over(.black.over(part, opacity: clear.darkTint), opacity: clear.darkCardOpacity)
+                for accent in AccentPreset.allCases.map(\.reference) {
+                    #expect(RGBColor.black.contrast(with: accent.over(light, opacity: FrostPlan.doneTint)) >= 3)
+                    #expect(RGBColor.white.contrast(with: accent.over(dark, opacity: FrostPlan.doneTint)) >= 3)
+                }
             }
         }
     }

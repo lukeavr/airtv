@@ -345,9 +345,9 @@ struct FrostPlan: Sendable, Hashable, Codable {
     static let secondaryOpacity = 0.75
     /// The opacity of the cards laid over the frosted image.
     static let cardOpacity = 0.55
-    /// How solid the top bar is, as a share of a card.
+    /// How solid the top bar of the Apple TV is, as a share of a card.
     static let barShare = 0.7
-    /// The opacity of the accent laid over the card of a filter.
+    /// The opacity of the accent laid over the card of a filter, and over the top bar of the iPhone and iPad.
     static let doneTint = 0.3
     /// The colour of a card in Dark mode before it is laid over the image.
     static let darkCardColor = RGBColor(red: 0.17, green: 0.17, blue: 0.18)

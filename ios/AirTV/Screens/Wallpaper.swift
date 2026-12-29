@@ -311,7 +311,7 @@ private struct OnCard: ViewModifier {
     func body(content: Content) -> some View { content.environment(\.colorScheme, cardScheme ?? scheme) }
 }
 
-/// The top bar of a page over the wallpaper: clearer than a card, up to the top of the screen, behind the title and the buttons.
+/// The top bar of a page over the wallpaper: frosted like the filters, up to the top of the screen, behind the title and the buttons.
 struct FrostedTopBar: ViewModifier {
     /// How far the frosting goes on below the system's bar, so that it does not end close under the title.
     static let extra: CGFloat = 8
@@ -326,7 +326,7 @@ struct FrostedTopBar: ViewModifier {
             Color.clear.frame(height: isShown ? max(0, extra) : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
-                        Rectangle().fill(Appearance.shared.bar(depth))
+                        FilterFrosting(shape: Rectangle(), depth: depth)
                             .padding(.bottom, max(0, -extra))
                             .ignoresSafeArea(edges: [.top, .horizontal])
                             .onCard()
@@ -334,6 +334,19 @@ struct FrostedTopBar: ViewModifier {
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The frosting of the filters and of the top bar: a card with a little of the accent over it.
+private struct FilterFrosting<S: Shape>: View {
+    var shape: S
+    var depth: FrostDepth
+
+    var body: some View {
+        ZStack {
+            shape.fill(Appearance.shared.card(depth))
+            shape.fill(Color.accentFill.opacity(FrostPlan.doneTint))
         }
     }
 }
@@ -349,8 +362,7 @@ private struct FrostedCard<S: Shape>: ViewModifier {
         content
             .background {
                 if Appearance.shared.showsWallpaper {
-                    shape.fill(Appearance.shared.card(depth))
-                    if isTinted { shape.fill(Color.accentFill.opacity(FrostPlan.doneTint)) }
+                    if isTinted { FilterFrosting(shape: shape, depth: depth) } else { shape.fill(Appearance.shared.card(depth)) }
                 } else {
                     shape.fill(Color(.tertiarySystemFill))
                 }

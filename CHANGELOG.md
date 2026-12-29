@@ -1,5 +1,26 @@
 # Changelog
 
+## Page titles with the frosting of the filters (0.35)
+
+### What changed
+
+- **iPhone and iPad:** the bar behind the title of every page and sheet has the same frosting as the filters of the Library and Explore: as solid as a card, with 30% of the accent over it. Its size and place do not change.
+- The Apple TV and LG TV apps do not change, because this was asked for on iOS.
+
+### Files
+
+- `ios/AirTV/Screens/Wallpaper.swift` (`FilterFrosting`), `Services/Appearance.swift`, `Core/AccentMatch.swift`, `CoreTests/AccentTests.swift`
+
+### Test steps
+
+1. With a wallpaper on, open the Library and Explore in light and dark mode. The bar behind the title matches the filters.
+2. Open the other places, a folder, a sheet and several pages of Settings. Each has the same bar, and every title and button is easy to read.
+3. On the iPad, tap a text field on a page of Settings. The keyboard opens and nothing freezes.
+
+### What has not run on a device
+
+All of it.
+
 ## YouTube between iPhones and iPads (for the next build)
 
 ### What changed
