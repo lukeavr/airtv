@@ -29,6 +29,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 - **0.38:** the background, the room above the filters and the lists of filters, from Luke's recording of 0.37, on the same branch and pull request. Test steps A161, A162, A164 and A165.
 - **0.39:** light cards in every list in light mode, from Luke's note on 0.38. Test steps A166 and A167.
 - **0.40:** Twitch streams that survive a request without an answer, from Luke's problem report on 0.39. Test steps A168 and A169.
+- **Apple TV 0.12:** run [52556699133](https://github.com/lukeavr/airtv/actions/runs/52556699133), built with Xcode 26.6 and holding the Twitch fix of 0.40. Pull request 11 into `next`.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)

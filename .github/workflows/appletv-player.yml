@@ -42,22 +42,3 @@ jobs:
       - name: Play
         timeout-minutes: 10
         run: ../scripts/appletv-player.sh
-
-  # A simulator says little about how the real app is linked.
-  linked:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Compare what the app for a real Apple TV loads, before and after
-        run: |
-          which xcodegen || brew install xcodegen
-          git worktree add ../before 1e9b83bbac13646c9a566f43ab88ba4bb2165612
-          for place in ../before .; do
-            (cd $place/ios && xcodegen generate > /dev/null && xcodebuild build -project AirTV.xcodeproj -scheme AirTVForAppleTV \
-              -configuration Release -destination 'generic/platform=tvOS' -derivedDataPath build/tv \
-              -clonedSourcePackagesDirPath /tmp/packages CODE_SIGNING_ALLOWED=NO | grep -E 'error:|BUILD'
-            echo "LINKED $place"; otool -L build/tv/Build/Products/Release-appletvos/AirTV.app/AirTV | grep -E 'AV|Media')
-          done
