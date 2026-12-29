@@ -267,8 +267,8 @@ struct StillWallpaper: View {
 private struct PageBackground: ViewModifier {
     var depth: FrostDepth
     var isGrouped: Bool
-    /// The frosting of the lists of streams and files.
-    var isFrosted = false
+    /// For the lists of streams and files, whose sheet has the background: see `PickerSheet`.
+    var isClear = false
     @Environment(\.isOverWallpaper) private var isOverWallpaper
     @Environment(\.openPage) private var openPage
     @Environment(\.colorScheme) private var scheme
@@ -282,20 +282,19 @@ private struct PageBackground: ViewModifier {
             .background {
                 if !shows {
                     if isGrouped { Color(.systemGroupedBackground).ignoresSafeArea() }
+                } else if isClear {
+                    // Without a picture, this only takes away the background that UIKit gives the navigation stack.
+                    SlidingPageWallpaper(image: nil, windowSize: appearance.windowSize, openPage: nil).accessibilityHidden(true)
                 } else if isOverWallpaper {
                     SlidingPageWallpaper(image: appearance.wallpaper(depth, dark: scheme == .dark), windowSize: appearance.windowSize, openPage: openPage)
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
                 } else {
                     StillWallpaper(depth: .page)
-                    if isFrosted {
-                        let layers = appearance.sheetFrosting(dark: scheme == .dark)
-                        ZStack { ForEach(layers.indices, id: \.self) { layers[$0] } }.ignoresSafeArea().accessibilityHidden(true)
-                    }
                 }
             }
             .containerBackground(for: .navigation) {
-                if shows, isOverWallpaper { Color.clear } else { Color(isGrouped ? .systemGroupedBackground : .systemBackground) }
+                if shows, isOverWallpaper || isClear { Color.clear } else { Color(isGrouped ? .systemGroupedBackground : .systemBackground) }
             }
     }
 }
@@ -330,6 +329,8 @@ struct FrostedTopBar: ViewModifier {
     @Environment(\.cardScheme) private var cardScheme
     /// Whether the wallpaper lies under the frosting. Nil for what suits the device.
     var covers: Bool?
+    /// The bar of a see-through sheet blurs what scrolls under it, always in the mode of the sheet.
+    var blurs = false
     @Environment(\.colorScheme) private var scheme
 
     /// On the iPhone, iOS puts a bar in dark or light mode by what scrolls under it, whatever the device is set to. So its effect is off there,
@@ -339,11 +340,12 @@ struct FrostedTopBar: ViewModifier {
     func body(content: Content) -> some View {
         // Read here, outside the bar, where it is that of the device.
         let scheme = cardScheme ?? scheme
-        content.scrollEdgeEffectHidden(coversContent, for: .top).safeAreaBar(edge: .top, spacing: 0) {
+        content.scrollEdgeEffectHidden(coversContent || blurs && Appearance.shared.showsWallpaper, for: .top).safeAreaBar(edge: .top, spacing: 0) {
             Color.clear.frame(height: isShown ? max(0, extra) : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
                         ZStack {
+                            if blurs { Rectangle().fill(.thinMaterial) }
                             if coversContent { StillWallpaper(depth: depth, edges: [.top, .horizontal]).allowsHitTesting(false) }
                             FilterFrosting(shape: Rectangle(), depth: depth, isDark: scheme == .dark)
                         }
@@ -451,10 +453,10 @@ extension View {
     /// The background of a page that opens from a place, or of a sheet.
     /// The bar with its title and buttons gets the same frosting as that of the places.
     /// `frostingEnd` is how far below the system's bar its frosting ends, for a page that does not take the usual distance.
-    /// `isPicker` is for the lists of streams and files, whose own frosting must not add to that of the bar.
+    /// `isPicker` is for the lists of streams and files, whose sheet is see-through.
     func pageBackground(isGrouped: Bool = true, hasBar: Bool = true, frostingEnd: CGFloat? = nil, isPicker: Bool = false) -> some View {
-        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra, covers: isPicker ? true : nil))
-            .modifier(PageBackground(depth: .page, isGrouped: isGrouped, isFrosted: isPicker))
+        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra, covers: isPicker ? false : nil, blurs: isPicker))
+            .modifier(PageBackground(depth: .page, isGrouped: isGrouped, isClear: isPicker))
     }
 
     /// The background of the list of Settings.

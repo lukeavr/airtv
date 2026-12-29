@@ -12,8 +12,30 @@ extension View {
     /// page that opened it.
     func pickerPage(_ title: String, close: @escaping () -> Void) -> some View { modifier(PickerPage(title: title, close: close)) }
 
-    /// Opens at full height on the iPhone and the iPad.
-    func pickerSheet() -> some View { presentationDetents([.large]).presentationSizing(.page) }
+    /// Opens at full height on the iPhone and the iPad, over a blurred view of the page behind it.
+    func pickerSheet() -> some View { modifier(PickerSheet()).presentationDetents([.large]).presentationSizing(.page) }
+}
+
+/// The background of the lists of streams and of TorBox files: the page behind them, blurred, with the frosting of the title bar at half its
+/// strength. Without a wallpaper it is the plain one.
+private struct PickerSheet: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.presentationBackground {
+            if Appearance.shared.showsWallpaper {
+                let layers = Appearance.shared.sheetFrosting(dark: scheme == .dark)
+                ZStack {
+                    Rectangle().fill(.thinMaterial)
+                    ForEach(layers.indices, id: \.self) { layers[$0] }
+                }
+                .environment(\.colorScheme, scheme)
+                .ignoresSafeArea()
+            } else {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+            }
+        }
+    }
 }
 
 /// The title, the Close button and the room below them, for the lists of streams and of TorBox files.
