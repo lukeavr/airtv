@@ -27,6 +27,7 @@ All of it. The file, its rules and the stores have passed their tests on a compu
 
 - **All apps:** a movie or episode keeps its place when it plays from another source, such as a file in TorBox, a torrent from an addon or an addon's own link. The same source carries on exactly there, another one 10 seconds earlier. Watched marks and Continue Watching follow the source that was used last.
 - **All apps:** a main TV and the devices linked to it, or to one of its profiles, share their addons. Adding or removing one on a device or TV does the same on the others. Lists that differ are joined the first time. Clear saved data no longer removes them from the TV and the other devices. All of them need this version.
+- **iPhone and iPad:** the title of the stream list is larger, 26 points, and in the middle of the menu. A long one gets smaller or takes two lines, so that it stays clear of the Close button.
 - **iPhone and iPad:** on the first page of Explore, the space below the filters is the same as the space above them. Pages with filters have 16 points between the filters and the posters.
 - **iPhone and iPad:** the frosting above the list of streams ends higher, and there is less space around the filters. The number of streams and the addons that are still being asked are on one line. The Apple TV and the LG TV have neither that frosting nor a Close button, so nothing changes there.
 
