@@ -50,6 +50,12 @@ final class PlayerPage: UIViewController {
     private static let closer = DispatchQueue(label: "app.airtv.closer", qos: .userInitiated)
 
     private let picture = UIView()
+    /// Takes the touches, above the picture.
+    private let touches = UIView()
+    private var lastTap: (time: Date, x: CGFloat)?
+    /// The video that comes next. Looking it up takes too long to do for every look at the clock.
+    private var following: Video?
+    private var hasNext = false
     private let top = UIStackView(.horizontal, 10)
     private let bottom = UIView()
     private let middle = UIStackView(.horizontal, 36, align: .center)
@@ -84,13 +90,11 @@ final class PlayerPage: UIViewController {
         view.backgroundColor = .black
         view.tintColor = Theme.accent
         view.fill(with: picture)
+        // VLC listens for taps on the picture, for the menus of a DVD, and then makes the main thread wait for its drawing.
+        picture.isUserInteractionEnabled = false
+        view.fill(with: touches)
         buildBars()
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        let double = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
-        double.numberOfTapsRequired = 2
-        tap.require(toFail: double)
-        picture.addGestureRecognizer(tap)
-        picture.addGestureRecognizer(double)
+        touches.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
 
         try? AVAudioSession.sharedInstance().setActive(true)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -387,7 +391,6 @@ final class PlayerPage: UIViewController {
 
     // MARK: What comes next, and what can be skipped
 
-    private var following: Video? { Titles.shared.following(video, limit: 1).first }
     private var isEpisode: Bool { item?.place != nil || Titles.shared.catalogue.entry(for: video.id)?.season != nil }
 
     /// The file of the next episode, with one from the same folder first.
@@ -397,12 +400,15 @@ final class PlayerPage: UIViewController {
         return episode.video
     }
     /// An episode that the library does not have can come from an addon.
-    private var hasNext: Bool { nextVideo != nil || upcoming.status == .yes && Addons.shared.isReady }
     private var nextKind: SkipPart.Next { following == nil ? .nothing : isEpisode ? .episode : .video }
     /// Without a way to play it, a next episode is no use.
     private var nextStatus: SkipPart.NextEpisode { upcoming.status == .yes && !hasNext ? .no : upcoming.status }
 
-    private func updateNext() { nextButton.isHidden = !hasNext }
+    private func updateNext() {
+        following = Titles.shared.following(video, limit: 1).first
+        hasNext = nextVideo != nil || upcoming.status == .yes && Addons.shared.isReady
+        nextButton.isHidden = !hasNext
+    }
 
     private func goToNext() {
         if let next = nextVideo { return start(next) }
@@ -434,7 +440,7 @@ final class PlayerPage: UIViewController {
     private func updateSkip(at place: Double) {
         part = SkipPart.current(parts, at: place)
         var label = part?.label(before: nextKind, isEpisode: isEpisode, nextEpisode: nextStatus)
-        if part == nil, !parts.contains(where: { $0.kind == .credits }), hasNext, duration >= 300, place / duration >= 0.96 { label = isEpisode ? "Next episode" : "Play next" }
+        if part == nil, hasNext, duration >= 300, place / duration >= 0.96, !parts.contains(where: { $0.kind == .credits }) { label = isEpisode ? "Next episode" : "Play next" }
         skipButton.isHidden = label == nil
         if let label, skipButton.title(for: .normal) != label { UIView.performWithoutAnimation { skipButton.setTitle(label, for: .normal); skipButton.layoutIfNeeded() } }
     }
@@ -615,11 +621,14 @@ final class PlayerPage: UIViewController {
         updateTimes()
     }
 
-    @objc private func tapped() { showBars(top.isHidden) }
-
-    @objc private func tappedTwice(_ tap: UITapGestureRecognizer) {
-        let share = tap.location(in: view).x / max(1, view.bounds.width)
-        if share < 0.35 { skip(-10) } else if share > 0.65 { skip(10) } else { toggle() }
+    /// Answers at once. A second tap soon after it, on the same side, skips.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        let x = tap.location(in: view).x / max(1, view.bounds.width)
+        let isSecond = lastTap.map { Date().timeIntervalSince($0.time) < 0.35 && abs($0.x - x) < 0.15 } ?? false
+        lastTap = (Date(), x)
+        guard isSecond else { return showBars(top.isHidden) }
+        showBars(true)
+        if x < 0.35 { skip(-10) } else if x > 0.65 { skip(10) }
     }
 
     private func toggle() {

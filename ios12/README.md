@@ -13,6 +13,11 @@ AirTV for the first iPad Air, which stays on iOS 12.5.8. The main app in `ios` n
 
 ## Changes
 
+### 1.1.1 (29 December 2026)
+
+- The player answers a tap at once. It used to wait for a second one first. Two quick taps on a side still skip 10 seconds, and two in the middle no longer pause.
+- VLC no longer gets the taps, for which it made the app wait for its drawing. Screens behind the player rest while a video plays, and the next video is looked up only when it can have changed.
+
 ### 1.1 (29 December 2026)
 
 Not yet tried on the iPad.

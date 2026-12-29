@@ -115,7 +115,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
     private let spinner = UIActivityIndicatorView(style: Theme.isDark ? .white : .gray)
     private let results = ResultsPage()
     private var search: UISearchController!
-    private var listener: Listener?
+    private var listener: PageListener?
     private var cards: [TitleCard] = []
     private var shelf: [ShelfItem] = []
     private var isWaiting = false
@@ -153,8 +153,13 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Sort and filter", style: .plain, target: self, action: #selector(sort))
-        listener = Listener([.library, .titles, .positions]) { [weak self] in self?.changed() }
+        listener = PageListener([.library, .titles, .positions], self) { [weak self] in self?.changed() }
         update()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        listener?.appears()
     }
 
     /// Many changes can come at once, and the page is only worth making again a few times a second.

@@ -61,6 +61,26 @@ final class RowCell: UITableViewCell {
     }
 }
 
+/// Tells a screen to look again, but only while it can be seen. One that is hidden, such as behind the player, does so when it appears.
+final class PageListener {
+    private var listener: Listener?
+    private var isStale = false
+    private let action: () -> Void
+
+    init(_ changes: [Change], _ page: UIViewController, _ action: @escaping () -> Void) {
+        self.action = action
+        listener = Listener(changes) { [weak self, weak page] in
+            if page?.viewIfLoaded?.window == nil { self?.isStale = true } else { action() }
+        }
+    }
+
+    func appears() {
+        guard isStale else { return }
+        isStale = false
+        action()
+    }
+}
+
 /// A list in the app's look.
 class ListPage: UITableViewController {
     init() { super.init(style: .grouped) }
@@ -88,7 +108,7 @@ class ListPage: UITableViewController {
 final class FolderPage: ListPage {
     private let id: String?
     private var items: [LibraryItem] = []
-    private var listener: Listener?
+    private var listener: PageListener?
 
     init(_ id: String?) {
         self.id = id
@@ -104,8 +124,13 @@ final class FolderPage: ListPage {
             puller.addTarget(self, action: #selector(pull), for: .valueChanged)
             refreshControl = puller
         }
-        listener = Listener([.library, .positions]) { [weak self] in self?.update() }
+        listener = PageListener([.library, .positions], self) { [weak self] in self?.update() }
         update()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        listener?.appears()
     }
 
     private func update() {

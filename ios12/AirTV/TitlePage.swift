@@ -9,7 +9,7 @@ final class TitlePage: ListPage {
     private var episodes: [Int: EpisodeDetails] = [:]
     private var numbers: [Int] = []
     private var versions: [Video] = []
-    private var listener: Listener?
+    private var listener: PageListener?
     private var like: ListLoader?
 
     init(_ id: String) {
@@ -36,7 +36,7 @@ final class TitlePage: ListPage {
         tableView.register(PosterRow.self, forCellReuseIdentifier: "like")
         season = newestLink?.video.id.linkedPlace?.season ?? card.current(Model.shared.positions)?.season ?? seasons.first
         if let title = whole, !Titles.shared.key.isEmpty { like = ListLoader(.like(title, name: card.name)) }
-        listener = Listener([.titles, .positions, .tv]) { [weak self] in self?.update() }
+        listener = PageListener([.titles, .positions, .tv], self) { [weak self] in self?.update() }
         update()
         if let title = card.summary?.id {
             Titles.shared.details(title) { [weak self] in
@@ -48,6 +48,11 @@ final class TitlePage: ListPage {
             }
         }
         loadEpisodes()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        listener?.appears()
     }
 
     private func loadEpisodes() {
