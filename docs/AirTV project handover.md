@@ -1,6 +1,17 @@
 # AirTV project handover
 
-Version 1.0 · 29 Dec 2026, 10:45 SAST · Read this first, and open other files only when a task needs them.
+Version 2.0 · 29 Dec 2026 · For a Claude project coordinator on another account · Read this first, and open other files only when a task needs them.
+
+AirTV plays TorBox, addon, YouTube and Twitch video on iPhone and iPad and hands it to an Apple TV or LG TV app. The owner is Luke (GitHub `lukeavr`).
+
+You can't see the earlier project's chat, threads or `claude.ai` links. Everything needed is in the repository and the zip that came with this file.
+
+## Set up first
+
+1. Add the repository `lukeavr/airtv` to the project. Reading works for anyone; pushing and starting builds needs Luke's GitHub access.
+2. Put the zip's files in the project files.
+3. Copy "Luke's rules" below into the project instructions.
+4. Make sure the earlier project has stopped pushing, so two coordinators don't change the same branch.
 
 ## Status
 
@@ -12,7 +23,7 @@ Version 1.0 · 29 Dec 2026, 10:45 SAST · Read this first, and open other files 
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
-- **0.35:** branch `next`, commit d72e6d9. Started on 29 Dec at about 10:35 SAST; its Mac job was waiting at GitHub when this was written. First compile of the new Swift screens, so it may need a fix. Check the result in the thread "Integrate Twitch live streams".
+- **0.35:** branch `next`, commit d72e6d9. Started on 29 Dec; its Mac job was waiting at GitHub when this was written. First compile of the new Swift screens, so it may need a fix. Check the newest runs in the repository's [Actions](https://github.com/lukeavr/airtv/actions); the app and the LG TV package are separate runs.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)
@@ -25,19 +36,21 @@ Version 1.0 · 29 Dec 2026, 10:45 SAST · Read this first, and open other files 
 - TV top row: Search, Explore, YouTube, Twitch, Settings, More, with Refresh at the right end.
 - Twitch on TV: followed live channels in AirTV, or open a Twitch app (LG: choose one or type its app ID). The list needs a free Twitch Client ID in the iPhone's settings, then a sign-in on each TV.
 
-## Threads
+## Work streams
 
-| Thread | Where it is | To continue |
+Start one thread for each only when there is work for it.
+
+| Work | Where it is | To continue |
 | --- | --- | --- |
-| Integrate Twitch live streams | Makes all builds; 0.35 is running | Fix compile errors if any, send downloads and a short guide |
-| Test YouTube videos and lives | Merged into `next` | Luke tests 0.35: `airtv-youtube-test.md` |
-| Fix stream provider addons | Merged | Luke tests: `airtv-stream-providers-test.md` |
-| Export and import settings | Merged | Luke tests export, edit, import |
-| Control playback between iPhone and iPad | Merged | Luke tests YouTube control and the device menu |
-| Adjust title frosting and spacing | Merged | Luke checks the look. Lowering iPad titles once froze Settings, so check that first |
+| Builds and Twitch | Branch `next` holds all the work | Get 0.35 green, then send Luke the downloads and a short guide |
+| YouTube | In `next` | Luke tests: `airtv-youtube-test.md` |
+| Stream addons and filters | In `next` | Luke tests: `airtv-stream-providers-test.md` |
+| Settings export and import | In `next` | Luke tests export, edit, import |
+| Control between iPhone and iPad | In `next` | Luke tests YouTube control and the device menu |
+| Title bars and spacing | In `next` | Luke checks the look. Lowering iPad titles once froze Settings, so check that first |
+| Profiles, local library | Done, in 0.33 and later | Only if Luke reports a problem |
+| Apple TV port | Separate feedback is on hold at Luke's request | Wait for Luke; the app itself still gets every change |
 | iOS 12 port | Test app 0.2 built | See below |
-| Apple TV port | On hold at Luke's request | Do nothing until Luke says so; the Apple TV app itself is updated through the other threads |
-| Add user profiles; Add a separate local library | Resolved, in 0.33 and later | Reopen only for a problem |
 
 ## iOS 12 port (first iPad Air, iOS 12.5.8)
 
@@ -66,11 +79,11 @@ H.264 1080p has never been measured. **Then:** compare with 0.1 and recommend a 
 ## Luke's rules
 
 - Keep the Apple TV app in sync with the LG, iPhone and iPad apps.
-- When a build is ready for Luke, mark that thread as waiting on Luke and start no more Mac jobs from it.
+- When a build is ready for Luke, mark that thread as waiting on Luke and start no more GitHub Mac jobs from it until Luke has tested.
+- Give a recommendation with any decision.
+- Keep token use low: short replies, few checks.
 - Don't build while Luke says notes are still coming.
 
 ## Other files
 
-Files named `airtv-….md` are in the project's files, not in this repository.
-
-Technical detail: [AirTV technical handover 1.4](archive/AirTV%20technical%20handover%201.4.md) ( 26 Dec; older than profiles, YouTube, Twitch and the Apple TV app). History by branch: end of `airtv-status.md`. Behaviour and design: `airtv-functional-spec.md` and `airtv-design-document.md`; the newest ones are in this folder, as `AirTV functional spec.md` and `AirTV design document.md`.
+Technical detail: [AirTV technical handover 1.4](archive/AirTV%20technical%20handover%201.4.md) (version 1.4, 26 Dec; older than profiles, YouTube, Twitch and the Apple TV app). History by branch: end of `airtv-status.md`. Behaviour and design: `AirTV functional spec.md` and `AirTV design document.md` in this folder, which are newer than the copies in the zip. The other files named `airtv-….md` are only in the zip.
