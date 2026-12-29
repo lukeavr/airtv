@@ -1,6 +1,6 @@
 import { type FailReason, type Handoff, IDLE, type PlaybackState, type Status, type Subtitle } from '../../../shared/protocol';
 import type { FoundSubtitle } from '../../../shared/internal';
-import { isLive } from '../../../shared/twitch';
+import { AUTO, isLive } from '../../../shared/twitch';
 import { AUTO_SUBTITLE, readWebSubtitle } from '../../../shared/subtitles';
 import { call, SERVICE } from './luna';
 import { type Cue, cueAt, parseSrt } from './srt';
@@ -18,6 +18,8 @@ const STUCK_LIMIT = 15000;
 const START_DELAY = 900;
 const LONGEST_DELAY = 3000;
 const DELAY_KEY = 'startDelay';
+/** The quality that was chosen last for live channels. */
+const QUALITY_KEY = 'twitchQuality';
 /** A video can start a few seconds early and then jump to its place. That, and changing the audio track, is waited for without sound. */
 const SETTLE_LIMIT = 2500;
 const SETTLED = 0.8;
@@ -79,6 +81,10 @@ export class Player {
   /** Changes with each new load, so that late answers for an old one are ignored. */
   private turn = 0;
   private pausedAt = 0;
+  /** For live channels. One that a channel does not have counts as Auto. */
+  private quality = localStorage.getItem(QUALITY_KEY) ?? AUTO;
+  /** The TV could not play the chosen quality of this channel. */
+  private refusesQuality = false;
 
   constructor(private holder: HTMLElement, private events: PlayerEvents) {
     setInterval(() => this.tick(), TICK);
@@ -94,6 +100,7 @@ export class Player {
     this.from = Math.max(0, job.position);
     this.reported = false;
     this.renewed = false;
+    this.refusesQuality = false;
     this.wantsPlay = true;
     this.openedAt = Date.now();
     this.load(this.isLive ? 'plain' : 'labelled');
@@ -109,6 +116,26 @@ export class Player {
     if (!this.job || !this.isLive || this.status === 'loading') return;
     this.wantsPlay = true;
     void this.renewLive();
+  }
+
+  /** Starts the live channel again in this quality, and keeps it for the next one. */
+  setQuality(name: string): void {
+    if (!this.job || !this.isLive || (name !== AUTO && !this.job.qualities?.some((one) => one.name === name))) return;
+    localStorage.setItem(QUALITY_KEY, name);
+    if (name === this.qualityNow) return;
+    this.quality = name;
+    this.refusesQuality = false;
+    this.wantsPlay = true;
+    void this.renewLive();
+  }
+
+  /** The chosen quality, when this channel has it and the TV plays it. */
+  private get chosen() {
+    return this.refusesQuality ? undefined : this.job?.qualities?.find((one) => one.name === this.quality);
+  }
+
+  private get qualityNow(): string {
+    return this.chosen?.name ?? AUTO;
   }
 
   stop(): void {
@@ -200,6 +227,7 @@ export class Player {
       subtitle: this.subtitle,
       tracks: job.tracks,
       ...(job.source?.link ? { source: job.source } : {}),
+      ...(job.qualities?.length ? { quality: { names: [AUTO, ...job.qualities.map(({ name }) => name)], now: this.qualityNow } } : {}),
     };
   }
 
@@ -236,11 +264,12 @@ export class Player {
     video.addEventListener('waiting', mine(() => this.started && this.wantsPlay && this.setStatus('buffering')));
     video.addEventListener('playing', mine(() => this.started && this.setStatus('playing')));
     if (this.isLive) {
-      // The TV plays the list itself and chooses the quality. If it does not see what kind of file it is, the second way says so.
-      if (way === 'plain') video.src = job.link;
+      // With Auto, the TV plays the whole list and chooses the quality itself. If it does not see what kind of file it is, the second way says so.
+      const link = this.chosen?.link ?? job.link;
+      if (way === 'plain') video.src = link;
       else {
         const source = document.createElement('source');
-        source.setAttribute('src', job.link);
+        source.setAttribute('src', link);
         source.setAttribute('type', LIST_TYPE);
         source.addEventListener('error', mine(() => void this.recover('error')));
         video.appendChild(source);
@@ -290,6 +319,10 @@ export class Player {
     if (this.isLive) {
       if (!this.renewed) return this.renewLive();
       if (this.way === 'plain') return this.load('labelled');
+      if (this.chosen) {
+        this.refusesQuality = true;
+        return this.load('plain');
+      }
       return this.fail('format');
     }
     if (this.started) this.from = this.position || this.from;
@@ -320,7 +353,7 @@ export class Player {
     const reply = await call(`${SERVICE}/renew`, { file: job.file, link: job.link });
     if (turn !== this.turn) return;
     if (!reply.returnValue) return this.fail(reply.reason ?? 'twitch');
-    this.job = { ...job, link: reply.link };
+    this.job = { ...job, link: reply.link, qualities: reply.qualities };
     this.load('plain');
   }
 

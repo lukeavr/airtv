@@ -132,17 +132,19 @@ extension LiveSession {
         case .playing: player.state.paused ? "paused" : player.state.buffering ? "buffering" : "playing"
         }
         return Message.State(
-            status: status, file: channel.file, title: channel.name, folder: "Twitch", position: 0, duration: 0, audio: 0, subtitle: "off", tracks: .init()
+            status: status, file: channel.file, title: channel.name, folder: "Twitch", position: 0, duration: 0, audio: 0, subtitle: "off", tracks: .init(),
+            quality: quality.map { .init(names: qualities.map(\.name), now: $0.name) }
         )
     }
 
     /// A button on the remote of another device. Stopping is left to the caller.
-    func carryOut(_ action: String) {
+    func carryOut(_ action: String, text: String?) {
         let isPaused = PlayerModel.shared.state.paused
         switch action {
         case "live": open()
         case "play": if isPaused { togglePause() }
         case "pause": if !isPaused { togglePause() }
+        case "quality": if let wanted = qualities.first(where: { $0.name == text }) { choose(wanted) }
         default: break
         }
     }

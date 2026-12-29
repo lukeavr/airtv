@@ -471,9 +471,9 @@ export class Hub {
   /** A live channel comes without a link, because Twitch gives each device its own. */
   private async handOffChannel(home: Home, body: Handoff, channel: string, asked: number): Promise<void> {
     try {
-      const link = await this.twitch!.address(channel);
+      const stream = await this.twitch!.stream(channel);
       if (asked !== this.asked || !this.app) return;
-      const handoff: Handoff = { ...body, link, position: 0, duration: 0, playAt: undefined };
+      const handoff: Handoff = { ...body, ...stream, position: 0, duration: 0, playAt: undefined };
       this.start(handoff);
       this.app({ event: 'handoff', handoff, profile: home.profile.id });
     } catch (error) {
