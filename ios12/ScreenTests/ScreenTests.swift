@@ -63,10 +63,14 @@ final class ScreenTests: XCTestCase {
         sleep(1)
         take("7-settings")
         app.staticTexts["Add a TV"].tap()
-        app.staticTexts["Enter an address"].tap()
-        app.alerts.textFields.firstMatch.typeText("localhost")
-        app.alerts.buttons["Connect"].tap()
-        let asksForCode = app.alerts["Code on the TV"].waitForExistence(timeout: 60)
+        // The browser that stands in for the TV can take too long to open the first time.
+        var asksForCode = false
+        for _ in 1...3 where !asksForCode {
+            app.staticTexts["Enter an address"].tap()
+            app.alerts.textFields.firstMatch.typeText("localhost")
+            app.alerts.buttons["Connect"].tap()
+            asksForCode = app.alerts["Code on the TV"].waitForExistence(timeout: 30)
+        }
         take("8-code")
         XCTAssert(asksForCode)
         app.alerts.textFields.firstMatch.typeText(code())
@@ -232,8 +236,13 @@ final class ScreenTests: XCTestCase {
 
     /// Shows the player's buttons, which hide after a while.
     private func bars() {
-        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
-        XCTAssert(app.buttons["Subtitles"].waitForExistence(timeout: 3), "The buttons did not show")
+        // They can hide between a look and a tap, and that tap then does the opposite.
+        for _ in 1...3 {
+            if app.buttons["Subtitles"].exists { return }
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            if app.buttons["Subtitles"].waitForExistence(timeout: 2) { return }
+        }
+        XCTFail("The buttons did not show")
     }
 
     /// Taps a button of the player, as quickly after each other as a person can. The buttons are shown afresh first, so that they do not hide just then.

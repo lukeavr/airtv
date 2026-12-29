@@ -152,13 +152,15 @@ jobs:
   # only runs when it is asked for, by hand or with [screens] in the commit message.
   screens:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
-    runs-on: macos-15
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     # No Mac here can simulate iOS 12. iOS 15 is the oldest that Xcode 16.4 has, and the other one is what the Mac came with.
     strategy:
       fail-fast: false
       matrix:
-        ios: ["15.5", ""]
+        include:
+          - { mac: macos-15-intel, ios: "15.5" }
+          - { mac: macos-15, ios: "" }
     env:
       IOS: ${{ matrix.ios }}
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
