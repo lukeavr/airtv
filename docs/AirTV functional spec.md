@@ -2,9 +2,9 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.3 (1.0 approved)**
+**Version 15.4 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.3 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.4 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
 ## Points to review
 
@@ -496,7 +496,8 @@ iPhones and iPads that are linked to the same profile on the same TV see what pl
 - **When it cannot.** “Open AirTV on [device], then try again”, or that a list or page has to be closed there first. The video goes on where it was.
 - **Positions.** While a video plays, its position goes to the connected devices that share the profile of the main TV, once it is saved, so that Continue Watching is right on both. Trakt is told by the device that plays.
 - **Losing the connection.** The remote says “Reconnecting” for 10 seconds and then closes. The other device plays on.
-- **Not covered.** YouTube on its own page. Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
+- **YouTube on its own page** works in the same way, for videos, Shorts and lives. The remote has play, pause, skips, position, volume and Stop; a live has no position, and gets **Back to live**. Sound, subtitles and skip times belong to YouTube’s page. The video can move to this device, or to YouTube’s own app on a TV, and from the page’s TV button, held, to another iPhone or iPad. It opens on YouTube’s page there, within 2 seconds of the same place, so YouTube has to be on in Settings on that device. A video that has been paused for 10 minutes, or whose page was left, no longer shows. During an advert the remote says so, and shows no position.
+- **Not covered.** Moving a video from one TV to another TV, or from another device to a third one. The TV apps control nothing but themselves.
 
 **How it connects.** Each device announces `_airtv-device._tcp` while AirTV is on screen or plays, with a certificate of its own, and connects to every other one it finds. Every TV gives each profile a key of its own, and gives it only to the devices of that profile. The devices first find which of those keys they have in common, by tags that are different each time, and then show that they have them without sending them: each signs a random text of the other, together with the certificate, with HMAC-SHA256. Devices without a TV use the TorBox key in the same way. A device without a common key is left alone. When a device leaves a profile, the TV makes a new key for the profile, which the other devices get when they next connect to that TV. The messages are those between the iPad and the TV: `state`, `control`, `handoff`, `started` and `failed`, and besides them `about` (name, volume, whether AirTV is on screen, and its TVs), `move`, `moved` and `position`.
 
@@ -1088,6 +1089,10 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A137 | Remove a quotation mark from the file and import it | AirTV says near which line the mistake is, and nothing has changed |
 | A138 | Import a file with another addon and title while each TV is connected | Both appear on the TV without doing anything there |
 | A139 | Import an old file on a device with newer history | The newer places stay, and nothing is removed |
+| A140 | Play a YouTube video on the iPad, and control it from the iPhone | The bar and remote show its name and place. Play, pause, skips, position, volume and Stop work |
+| A141 | Do the same with a YouTube live | Play, pause and Back to live work, and no position is shown |
+| A142 | Move a YouTube video from the iPad to the iPhone in the remote, and back by holding the page’s TV button | Each time it plays on within 2 seconds of the same place, and stops where it was |
+| A143 | Keep the list of the remote’s wide button open for 10 seconds while something plays | It does not flash |
 
 ## Version history
 
@@ -1095,6 +1100,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.4 | 29 Dec 2026 | iPhones and iPads control each other’s YouTube page, and move its video. A140 to A143 added. | Your notes on build 0.34 |
 | 15.3 | 29 Dec 2026 | Exporting and importing settings on the iPad and iPhone, as a text file that can be edited. A135 to A139 added. | You asked for it, and for a file that you can edit |
 | 15.2 | 29 Dec 2026 | A movie or episode keeps its place across sources. Addons are shared between a main TV and the devices of a profile, with the new `addons` message. Less space around the stream filters. A130 to A134 added. | Your notes on build 0.34 |
 | 15.1 | 29 Dec 2026 | Streams that are not torrents play from the addon’s own link, so MediaFusion, AIOStreams and Real-Debrid work. The stream list fills as addons answer, with filters for debrid service and addon. Languages and subtitles from more addons. IMDb IDs are asked first. A124 to A129 added, A45 changed. | You chose it after the stream provider investigation, and asked for the filters |
