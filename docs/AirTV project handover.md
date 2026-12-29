@@ -17,7 +17,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.39 | Luke's test | 0.38 tested by Luke; the note is in 0.39 |
+| iPhone and iPad | 0.39 | Merge of pull request 7 into `next` | 0.39 tested by Luke on 29 Dec 2026, no notes. Open: a Twitch stream on the iPad pauses about every 5 minutes; the cause is not confirmed and needs a problem report from the iPad |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
