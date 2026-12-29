@@ -101,6 +101,7 @@ struct StremioView: View {
                 .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
         }
+        .cardList()
     }
 
     /// How many streams there are so far, and which addons are still being asked.

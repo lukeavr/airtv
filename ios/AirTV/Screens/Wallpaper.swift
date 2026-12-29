@@ -177,6 +177,8 @@ extension EnvironmentValues {
     @Entry var openPage: OpenPage?
     /// Light or dark mode as it really is, where the text is white over a dark wallpaper.
     @Entry var cardScheme: ColorScheme?
+    /// The mode of the text on the wallpaper, inside a list that has the mode of its cards.
+    @Entry var wallpaperScheme: ColorScheme?
     /// How much the wallpaper behind this view is frosted.
     @Entry var frostDepth = FrostDepth.page
 }
@@ -391,10 +393,28 @@ private struct FrostedCard<S: Shape>: ViewModifier {
 
 private struct CardRows: ViewModifier {
     @Environment(\.frostDepth) private var depth
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        content.onCard().listRowBackground(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth) : nil)
+        let isDark = (cardScheme ?? scheme) == .dark
+        content.onCard().listRowBackground(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth, isDark: isDark) : nil)
     }
+}
+
+/// A list of cards over the wallpaper. The system draws the cards, the lines between them and the arrows in the mode of the list, so the list has the
+/// mode of its cards: that of the device, or dark when a dark page opened it. What stands on the wallpaper itself goes back with `onWallpaper()`.
+private struct CardList: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.onCard().environment(\.wallpaperScheme, scheme) }
+}
+
+private struct OnWallpaper: ViewModifier {
+    @Environment(\.wallpaperScheme) private var wallpaperScheme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.environment(\.colorScheme, wallpaperScheme ?? scheme) }
 }
 
 /// A button on a frosted capsule, such as a filter.
@@ -491,6 +511,12 @@ extension View {
     /// Rows of a list or form, as frosted cards over the wallpaper.
     func cardRows() -> some View { modifier(CardRows()) }
 
+    /// A list whose rows are cards, on a page with `textOnWallpaper()`.
+    func cardList() -> some View { modifier(CardList()) }
+
+    /// For what stands on the wallpaper itself inside a `cardList()`: the colours of the text around the list.
+    func onWallpaper() -> some View { modifier(OnWallpaper()) }
+
     /// What every sheet starts with: its own wallpaper, and light or dark like the page that opened it.
     func sheetLook(isDark: Bool = false) -> some View { modifier(SheetLook(isDark: isDark)).darkened(isDark) }
 }
@@ -504,6 +530,7 @@ private struct SheetLook: ViewModifier {
         content
             .environment(\.colorScheme, isDark ? .dark : cardScheme ?? scheme)
             .environment(\.cardScheme, nil)
+            .environment(\.wallpaperScheme, nil)
             .environment(\.isOverWallpaper, false)
             .environment(\.openPage, nil)
             .tint(.accentLine)

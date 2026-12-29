@@ -34,6 +34,7 @@ struct PickerTop<Content: View>: View {
         Section {
             // One row, so that the list adds no space of its own inside it.
             VStack(alignment: .leading, spacing: 0) { content }
+                .onWallpaper()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, isFirst ? room : 24)
                 .listRowInsets(EdgeInsets())

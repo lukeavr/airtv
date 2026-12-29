@@ -37,7 +37,26 @@
 
 ### What has not run on a device
 
-All of it. How well this iPad plays 10-bit HEVC and 4K is the biggest unknown.
+Playing to and controlling a TV, and the smoother scrolling. Luke has not said how each video format plays.
+
+## Notes on build 0.38 (0.39)
+
+### What changed
+
+- **iPhone and iPad:** in light mode, the rows of every list have light cards with black text, also over a dark wallpaper: streams, TorBox files, Folders and the search results. The system drew the cards in the mode of the whole list, which was dark there so that text on the wallpaper is white. A list has the mode of its cards now: that of the device, or dark when the page of a movie or show, or the player, opened it. Only what stands on the wallpaper itself keeps the white text.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/Wallpaper.swift` (`CardList`, `OnWallpaper`, `CardRows`), `Style.swift`, `StremioView.swift`, `WatchedMenu.swift`, `LibraryView.swift`, `Services/Appearance.swift`
+
+### Test steps
+
+A166 and A167 in the functional spec.
+
+### What has not run on a device
+
+All of it.
 
 ## Notes on build 0.37 (0.38)
 

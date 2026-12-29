@@ -17,10 +17,10 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.38 | Luke's test | 0.37 tested by Luke; the notes are in 0.38 |
+| iPhone and iPad | 0.39 | Luke's test | 0.38 tested by Luke; the note is in 0.39 |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
-| iPadOS 16 | 0.37, run [52519012151](https://github.com/lukeavr/airtv/actions/runs/52519012151) | Luke's test | First 12.9-inch iPad Pro. Test steps at the top of `CHANGELOG.md` |
+| iPadOS 16 | 0.38, run [52533710803](https://github.com/lukeavr/airtv/actions/runs/52533710803) | Luke's test | 0.37 works very well on the first 12.9-inch iPad Pro; the TV is untested. 0.38 is for smoother scrolling. Test steps at the top of `CHANGELOG.md` |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
@@ -28,6 +28,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 - **0.36:** five changes from Luke's notes on 0.35, on branch `claude/project-thread-5ou5q9` with a pull request to `next`. Test steps A152 to A156. Everything else in 0.35 passed, except import, which Luke tests with the iOS 12 port.
 - **0.37:** eight changes from Luke's notes on 0.36, on the same branch and pull request. Test steps A157 to A163.
 - **0.38:** the background, the room above the filters and the lists of filters, from Luke's recording of 0.37, on the same branch and pull request. Test steps A161, A162, A164 and A165.
+- **0.39:** light cards in every list in light mode, from Luke's note on 0.38. Test steps A166 and A167.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)
