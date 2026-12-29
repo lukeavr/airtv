@@ -62,9 +62,11 @@ struct ExploreView: View {
 
     private var rows: some View {
         // Not a lazy stack: SwiftUI can get stuck when one lazy stack holds another, and each row is lazy itself.
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: FilterRoom.above(.title2)) {
             browsing.padding(.horizontal, margin)
-            ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
+            VStack(alignment: .leading, spacing: 32) {
+                ForEach(ExploreList.rows(watched: ExploreList.watched(TitleStore.shared.catalogue, app.positions)), id: \.self) { ExploreRow(list: $0, margin: margin) }
+            }
         }
         .padding(.vertical, 12)
     }
@@ -176,7 +178,7 @@ struct ExploreListView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: FilterRoom.gap) {
                 if case .browse(let filter) = list {
                     let binding = Binding(get: { filter }, set: { list = .browse($0) })
                     if let provider = filter.provider.flatMap(Provider.named) { ProviderBar(filter: binding, provider: provider) }
