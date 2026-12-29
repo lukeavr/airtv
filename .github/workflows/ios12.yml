@@ -82,9 +82,11 @@ jobs:
           for name in glShaderSource VTIsHardwareDecodeSupported; do grep " _$name$" "$RUNNER_TEMP/symbols"; done
           strings -a "$engine" > "$RUNNER_TEMP/strings"
           for text in 'gl_FragColor = result * FillColor;' 'void main(void) {' 'Coefficients' 'videotoolbox-hw-decoder-only' \
-            'videotoolbox-cvpx-chroma' "device doesn't support HEVC" 'built with support for libplacebo'; do
+            'videotoolbox-cvpx-chroma' "device doesn't support HEVC"; do
             grep -F -m1 -- "$text" "$RUNNER_TEMP/strings" || { echo "FAILED: the engine lacks: $text"; exit 1; }
           done
+          # Whether VLC has a color conversion of its own. The app's replaces it either way.
+          grep -E -i 'libplacebo|tone-mapping|result = %s' "$RUNNER_TEMP/strings" | sort -u | head -20 || true
           cc -Wall -Iios12/Engine -dynamiclib -DLIBRARY -framework VideoToolbox -framework CoreMedia -install_name "$RUNNER_TEMP/MobileVLCKit" -o "$RUNNER_TEMP/MobileVLCKit" ios12/Checks/redirect.c
           cc -Wall -Iios12/Engine -framework VideoToolbox -framework CoreMedia -o "$RUNNER_TEMP/redirect" ios12/Checks/redirect.c ios12/Engine/*.c "$RUNNER_TEMP/MobileVLCKit"
           "$RUNNER_TEMP/redirect"

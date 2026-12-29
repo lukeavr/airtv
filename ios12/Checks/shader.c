@@ -17,6 +17,11 @@ int main(void)
     converted = AirTVConvertedShader(picture, AirTVTransferHLG);
     good = good && converted;
     free(converted);
+    // VLC's own conversion makes way for the app's.
+    converted = AirTVConvertedShader("uniform vec4 Coefficients[4];\nvec4 _map_0(vec4 c) { return c; }\nvoid main(void) {\n"
+        " vec4 result = color0;\n result = (color1 * Coefficients[1]) + result;\n result = _map_0(result);\n gl_FragColor = result * FillColor;\n}", AirTVTransferPQ);
+    good = good && converted && !strstr(converted, "_map_0(result)") && strstr(converted, "result = (color1 * Coefficients[1]) + result;\n result = vec4(airtv_screen(");
+    free(converted);
     // Ordinary video, and subtitles, stay as they are.
     good = good && !AirTVConvertedShader(picture, 0) && !AirTVConvertedShader(picture, 1) && !AirTVConvertedShader(MAIN, AirTVTransferPQ);
     puts(good ? "PASSED" : "FAILED");

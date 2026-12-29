@@ -16,7 +16,7 @@ A small, throwaway app for the first iPad Air on iOS 12.5.8. It shows whether th
 Not yet tried on the iPad.
 
 - **HEVC plays through Apple's decoder, inside VLC.** VLC asks whether the chip can decode HEVC and skips Apple's decoder if not. The app answers yes, because on iOS 12 that decoder also works without the chip. VLC's own decoder is still there to compare with.
-- **HDR colors are converted for an ordinary screen.** VLC 3 has no conversion on iOS, so HDR10 and HLG looked washed out. The app adds one to the code that VLC gives the graphics chip. Subtitles are left alone. The app reads from an MKV file whether it is HDR; for other files it goes by the name.
+- **HDR colors are converted for an ordinary screen.** VLC does not do this well here, for a reason not yet known. The app puts its own conversion in the code that VLC gives the graphics chip, in place of any that VLC has. Subtitles are left alone. The app reads from an MKV file whether it is HDR; for other files it goes by the name.
 - 10-bit HEVC no longer gives a warning. 4K HEVC, 10-bit H.264 and Dolby Vision profile 5 do.
 - "Faster decoding" is gone.
 

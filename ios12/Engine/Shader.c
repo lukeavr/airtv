@@ -34,6 +34,20 @@ static const char *const hlg =
 static const char *const begin = "void main(void) {";
 static const char *const end = " gl_FragColor = result * FillColor;";
 
+/// Leaves out VLC's own conversion, a line such as " result = _color_map(result);", so that colors are not converted twice.
+static void copyWithoutConversion(char *to, const char *from, const char *last)
+{
+    static const char start[] = " result = ", finish[] = "(result);\n";
+    while (from < last) {
+        const char *line = memchr(from, '\n', (size_t)(last - from));
+        size_t length = line ? (size_t)(line + 1 - from) : (size_t)(last - from);
+        bool isOld = length > sizeof(start) + sizeof(finish) - 2 && !strncmp(from, start, sizeof(start) - 1)
+            && !strncmp(from + length - (sizeof(finish) - 1), finish, sizeof(finish) - 1);
+        if (!isOld) strncat(to, from, length);
+        from += length;
+    }
+}
+
 char *AirTVConvertedShader(const char *source, int transfer)
 {
     if (transfer != AirTVTransferPQ && transfer != AirTVTransferHLG) return NULL;
@@ -51,7 +65,7 @@ char *AirTVConvertedShader(const char *source, int transfer)
     memcpy(code, source, at);
     code[at] = 0;
     strcat(strcat(code, light), shared);
-    strncat(code, main, (size_t)(last - main));
+    copyWithoutConversion(code, main, last);
     strcat(strcat(code, change), last);
     return code;
 }
