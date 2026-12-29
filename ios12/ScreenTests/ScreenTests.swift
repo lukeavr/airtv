@@ -25,22 +25,24 @@ final class ScreenTests: XCTestCase {
         sleep(4)
         take("2-library")
         show.tap()
-        XCTAssert(app.staticTexts["1. The tide 1"].firstMatch.waitForExistence(timeout: 10))
+        // The first one has a mark in front, because it has been watched.
+        let second = app.staticTexts["2. The tide 2"].firstMatch.waitForExistence(timeout: 10)
         sleep(1)
         take("3-show")
+        XCTAssert(second)
 
         app.staticTexts["2. The tide 2"].firstMatch.tap()
         XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 20))
         sleep(6)
         take("4-player")
-        if !app.buttons["Subtitles"].exists { app.otherElements.firstMatch.tap() }
+        if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
         app.buttons["+10 s"].tap()
         sleep(3)
         if !app.buttons["Subtitles"].exists { app.windows.firstMatch.tap() }
         app.buttons["Subtitles"].tap()
         sleep(1)
         take("5-subtitles")
-        app.buttons["Off"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Off'")).firstMatch.tap()
         if !app.buttons["Close"].waitForExistence(timeout: 2) { app.windows.firstMatch.tap() }
         app.buttons["Close"].tap()
         sleep(2)
