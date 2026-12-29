@@ -137,7 +137,7 @@ final class PlayerPage: UIViewController {
         soundButton = ActionButton("Sound", .overVideo) { [weak self] in self?.chooseSound($0) }
         subtitleButton = ActionButton("Subtitles", .overVideo) { [weak self] in self?.chooseSubtitles($0) }
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        name.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
         top.isLayoutMarginsRelativeArrangement = true
         top.layoutMargins = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
         for item in [ActionButton("Close", .overVideo) { [weak self] _ in self?.close() }, name, soundButton!, subtitleButton!] { top.addArrangedSubview(item) }
@@ -255,6 +255,7 @@ final class PlayerPage: UIViewController {
         let (number, video) = (number, video)
         (phase, startTook, hasChosenTracks, target, opened, lastPlace, lastMoved) = (.opening, nil, false, nil, Date(), -1, Date())
         message.text = nil
+        isWanted = true
         showBars(true)
         spinner.startAnimating()
         retire()
@@ -318,7 +319,7 @@ final class PlayerPage: UIViewController {
     }
 
     private func fail(_ text: String, _ code: String) {
-        phase = .failed
+        (phase, isWanted) = (.failed, false)
         spinner.stopAnimating()
         message.text = text
         showBars(true)

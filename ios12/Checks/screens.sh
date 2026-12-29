@@ -10,6 +10,7 @@ if [ -n "$IOS" ]; then
   say "getting iOS $IOS"
   sudo xcodes runtimes install "iOS $IOS" 2>&1 | tail -5
   xcrun simctl list runtimes
+  say "asked"
   device=$(xcrun simctl create "Old iPad" "iPad Air 2" "iOS$IOS") || exit 1
 else
   device=$(xcrun simctl list devices available -j | python3 -c '
@@ -23,7 +24,7 @@ python3 -I prepare.py
 which xcodegen > /dev/null || brew install xcodegen > /dev/null
 xcodegen generate
 (cd ../tv && limit 180 npm ci && limit 60 npm run build) > tv.log 2>&1
-limit 900 xcodebuild build-for-testing -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+limit 900 xcodebuild build-for-testing -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- \
   > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -60; exit 1; }
 say built
 
@@ -35,7 +36,7 @@ result=0
 TEST_RUNNER_PICTURES="$PWD/build/pictures" TEST_RUNNER_SETTINGS="$PWD/Checks/settings.json" limit 1500 xcodebuild test-without-building \
   -project AirTV12.xcodeproj -scheme AirTV12 -destination "id=$device" -derivedDataPath build > test.log 2>&1 || result=1
 say "tests finished, $result"
-grep -E "error:|Test Case|    t = |rash" test.log | cut -c1-220 | tail -260
+grep -E "error:|Test Case|Synthesize|: Tap |rash" test.log | cut -c1-200 | tail -300
 grep -E "^Test Case.*(passed|failed)|: error:" test.log
 limit 30 xcrun simctl io "$device" screenshot build/pictures/99-last.png > /dev/null 2>&1
 tail -5 tv.log

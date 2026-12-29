@@ -6,7 +6,7 @@ import UIKit
 final class EventLog {
     static let shared = EventLog()
     private static let limit = 500
-    private static let earlierLimit = 200
+    private static let earlierLimit = 400
 
     private let queue = DispatchQueue(label: "app.airtv.log", qos: .utility)
     private let file = URL.airTV.adding(path: "events.txt")
@@ -20,7 +20,8 @@ final class EventLog {
         clock.dateFormat = "dd/MM HH:mm:ss"
         earlier = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(Self.earlierLimit).map(String.init)
         try? FileManager.default.createDirectory(at: URL.airTV, withIntermediateDirectories: true)
-        try? Data().write(to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
+        // The earlier ones stay in the file, because AirTV can be opened more than once before a report is made.
+        try? Data(earlier.map { $0 + "\n" }.joined().utf8).write(to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
     }
 
     func add(_ text: String) {
@@ -32,6 +33,8 @@ final class EventLog {
             guard let file = try? FileHandle(forWritingTo: self.file) else { return }
             file.seekToEndOfFile()
             file.write(Data((line + "\n").utf8))
+            // Without this, the last lines are lost when the whole iPad restarts.
+            file.synchronizeFile()
             file.closeFile()
         }
     }
