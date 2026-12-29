@@ -31,6 +31,11 @@ PATCHES = [
     ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
     # For HDR, which the screens of these iPads do not have.
     ("AirTV/Player/PlayerModel.swift", "        videoLayer.preferredDynamicRange = .high\n", "\n"),
+    # Xcode 26, which builds this app, is stricter about these two, and slower with a long page.
+    ("AirTV/Screens/PlayerGestures.swift", "swipe = (.brightness, screen.brightness)", "swipe = (.brightness, Double(screen.brightness))"),
+    ("AirTV/Screens/PlayerView.swift", "        ZStack {\n            Color.black\n", "        let picture = ZStack {\n            Color.black\n"),
+    ("AirTV/Screens/PlayerView.swift", "        .statusBarHidden()\n", "        let watched = picture.statusBarHidden()\n"),
+    ("AirTV/Screens/PlayerView.swift", "        .task(id: endKey) {", "        watched.task(id: endKey) {"),
     ("AirTV/Services/SetBackgroundIntent.swift",
      "supportedContentTypes: [.image], inputConnectionBehavior: .connectToPreviousIntentResult", 'supportedTypeIdentifiers: ["public.image"]'),
     # iPadOS 16 cannot translate for an app. The Apple TV app goes without it in the same way.
