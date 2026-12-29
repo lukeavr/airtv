@@ -38,6 +38,21 @@ struct StremioView: View {
 
     private let stremio = StremioStore.shared
 
+    // MARK: The title
+
+    /// The menu and the end of the word Close, across the window. They are measured, so that a long title stays clear of the button.
+    @State private var menu: CGRect?
+    @State private var closeEnd: CGFloat?
+
+    private var title: String { askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name }
+
+    /// As much room is kept free on the right as the Close button takes on the left, so that the title is in the middle of the menu.
+    private var titleWidth: CGFloat {
+        guard let menu, let closeEnd else { return 180 }
+        // The button goes on for about 14 points after its word, and 10 more keep the title off it.
+        return max(120, menu.width - 2 * (closeEnd - menu.minX + 24))
+    }
+
     // MARK: Room around the filters
 
     /// The middle of the Close button and the end of the system's bar, from the top of the window. They are measured, because the bar's own
@@ -64,9 +79,17 @@ struct StremioView: View {
             }
             .pickerPage(frostingEnd: frostingEnd)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { barEnd = $0 }
-            .navigationTitle(askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name)
+            .onGeometryChange(for: CGRect.self) {
+                // Only its place from left to right, because the menu slides up when it opens.
+                let frame = $0.frame(in: .global)
+                return CGRect(x: frame.minX.rounded(), y: 0, width: frame.width.rounded(), height: 0)
+            } action: { menu = $0 }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { closeButton } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { closeButton }
+                ToolbarItem(placement: .principal) { StreamTitle(text: title).frame(width: titleWidth) }
+            }
         }
         .tint(.accentLine)
         .pickerSheet()
@@ -94,7 +117,9 @@ struct StremioView: View {
 
     private var closeButton: some View {
         Button { dismiss() } label: {
-            Text("Close").onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY.rounded() } action: { closeMiddle = $0 }
+            Text("Close")
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY.rounded() } action: { closeMiddle = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX.rounded() } action: { closeEnd = $0 }
         }
     }
 
@@ -306,4 +331,24 @@ struct StremioPlayButton: View {
             .stremioSheet(isPresented: $shows, id: id, name: name, season: season, episode: episode, isDark: true, play: play)
         }
     }
+}
+
+/// The title of the stream list, a little smaller than the 30 points of the page titles. A long one gets smaller, then takes two lines. If even
+/// that is too short, its middle is left out, so that the season and episode at the end stay.
+private struct StreamTitle: View {
+    var text: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(26)
+            line(23)
+            line(20)
+            Text(text).font(.system(size: 17, weight: .bold)).lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.8)
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Color.primary)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ size: CGFloat) -> some View { Text(text).font(.system(size: size, weight: .bold)).lineLimit(1) }
 }
