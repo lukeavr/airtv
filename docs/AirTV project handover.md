@@ -17,13 +17,13 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.34 | 0.35 | 0.34 tested by Luke; the notes are in 0.35 |
-| Apple TV | 0.9 | 0.10 | No Apple TV test results reported since 0.29 |
-| LG TV (webOS) | 0.15.0 | 0.16.0 | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
+| iPhone and iPad | 0.35 | Luke's test | 0.34 tested by Luke; the notes are in 0.35 |
+| Apple TV | 0.10 | Luke's test | No Apple TV test results reported since 0.29 |
+| LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
 
 - **0.34:** app run [52464932989](https://github.com/lukeavr/airtv/actions/runs/52464932989), LG run [52464935817](https://github.com/lukeavr/airtv/actions/runs/52464935817).
-- **0.35:** branch `next`, commit d72e6d9. Started on 29 Dec; its Mac job was waiting at GitHub when this was written. First compile of the new Swift screens, so it may need a fix. Check the newest runs in the repository's [Actions](https://github.com/lukeavr/airtv/actions); the app and the LG TV package are separate runs.
+- **0.35:** built without errors from branch `next`, commit d72e6d9: app run [52482203173](https://github.com/lukeavr/airtv/actions/runs/52482203173), LG run [52482622506](https://github.com/lukeavr/airtv/actions/runs/52482622506). Waiting for Luke's test: `airtv-build-0.35-test.md`.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)
@@ -42,7 +42,7 @@ Start one thread for each only when there is work for it.
 
 | Work | Where it is | To continue |
 | --- | --- | --- |
-| Builds and Twitch | Branch `next` holds all the work | Get 0.35 green, then send Luke the downloads and a short guide |
+| Builds and Twitch | Branch `next` holds all the work | Luke tests 0.35: `airtv-build-0.35-test.md` |
 | YouTube | In `next` | Luke tests: `airtv-youtube-test.md` |
 | Stream addons and filters | In `next` | Luke tests: `airtv-stream-providers-test.md` |
 | Settings export and import | In `next` | Luke tests export, edit, import |
