@@ -33,7 +33,7 @@ struct PosterCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 CardPicture(
                     url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .poster) }, size: Measure.poster,
-                    isWatched: card.isDone(app.positions), share: share
+                    isWatched: TitleStore.shared.isDone(card), share: share
                 ) { NameTile(name: card.name) }
                 CardWords(name: card.name, detail: detail)
             }
@@ -66,7 +66,7 @@ struct ExploreCard: View {
         let card = catalogue.card(title.id.description) ?? catalogue.cards.first { $0.summary?.id == title.id }
             ?? TitleCard(id: title.id.description, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         let isInTorBox = !card.entries.isEmpty
-        let isWatched = isInTorBox && card.isDone(app.positions)
+        let isWatched = TitleStore.shared.isDone(card)
         Button { navigation.open(.title(card.id)) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 CardPicture(url: title.poster.flatMap { MovieDatabase.picture($0, .poster) }, size: Measure.poster, isWatched: isWatched) {
@@ -183,6 +183,7 @@ private struct NextEpisodeCard: View {
             LibraryButton(id: next.title, card?.summary)
             Button("Go to show", systemImage: "tv") { open(card) }
             AddonsButton(choice: .init(title: next.title, name: name, season: next.season, episode: next.episode))
+            MarkButtons(card: card ?? TitleCard(next), range: .place(.init(season: next.season, episode: next.episode)))
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
         }
         .accessibilityElement(children: .combine)
@@ -199,7 +200,7 @@ private struct NextEpisodeCard: View {
 // MARK: What holding the remote's middle button offers
 
 extension View {
-    /// The menu of a poster. A title that is not in TorBox offers only Add to Library and the addons.
+    /// The menu of a poster. A title that is not in TorBox offers Add to Library, the addons and the watched marks.
     @ViewBuilder
     func cardMenu(_ card: TitleCard) -> some View {
         if !card.entries.isEmpty || card.summary != nil { contextMenu { CardMenu(card: card) } } else { self }
@@ -221,7 +222,7 @@ private struct CardMenu: View {
         LibraryButton(card.summary)
         FilesButton(card: card, place: place)
         AddonsButton(choice: .of(card, place: place))
-        if !card.entries.isEmpty { MarkButtons(card: card, range: .all) }
+        if card.canMark { MarkButtons(card: card, range: .all) }
     }
 }
 
@@ -245,18 +246,21 @@ struct AddonsButton: View {
 }
 
 struct MarkButtons: View {
-    @Environment(AppModel.self) private var app
+    @Environment(TVNavigation.self) private var navigation
     var card: TitleCard
     var range: TitleCard.Range
 
     var body: some View {
-        let isWatched = card.isWatched(range, app.positions)
-        if !isWatched { Button(card.markName(range, "watched"), systemImage: "checkmark.circle") { mark(range, true) } }
-        if isWatched || card.hasStarted(range, app.positions) { Button(card.markName(range, "unwatched"), systemImage: "circle") { mark(range, false) } }
-        if let end = card.end(of: range), !card.isWatched(.upTo(end), app.positions) {
+        let titles = TitleStore.shared
+        let marking = titles.marking(card, range)
+        if marking.offersWatched { Button(card.markName(range, "watched"), systemImage: "checkmark.circle") { mark(range, true) } }
+        if marking.offersUnwatched { Button(card.markName(range, "unwatched"), systemImage: "circle") { mark(range, false) } }
+        if let end = marking.end, titles.marking(card, .upTo(end)).offersWatched {
             Button("Mark all up to here as watched", systemImage: "checkmark.circle.badge.plus") { mark(.upTo(end), true) }
         }
     }
 
-    private func mark(_ range: TitleCard.Range, _ watched: Bool) { app.mark(card.files(toMark: range, watched: watched, app.positions), watched: watched) }
+    private func mark(_ range: TitleCard.Range, _ watched: Bool) {
+        Task { if let notice = await TitleStore.shared.mark(card, range, watched: watched) { navigation.say(notice) } }
+    }
 }

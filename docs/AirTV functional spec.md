@@ -2,7 +2,7 @@
 
 29 Dec 2026 · @Luke
 
-**Version 15.12 (1.0 approved)**
+**Version 15.13 (1.0 approved)**
 
 This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.10 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
 
@@ -161,9 +161,9 @@ The title is made from the file name in this order:
 | --- | --- |
 | Saved | Every 5 seconds while playing, and on pause, skip, stop, close or handoff |
 | Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
-| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour on the iPad, iPhone and Apple TV, with a frosted border through which the picture shows, amber with a black border on the LG TV. A show’s poster gets this once every episode you have is watched. |
+| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour on the iPad, iPhone and Apple TV, with a frosted border through which the picture shows, amber with a black border on the LG TV. A show’s poster gets this once every episode you have is watched. For a show that is not in TorBox, that is every episode that has come out, without the specials. |
 | Order | Most recently watched first, up to 20 videos |
-| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
+| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. What is not in TorBox can be marked in the same places. A season or a show takes every episode that has come out by The Movie Database’s dates, whether or not it is in TorBox; specials outside TorBox are left out of a whole show. If the list of episodes cannot be loaded, AirTV says that not everything was marked. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
 
 A position record holds the file ID, title, folder, position, length, watched mark, whether it was marked as watched by hand, the time it changed and the device name. When two devices differ, the most recent change wins. Each device compares clocks when it connects, so a wrong clock on the TV does not cause mistakes.
 
@@ -245,7 +245,7 @@ The Library shows one of two lists. The **local library** has the movies and sho
 - **Adding.** **Add to Library** is directly below Play in the menu of a movie, show or episode, and at the top of a menu without Play. A title’s page also has it as a button. It becomes **Remove from Library** once the title is there. Adding a title from an episode adds the whole show. Only titles of The Movie Database can be added.
 - **Nothing changes in TorBox**, and nothing is downloaded.
 - **What it uses.** Sorting, filters, Recently added and search use the chosen library. Date added is when the title was added to it. Folders always shows TorBox. Continue Watching, Trakt and next episodes are the same in both.
-- **Files.** A title that is also in TorBox keeps its files, marks and progress. Another one plays through the Stremio addons, and cannot be marked as watched.
+- **Files.** A title that is also in TorBox keeps its files, marks and progress. Another one plays through the Stremio addons, and can be marked as watched in the same way.
 - **What is saved** for each title: its number, when it was added or removed, name, year, genres, score, picture paths, language and themes. The description is looked up when its page opens.
 - **Sharing.** A main TV and the devices linked to it have the same local library. Each keeps a copy that works by itself. When they connect, both send everything they have. For each title, whatever was done last counts, so a removed title is remembered for a year. Two times within 5 seconds count as the same action.
 - **Clear saved data** empties it on that device, and it comes back from the main TV if that one is added again. Forgetting the last device empties it on the TV.
@@ -277,7 +277,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 | Rows | Movies and TV shows people are watching; Because you watched, for the last two titles; In cinemas; New to watch at home, released in the last 90 days in the United States; Coming soon, in the next 120 days; New episodes this week; Highest rated movies and TV shows; Hidden gems, rated 7.3 or higher by 150 to 900 people. A row opens as a full list. |
 | Movies and TV shows | Every title, most popular first, by genre, decade back to the 1920s, theme from a fixed list of 34, lowest rating with at least 50 votes, and language |
 | Search bar | Movies and TV shows by name, a moment after you stop typing. People are left out. |
-| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card. Every title card on the Explore page is the same size. The name takes up to three lines and wraps, and the details sit directly below its last line, so shorter names leave blank space below the details: the year, the number of seasons when known, and “In TorBox” when present. Library cards are unchanged. No extra requests are made to The Movie Database for this. |
+| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Watched titles have the tick instead, also when they are not in TorBox. Every title card on the Explore page is the same size. The name takes up to three lines and wraps, and the details sit directly below its last line, so shorter names leave blank space below the details: the year, the number of seasons when known, and “In TorBox” when present. Library cards are unchanged. The Movie Database is only asked for the episodes of a show that is not in TorBox and has watched episodes. |
 
 - **A title you have** opens its usual page, where it plays.
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
@@ -1131,6 +1131,11 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A169 | During a Twitch stream, switch Wi-Fi off for 5 seconds and on again, then for 25 seconds | After 5 seconds the stream carries on. After 25 seconds the last picture stays until the stream is back |
 | A170 | On the Apple TV, start a TorBox video, then hand one over from the iPad and one from the iPhone. Include a video with subtitles on and one in HDR, with Match Content on and off in the Apple TV's settings | Each plays with picture and sound, and AirTV stays open |
 | A171 | If AirTV closes by itself on the Apple TV, open it again and go to Settings, Last crash | The page shows where it happened. Without a crash, the line is not there |
+| A172 | On the iPhone, iPad, Apple TV and LG TV, hold a movie in Explore that is not in TorBox and choose Mark as watched | The poster gets the tick. The other devices show it too, and Trakt gets one play |
+| A173 | Hold a show in Explore that is not in TorBox and choose Mark show as watched, then open it | Every episode that has come out has the tick, and none that is still to come. Specials have none. The poster has the tick |
+| A174 | On that page, mark an episode as unwatched, then hold a later one and choose Mark all up to here as watched. Do the same with a season | The ticks follow, also on the other devices. The poster has the tick only when all are watched |
+| A175 | Mark a season as watched of which TorBox has only some episodes | All its episodes that have come out have the tick |
+| A176 | With the iPad offline, mark a show as watched that was never opened | AirTV says that nothing was marked |
 
 ## Version history
 
@@ -1138,6 +1143,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.13 | 29 Dec 2026 | Version 1.50 of every app. Titles, seasons and episodes that are not in TorBox can be marked as watched. A172 to A176 added. | You asked for it |
 | 15.12 | 29 Dec 2026 | Apple TV: videos play, and Settings shows the last crash. A170 and A171 added. | Your report that the Apple TV app closes when a video starts |
 | 15.11 | 29 Dec 2026 | Live streams that ask again after 4 seconds, keep 11 seconds ready, and keep their last picture while they are opened again. A168 and A169 added. | Your problem report on build 0.39 |
 | 15.10 | 29 Dec 2026 | Light cards in every list in light mode. A166 and A167 added. | Your notes on build 0.38 |

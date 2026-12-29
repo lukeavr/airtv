@@ -12,6 +12,9 @@ final class AppModel {
     private(set) var key: String
     let settings: Settings
 
+    /// Something that the screens have to say, until it has been read.
+    var notice: String?
+
     // MARK: Library
 
     private(set) var library = Library()
@@ -292,7 +295,7 @@ final class AppModel {
     // MARK: Positions
 
     var continueWatching: [ShelfItem] {
-        home.titles.catalogue.shelf(positions, upNext, videos: library.videos, links: home.stremio.videos) { home.stremio.source(of: $0)?.showPlace }
+        home.titles.catalogue.shelf(positions, upNext, videos: library.videos, links: home.stremio.startedVideos) { home.stremio.source(of: $0)?.showPlace }
     }
 
     var startedShows: [Int: [ShowPlay]] {

@@ -30,6 +30,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 - **0.38:** the background, the room above the filters and the lists of filters, from Luke's recording of 0.37, on the same branch and pull request. Test steps A161, A162, A164 and A165.
 - **0.39:** light cards in every list in light mode, from Luke's note on 0.38. Test steps A166 and A167.
 - **0.40:** Twitch streams that survive a request without an answer, from Luke's problem report on 0.39. Test steps A168 and A169.
+- **1.50:** titles outside TorBox can be marked as watched, in every app; iOS 12 on pull request 9. Test steps A172 to A176. Branch `claude/project-thread-6vnxly`, with a pull request to `main`. Not tested by Luke yet.
 - **Apple TV 0.12:** run [52556699133](https://github.com/lukeavr/airtv/actions/runs/52556699133), built with Xcode 26.6 and holding the Twitch fix of 0.40. In `main`.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
@@ -86,6 +87,7 @@ H.264 1080p has never been measured. **Then:** compare with 0.1 and recommend a 
 
 ## Luke's rules
 
+- One version number for all apps, from 1.50 on (29 Dec 2026). A release has the same number on every device, later ones count up from there, and an app without changes skips it. See “Version numbers” in `Keeping the apps in sync.md`.
 - Keep the Apple TV app in sync with the LG, iPhone and iPad apps.
 - When a build is ready for Luke, mark that thread as waiting on Luke and start no more GitHub Mac jobs from it until Luke has tested.
 - Give a recommendation with any decision.

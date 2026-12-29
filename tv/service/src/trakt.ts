@@ -44,6 +44,10 @@ interface Saved {
 }
 
 const NAME = 'trakt';
+/** The plays that wait at most. Marking a whole show adds many at once. */
+const WAITING = 2000;
+/** The marks of one show that are told together. */
+const MARKS = 200;
 const LOOK_EVERY = 2000;
 /** After Trakt could not be reached. */
 const TRY_AGAIN = 60000;
@@ -137,22 +141,23 @@ export class Trakt {
 
   /** A video was finished on this TV. */
   finished(item: Item, time: number, duration: number): void {
-    this.add(item, time, duration, false);
+    this.add([{ item, time, duration, forced: false }]);
   }
 
   /**
-   * A video was marked as watched by hand on this TV. It is a play at that time even if Trakt has an older or a recent
+   * Videos were marked as watched by hand on this TV. Each is a play at that time even if Trakt has an older or a recent
    * one, because a mark by hand is a new play. The iPad or iPhone waits for this TV to tell it, so it is added once.
    */
-  marked(item: Item, time: number, duration: number): void {
-    this.add(item, time, duration, true);
+  marked(plays: Omit<Play, 'forced'>[]): void {
+    if (!this.account || !plays.length) return;
+    // A mark replaces a play for the same item that has not been sent yet; the newest mark is the one that counts.
+    this.waiting = this.waiting.filter((old) => !plays.some(({ item }) => same(old.item, item)));
+    this.add(plays.map((play) => ({ ...play, forced: true })));
   }
 
-  private add(item: Item, time: number, duration: number, forced: boolean): void {
+  private add(plays: Play[]): void {
     if (!this.account) return;
-    // A mark replaces a play for the same item that has not been sent yet; the newest mark is the one that counts.
-    if (forced) this.waiting = this.waiting.filter((play) => !same(play.item, item));
-    this.waiting = [...this.waiting, { item, time, duration, forced }].slice(-100);
+    this.waiting = [...this.waiting, ...plays].slice(-WAITING);
     this.save();
     this.notBefore = 0;
   }
@@ -211,6 +216,10 @@ export class Trakt {
     }
     while (this.waiting.length) {
       const [play] = this.waiting;
+      if (play.forced && play.item.kind === 'show') {
+        await this.tellMarks(play.item.number);
+        continue;
+      }
       const { item, time } = play;
       // A mark by hand is told at its own time, even when Trakt has an older or a near play.
       const missing = play.forced ? (item.kind === 'movie' ? [0] : item.episodes) : await this.missing(play);
@@ -224,6 +233,21 @@ export class Trakt {
       this.save();
       log(`Trakt: ${missing.length ? 'a play was added' : 'a play was there already'}`);
     }
+  }
+
+  /** Tells all marks of one show at once, because Trakt takes only one change each second. */
+  private async tellMarks(number: number): Promise<void> {
+    const plays = this.waiting.filter(({ item, forced }) => forced && item.kind === 'show' && item.number === number).slice(0, MARKS);
+    const seasons = new Map<number, { number: number; watched_at: string }[]>();
+    for (const { item, time } of plays) {
+      const episodes = item.episodes.map((episode) => ({ number: episode, watched_at: new Date(time).toISOString() }));
+      seasons.set(item.season!, [...(seasons.get(item.season!) ?? []), ...episodes]);
+    }
+    const all = Array.from(seasons).map(([season, episodes]) => ({ number: season, episodes }));
+    await this.call('POST', 'sync/history', { shows: [{ ids: { tmdb: number }, seasons: all }] });
+    this.waiting = this.waiting.filter((play) => !plays.includes(play));
+    this.save();
+    log(`Trakt: ${plays.length === 1 ? 'a play was' : `${plays.length} plays were`} added`);
   }
 
   /** The episodes, or one entry for a movie, that Trakt has no play of at about this time. The iPad can have told it first. */

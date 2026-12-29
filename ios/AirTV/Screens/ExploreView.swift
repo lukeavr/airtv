@@ -210,7 +210,7 @@ private struct ExploreCard: View {
             ?? TitleStore.shared.card(title.id.description)
             ?? TitleCard(id: title.id.description, kind: title.id.kind, name: title.name, year: title.year, summary: title)
         let isInTorBox = !card.entries.isEmpty || catalogue.known.contains(title.id)
-        let isWatched = isInTorBox && card.isDone(app.positions)
+        let isWatched = TitleStore.shared.isDone(card)
         // The library card's season count, as on a library poster. Nothing is asked of The Movie Database for Explore.
         let seasons = title.id.kind == .show ? card.seasons.count : 0
         let detail = [title.year.map(String.init), seasons > 0 ? (seasons == 1 ? "1 season" : "\(seasons) seasons") : nil, isInTorBox ? "In TorBox" : nil]
@@ -252,7 +252,7 @@ private struct ExploreCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        // Explore cards have no Change this title. A title that is not in TorBox offers only Add to Library and the addons.
+        // Explore cards have no Change this title. A title that is not in TorBox offers Add to Library, the addons and the watched marks.
         .modifier(CardMenu(card: card, showsMatch: false))
         .accessibilityElement(children: .combine)
     }

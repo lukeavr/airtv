@@ -21,7 +21,7 @@ struct PosterCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Picture(url: card.summary?.poster.flatMap { MovieDatabase.picture($0, .poster) }) { NameTile(card: card) }
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .watchedMark(card.isDone(app.positions))
+                    .watchedMark(TitleStore.shared.isDone(card))
                     .clipShape(.rect(cornerRadius: 12))
                     .overlay(alignment: .bottom) {
                         if card.kind == .movie, let record = card.record(app.positions), !record.watched, record.position >= 1 {
@@ -205,6 +205,7 @@ private struct NextEpisodeCard: View {
             LibraryButton(id: next.title, card?.summary)
             Button("Go to show", systemImage: "tv") { open(card) }
             StremioAddonsButton(choice: StremioChoice(title: next.title, name: name, season: next.season, episode: next.episode)) { choice = $0 }
+            WatchedButtons(card: card ?? TitleCard(next), range: .place(.init(season: next.season, episode: next.episode)))
             Button("Remove from Continue Watching", systemImage: "minus.circle") { app.removeFromContinueWatching(next) }
         }
         .stremioChoice($choice)

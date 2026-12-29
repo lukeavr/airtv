@@ -88,6 +88,13 @@ export interface About {
   episodes: { number: number; name: string; overview: string; still?: string; minutes?: number; aired?: string }[];
 }
 
+/** The episodes of a season, for marking them as watched. */
+export interface SeasonList {
+  season: number;
+  /** `aired` is a date such as 2020-03-01. */
+  episodes: { number: number; aired?: string }[];
+}
+
 /** A part of a video that can be skipped. Times are in seconds. */
 export interface SkipPart {
   kind: 'recap' | 'intro' | 'preview' | 'credits';

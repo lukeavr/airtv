@@ -23,7 +23,8 @@ struct TitleFilter: Equatable, Sendable {
         [genre != nil, decade != nil, theme != nil, rating != nil, language != nil, state != nil, lacksDetails].count(where: { $0 })
     }
 
-    func shows(_ card: TitleCard, _ positions: Positions) -> Bool {
+    /// `isDone` also knows about shows that are not in TorBox, for which the lists of The Movie Database are needed.
+    func shows(_ card: TitleCard, _ positions: Positions, isDone: ((TitleCard) -> Bool)? = nil) -> Bool {
         let summary = card.summary
         if let kind, card.kind != kind || card.isCollection { return false }
         if lacksDetails, summary != nil { return false }
@@ -33,9 +34,9 @@ struct TitleFilter: Equatable, Sendable {
         if let rating, (summary?.rating ?? 0) < Double(rating) { return false }
         if let language, summary?.language != language { return false }
         guard let state else { return true }
-        let isDone = card.isDone(positions)
+        let isDone = isDone?(card) ?? card.isDone(positions)
         if state == .watched { return isDone }
-        let hasStarted = !isDone && card.entries.contains { entry in positions[entry.video.id].map { $0.watched || $0.position >= 1 } ?? false }
+        let hasStarted = !isDone && (card.entries.contains { entry in positions[entry.video.id].map { $0.watched || $0.position >= 1 } ?? false } || card.hasLinkStarted(positions))
         return state == .started ? hasStarted : !isDone && !hasStarted
     }
 
