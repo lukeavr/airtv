@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Makes the iPadOS 16 app's project from the code of the main app.
+
+The main app needs iOS 27. This copies its code to `build/` and changes what iPadOS 16 does not have, so that the code in `ios/` stays as it is
+and every change there reaches both apps. What iPadOS 16 lacks is in `Shims/`, under the names that Apple gave it.
+
+Every change below has to find its place. When the main app's code moves on, this stops with the name of the change instead of leaving it out.
+"""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+IOS = HERE.parent / "ios"
+OUT = HERE / "build"
+TARGET = "16.6"
+
+# (file, old, new). `old` has to be in the file exactly once.
+PATCHES = [
+    # The bindings of a `@State` object, through the library that stands in for Observation.
+    ("AirTV/Screens/RootView.swift", "    var body: some View {\n        Group {\n            if app.key.isEmpty {",
+     "    var body: some View {\n        @Bindable var navigation = navigation; Group {\n            if app.key.isEmpty {"),
+    # The bar has no blur of its own over a wallpaper, as on the iPhone, so the frosting covers what scrolls under it.
+    ("AirTV/Screens/Wallpaper.swift",
+     "isShown && Appearance.shared.showsWallpaper && UIDevice.current.userInterfaceIdiom == .phone }",
+     "isShown && Appearance.shared.showsWallpaper }"),
+    ("AirTV/Services/SetBackgroundIntent.swift",
+     "supportedContentTypes: [.image], inputConnectionBehavior: .connectToPreviousIntentResult", 'supportedTypeIdentifiers: ["public.image"]'),
+    # iPadOS 16 cannot translate for an app. The Apple TV app goes without it in the same way.
+    ("AirTV/Services/Translator.swift", "#if os(iOS)\nimport Translation", "#if false\nimport Translation"),
+    ("AirTV/Services/Translator.swift", "        #if os(iOS)\n        let source", "        #if false\n        let source"),
+    ("AirTV/Screens/SettingsView.swift", "import Translation\n", "\n"),
+]
+
+# Symbols that came after iPadOS 16. `check-symbols.py` finds the ones that are missing here.
+SYMBOLS = {
+    "10.arrow.trianglehead.counterclockwise": "gobackward.10",
+    "10.arrow.trianglehead.clockwise": "goforward.10",
+    "checkmark.arrow.trianglehead.counterclockwise": "arrow.triangle.2.circlepath",
+}
+
+BODY = re.compile(r"(?:var body: some View|func body\(content: Content\) -> some View|func makeBody\(configuration: Configuration\) -> some View) \{")
+
+
+def end_of(text, start, opens="{", closes="}"):
+    """The place of the bracket that closes the one at `start`, leaving out strings and comments."""
+    depth, at = 0, start
+    while at < len(text):
+        if text.startswith("//", at):
+            at = text.index("\n", at)
+        elif text.startswith("/*", at):
+            at = text.index("*/", at) + 1
+        elif text[at] == '"':
+            at = end_of_string(text, at)
+        elif text[at] == opens:
+            depth += 1
+        elif text[at] == closes:
+            depth -= 1
+            if depth == 0:
+                return at
+        at += 1
+    raise ValueError("a bracket is not closed")
+
+
+def end_of_string(text, start):
+    quote = '"""' if text.startswith('"""', start) else '"'
+    at = start + len(quote)
+    while not text.startswith(quote, at):
+        if text.startswith("\\(", at):
+            at = end_of(text, at + 1, "(", ")")
+        elif text[at] == "\\":
+            at += 1
+        at += 1
+    return at + len(quote) - 1
+
+
+def track(text):
+    """Draws a view again when something it read has changed. iOS 17 and later do this by themselves."""
+    places = [(found.end() - 1, end_of(text, found.end() - 1)) for found in BODY.finditer(text)]
+    inserts = []
+    for start, end in places:
+        inserts += [(start + 1, " WithPerceptionTracking {"), (end, "} ")]
+    for at, new in sorted(inserts, reverse=True):
+        text = text[:at] + new + text[at:]
+
+    # What these are given runs later, outside the view that reads it, so it is watched by itself.
+    for name in ["ForEach", "GeometryReader", "TimelineView", "ScrollViewReader"]:
+        at = 0
+        while found := re.compile(rf"(?<![\w.]){name}(?= ?[({{])").search(text, at):
+            at = found.end()
+            if name == "ForEach":
+                start = text.index("{", end_of(text, text.index("(", at), "(", ")"))
+                # A choice of a Picker is only a text with its tag. Nothing may come between the two.
+                if ".tag(" in text[start:end_of(text, start)]:
+                    continue
+            text = text[:found.start()] + "Tracked" + text[found.start():]
+            at += len("Tracked")
+    return re.sub(r"\.(sheet|popover|fullScreenCover)\((?=isPresented:|item:)|\.(navigationDestination)\((?=for:)",
+                  lambda m: f".tracked{(m[1] or m[2])[0].upper()}{(m[1] or m[2])[1:]}(", text)
+
+
+def swift(name, text):
+    for file, old, new in PATCHES:
+        if file == name:
+            if text.count(old) != 1:
+                sys.exit(f"{name}: found {text.count(old)} times instead of once: {old!r}")
+            text = text.replace(old, new)
+    for old, new in SYMBOLS.items():
+        text = text.replace(f'"{old}"', f'"{new}"')
+    text = re.sub(r"@Observable\b", "@Perceptible", text)
+    text = re.sub(r"@ObservationIgnored\b", "@PerceptionIgnored", text)
+    text = re.sub(r"@Bindable\b", "@Perception.Bindable", text)
+    before = text
+    if "import SwiftUI" in text:
+        text = track(text)
+    if text != before or "@Perceptible" in text or "import SwiftUI" in text:
+        # On the first line that imports something, so that errors keep the line numbers of the main app.
+        text = re.sub(r"^import ", "import Perception; import ", text, count=1, flags=re.M)
+    return text
+
+
+def project():
+    text = (IOS / "project.yml").read_text()
+    text = text[:text.index("  # The Apple TV app.")]
+    for old, new in [
+        ('    iOS: "27.0"\n    tvOS: "26.0"\n', f'    iOS: "{TARGET}"\n'),
+        ("packages:\n", "packages:\n  Perception:\n    url: https://github.com/pointfreeco/swift-perception\n    exactVersion: 2.0.12\n"),
+        ("      - AirTV\n", "      - AirTV\n      - Shims\n"),
+        ("      - package: VideoEngine\n", "      - package: VideoEngine\n      - package: Perception\n"),
+    ]:
+        if text.count(old) != 1:
+            sys.exit(f"project.yml: found {text.count(old)} times instead of once: {old!r}")
+        text = text.replace(old, new)
+    return text + "schemes:\n  AirTV:\n    build:\n      targets:\n        AirTV: all\n    run:\n      config: Debug\n"
+
+
+def main():
+    # What Xcode built stays, so that a second build is quick.
+    for name in ["AirTV", "AppleTV", "Shims", "VideoEngine"]:
+        shutil.rmtree(OUT / name, ignore_errors=True)
+    shutil.copytree(IOS / "AirTV", OUT / "AirTV")
+    shutil.copytree(HERE / "Shims", OUT / "Shims")
+    shutil.copytree(IOS / "VideoEngine", OUT / "VideoEngine", ignore=shutil.ignore_patterns(".build", ".swiftpm"))
+    (OUT / "AppleTV").mkdir()
+    for name in ["HubIdentity", "HubLink", "HubListener"]:
+        shutil.copy(IOS / "AppleTV" / f"{name}.swift", OUT / "AppleTV")
+
+    for path in [*(OUT / "AirTV").rglob("*.swift"), *(OUT / "AppleTV").rglob("*.swift")]:
+        name = path.relative_to(OUT).as_posix()
+        path.write_text(swift(name, path.read_text()))
+
+    package = OUT / "VideoEngine" / "Package.swift"
+    text = package.read_text()
+    if ".iOS(.v17)" not in text:
+        sys.exit("VideoEngine/Package.swift: iOS 17 is not there to be changed")
+    package.write_text(text.replace(".iOS(.v17)", ".iOS(.v16)"))
+    (OUT / "project.yml").write_text(project())
+
+
+main()
