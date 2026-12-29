@@ -37,6 +37,15 @@ PATCHES = [
      "                    .frame(width: 48, height: 48).buttonStyle(RoomyButton()).foregroundStyle(Color.accentFill)\n                    .glassEffect(.regular.interactive(), in: .circle)\n"),
     ("AirTV/Screens/YouTubeControls.swift", "                    .frame(width: 48, height: 48)\n                    .glassEffect(.regular.interactive(), in: .circle)\n",
      "                    .frame(width: 48, height: 48).buttonStyle(RoomyButton()).foregroundStyle(Color.accentFill)\n                    .glassEffect(.regular.interactive(), in: .circle)\n"),
+    # The first tap on the button at the top left closes the player: see `Shims/PlayerExit.swift`.
+    ("AirTV/Screens/PlayerView.swift", "            Button(\"Close\", systemImage: \"xmark\") { dismiss() }\n",
+     "            Button(\"Close\", systemImage: \"xmark\") { PlayerExit.close(dismiss) }\n"),
+    ("AirTV/Screens/PlayerView.swift", "        .onDisappear {\n", "        .onDisappear { PlayerExit.closed()\n"),
+    ("AirTV/Screens/PlayerView.swift", "        let share = place.x / max(1, width)\n",
+     "        if isShowingControls, max(place.x, place.y) < PlayerExit.corner { return PlayerExit.close(dismiss, by: \"beside the button\") }\n"
+     "        let share = place.x / max(1, width)\n"),
+    ("AirTV/Screens/LivePlayerView.swift", "button(\"Close\", \"xmark\") { dismiss() }", "button(\"Close\", \"xmark\") { PlayerExit.close(dismiss) }"),
+    ("AirTV/Screens/LivePlayerView.swift", "        .onDisappear {\n", "        .onDisappear { PlayerExit.closed()\n"),
     # The small window stayed empty. Here the video's layer is that of the view itself, as in Apple's own example, and its picture starts again there.
     ("AirTV/Player/PlayerModel.swift", "    let videoLayer = AVSampleBufferDisplayLayer()\n",
      "    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }; var videoLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }\n"),

@@ -32,6 +32,10 @@
 - The buttons of the player often took several taps. Read from the code, not measured: only the small symbol took touches, and a tap beside it went to the video, which showed or hid the controls. The whole room of a button now takes touches, also in the live player, the remote and YouTube's controls. The first tap on the picture also shows the controls at once.
 - The picture in picture window opened empty. The sound goes on, it is the same from the Home Screen and with 1080p without HDR, and it does not open by itself on leaving AirTV. **The cause is not proven.** The video's layer is now that of its view, as in Apple's example, and the picture starts again once the window is open. The problem report says what iPadOS makes of it, on the lines that start with "Small window".
 
+**Not built yet, from Luke's test of 0.39:**
+
+- Closing the player while a video plays took several taps. The cause is not known. The first tap now pauses the video at once and closes the player directly, a tap just beside the button counts too, and the problem report says when it was tapped and how long closing took.
+
 ### Files
 
 - New: `ipados16/`, `.github/workflows/ipados16.yml`
