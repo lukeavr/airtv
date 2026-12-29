@@ -16,11 +16,15 @@ struct OnlineView: View {
                     if site == .youTube {
                         YouTubeTVButton(web: web)
                         if PictureInPicture.isSupported { YouTubeWindowButton(web: web) }
-                        YouTubeDesktopButton(web: web)
+                        reload(web)
                         // Six buttons in a row do not fit beside the title on an iPhone.
-                        Menu("More", systemImage: "ellipsis") { pageButtons(web) }
+                        Menu("More", systemImage: "ellipsis") {
+                            home(web)
+                            YouTubeDesktopButton(web: web)
+                        }
                     } else {
-                        pageButtons(web)
+                        home(web)
+                        reload(web)
                     }
                 }
             }
@@ -39,9 +43,6 @@ struct OnlineView: View {
             .onDisappear { if site == .twitch { web.pause() } }
     }
 
-    @ViewBuilder
-    private func pageButtons(_ web: SiteWeb) -> some View {
-        Button("Home of \(site.title)", systemImage: "house") { web.goHome() }
-        Button("Reload", systemImage: "arrow.clockwise") { web.reload() }
-    }
+    private func home(_ web: SiteWeb) -> some View { Button("Home of \(site.title)", systemImage: "house") { web.goHome() } }
+    private func reload(_ web: SiteWeb) -> some View { Button("Reload", systemImage: "arrow.clockwise") { web.reload() } }
 }
