@@ -9,7 +9,7 @@ struct StremioSettingsView: View {
     private let stremio = StremioStore.shared
 
     var body: some View {
-        Form {
+        CardForm {
             Section {
                 TextField("Addon address", text: $address)
                     .keyboardType(.URL)
@@ -33,6 +33,8 @@ struct StremioSettingsView: View {
                 }
             } header: {
                 Text("Your addons")
+            } footer: {
+                Text("Your main TV and the devices linked to it, or to your profile on it, have the same addons. Adding or removing one here does the same there.")
             }
         }
     }

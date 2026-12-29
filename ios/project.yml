@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: app.airtv
   deploymentTarget:
     iOS: "27.0"
+    tvOS: "26.0"
   createIntermediateGroups: true
 packages:
   VideoEngine:
@@ -13,19 +14,24 @@ targets:
     platform: iOS
     sources:
       - AirTV
+      # The other end of a connection, with which an iPad and an iPhone control each other.
+      - AppleTV/HubIdentity.swift
+      - AppleTV/HubLink.swift
+      - AppleTV/HubListener.swift
     dependencies:
       - package: VideoEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.16"
+        MARKETING_VERSION: "0.38"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     info:
       path: AirTV/Info.plist
       properties:
@@ -45,14 +51,55 @@ targets:
         # Sound carries on during picture in picture, and while AirTV itself opens Shortcuts to wake the TV.
         UIBackgroundModes: [audio]
         LSApplicationQueriesSchemes: [shortcuts]
-        NSLocalNetworkUsageDescription: AirTV connects to your TV on your home network.
-        NSBonjourServices: [_airtv._tcp]
+        NSLocalNetworkUsageDescription: AirTV connects to your TV and your other devices on your home network.
+        NSBonjourServices: [_airtv._tcp, _airtv-device._tcp, _companion-link._tcp]
         # Lets the tests use a stand-in for TorBox on the same Mac.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:
           - CFBundleURLName: app.airtv.ios
             CFBundleURLSchemes: [airtv]
+  # The Apple TV app. Its own screens and connection are in AppleTV; everything else is the same code as in the iPad and iPhone app.
+  AirTVForAppleTV:
+    type: application
+    platform: tvOS
+    sources:
+      - AppleTV
+      - AirTV/Core
+      - path: AirTV/Services
+        excludes: [Appearance.swift, SetBackgroundIntent.swift]
+      - path: AirTV/Player
+        excludes: [PictureInPicture.swift]
+      - AirTV/TV/Messages.swift
+      - AirTV/TV/PairedTV.swift
+      - AirTV/Screens/Pictures.swift
+      - AirTV/Resources
+    dependencies:
+      - package: VideoEngine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.airtv.tv
+        PRODUCT_NAME: AirTV
+        PRODUCT_MODULE_NAME: AirTVForAppleTV
+        MARKETING_VERSION: "0.11"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        OTHER_LDFLAGS: [$(inherited), -ObjC]
+        TARGETED_DEVICE_FAMILY: "3"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: AppleTV/Info.plist
+      properties:
+        CFBundleDisplayName: AirTV
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        NSLocalNetworkUsageDescription: Your iPad and iPhone connect to AirTV on your home network.
+        NSBonjourServices: [_airtv._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
   AirTVUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -74,5 +121,11 @@ schemes:
         AirTVUITests: [test]
     test:
       targets: [AirTVUITests]
+    run:
+      config: Debug
+  AirTVForAppleTV:
+    build:
+      targets:
+        AirTVForAppleTV: all
     run:
       config: Debug

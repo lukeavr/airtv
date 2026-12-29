@@ -25,6 +25,9 @@ struct PlayerSnapshot: Equatable {
     var buffering = false
     var loaded = false
     var height = 0
+    /// Pictures a second, and how HDR is stored: `pq`, `hlg`, or something else for a normal picture.
+    var rate = 0.0
+    var gamma = ""
     var decoder = ""
     var engine = ""
     var tracks: [PlayerTrack] = []
@@ -58,6 +61,8 @@ struct PlayerRequest {
     /// Empty when subtitles start switched off.
     var subtitleLanguages: String
     var paused = false
+    /// A live stream has no length, although the player counts one.
+    var isLive = false
 }
 
 /// Owns mpv. Every call to mpv runs on one queue, so the main thread never waits for it.
@@ -66,6 +71,12 @@ final class MPVCore {
     /// Shows the video in the app and in the small window, so that moving between them changes nothing here.
     private let layer: AVSampleBufferDisplayLayer
 
+    /// An Apple TV stops when subtitles are drawn into the picture, so there they lie over it.
+    #if os(tvOS) || targetEnvironment(simulator)
+    private static let drawsSubtitles = false
+    #else
+    private static let drawsSubtitles = true
+    #endif
     #if targetEnvironment(simulator)
     private static let decoder = "no"
     #else
@@ -77,6 +88,7 @@ final class MPVCore {
     private var loadedAt = 0.0
     private var lastSample: (time: Double, position: Double)?
     private var ticks = 0
+    private var isLive = false
     private var seekStart: Double?
     /// The video chip has decoded this video, so it can again.
     private var hasUsedChip = false
@@ -98,7 +110,10 @@ final class MPVCore {
     func load(_ request: PlayerRequest, turn: Int) {
         queue.async {
             guard self.mpv != nil else { return }
+            // What is left of the last video must not count for this one.
+            self.readEvents()
             self.reset(turn)
+            self.isLive = request.isLive
             self.loadedAt = Self.now
             self.set("start", request.position > 0 ? String(request.position) : "none")
             // An exact start has to download and decode everything since the last whole picture, which takes seconds. Starting with that
@@ -109,6 +124,8 @@ final class MPVCore {
             self.set("aid", "auto")
             self.set("sid", request.subtitleLanguages.isEmpty ? "no" : "auto")
             self.line(shift: 0, speed: 1)
+            // A live stream comes in small parts without a known size. FFmpeg would take the end of each for a break, and wait seconds before the next.
+            self.set("stream-lavf-o", request.isLive ? "" : Self.reconnects)
             self.set("pause", request.paused ? "yes" : "no")
             self.run(["loadfile", request.link, "replace"])
         }
@@ -214,6 +231,9 @@ final class MPVCore {
 
     // MARK: Setup
 
+    /// Carries on by itself after a short break in the connection.
+    private static let reconnects = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"
+
     private func start() {
         guard let handle = mpv_create() else {
             snapshot.failure = "The player could not start"
@@ -224,10 +244,10 @@ final class MPVCore {
         var window = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &window)
 
-        let options = [
+        var options = [
             ("vo", "avfoundation"),
             // Draws subtitles into the picture, so that the small window shows them too. The simulator cannot do this.
-            ("avfoundation-composite-osd", Self.decoder == "no" ? "no" : "yes"),
+            ("avfoundation-composite-osd", Self.drawsSubtitles ? "yes" : "no"),
             ("hwdec", Self.decoder),
             ("keep-open", "yes"),
             // This player does not know which certificates iOS trusts, so the usual list comes with the app.
@@ -235,8 +255,7 @@ final class MPVCore {
             ("tls-ca-file", Bundle.main.path(forResource: "cacert", ofType: "pem") ?? ""),
             ("cache", "yes"),
             ("demuxer-max-bytes", "150MiB"),
-            // Carries on by itself after a short break in the connection.
-            ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"),
+            ("stream-lavf-o", Self.reconnects),
             // Subtitles that are not in the wanted language stay off.
             ("subs-fallback", "no"),
             // Separate subtitle files are read as UTF-8, or as Windows-1252 if that fails.
@@ -246,6 +265,10 @@ final class MPVCore {
             ("audio-exclusive", "yes"),
             ("sid", "no"),
         ]
+        #if os(tvOS)
+        // HDR goes to the TV as it is. The sound of a TV arrives later than that of an iPad, so more of it is kept ready.
+        options += [("target-colorspace-hint", "yes"), ("ao", "audiounit"), ("audio-buffer", "0.5")]
+        #endif
         for (name, value) in options where mpv_set_option_string(handle, name, value) < 0 {
             snapshot.failure = "The player refused the setting \(name)"
         }
@@ -283,6 +306,7 @@ final class MPVCore {
     private static let steps = [
         "Trying demuxers": "connected", "stream level seek": "jump", "All headers are parsed": "headers",
         "Parsing cues": "index", "execute seek": "to the saved place", "seek done": "there",
+        "https: HTTP error": "refused", "https: Will reconnect": "reconnecting", "hls: Failed to open": "part missing",
     ]
 
     private func note(_ step: String) {
@@ -293,13 +317,15 @@ final class MPVCore {
     private func tick() {
         readEvents()
         snapshot.position = number("time-pos") ?? 0
-        snapshot.duration = number("duration") ?? 0
+        snapshot.duration = isLive ? 0 : number("duration") ?? 0
         snapshot.paused = string("pause") == "yes"
         snapshot.buffering = string("paused-for-cache") == "yes"
         snapshot.ended = snapshot.startTime != nil && string("eof-reached") == "yes"
         ticks += 1
         if snapshot.loaded, ticks % 4 == 0 {
             snapshot.height = Int(number("video-params/h") ?? 0)
+            snapshot.rate = number("container-fps") ?? 0
+            snapshot.gamma = string("video-params/gamma") ?? ""
             snapshot.decoder = string("hwdec-current") ?? ""
             if snapshot.decoder.hasPrefix("videotoolbox") { hasUsedChip = true }
             snapshot.tracks = readTracks()
@@ -404,7 +430,8 @@ final class MPVCore {
     private func number(_ name: String) -> Double? {
         guard let mpv else { return nil }
         var value = 0.0
-        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
+        // Turning an endless number into a whole one would end the app.
+        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 && value.isFinite ? value : nil
     }
 
     private func run(_ command: [String]) {

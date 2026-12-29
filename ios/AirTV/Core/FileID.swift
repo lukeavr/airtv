@@ -1,9 +1,13 @@
 import Foundation
 
 /// A file's permanent ID, such as `torrent:123:4`. The TV uses the same text.
+/// A title that plays through an addon's own link has one too, such as `link:1206:0`. It says which title it is.
 struct FileID: Hashable, Codable, CustomStringConvertible, Sendable {
     enum Kind: String, CaseIterable, Codable, Sendable {
-        case torrent, usenet, webdl
+        case torrent, usenet, webdl, link
+
+        /// The ones that TorBox has a list of.
+        static let torBox: [Kind] = [.torrent, .usenet, .webdl]
 
         /// The part of TorBox's addresses for this kind.
         var path: String { self == .torrent ? "torrents" : rawValue }
@@ -13,6 +17,7 @@ struct FileID: Hashable, Codable, CustomStringConvertible, Sendable {
             case .torrent: "Torrents"
             case .usenet: "Usenet"
             case .webdl: "Web downloads"
+            case .link: "Addon links"
             }
         }
     }

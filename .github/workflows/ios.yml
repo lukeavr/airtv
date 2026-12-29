@@ -24,7 +24,7 @@ jobs:
   build:
     needs: secrets
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ios
@@ -83,6 +83,57 @@ jobs:
         with:
           name: build-log
           path: ios/build-device.log
+
+      # The Apple TV app shares most of its code with the iPad app. Building both every time shows at once when a change fits only one of them.
+      # The iPad's app is already packed and uploaded by now, so a problem here does not hold it back.
+      - name: Check the connection between the iPad and the Apple TV
+        if: ${{ !cancelled() }}
+        run: |
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/hub" \
+            AirTV/Core/SelfSigned.swift AirTV/Services/Keychain.swift AirTV/TV/WebSocketLink.swift \
+            AppleTV/{HubIdentity,HubLink,HubListener}.swift Checks/HubCheck.swift
+          "$RUNNER_TEMP/hub" & check=$!
+          (sleep 90; kill $check 2>/dev/null) &
+          wait $check
+
+      - name: Build for Apple TV
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          xcodebuild -showsdks | grep appletvos || xcodebuild -downloadPlatform tvOS
+          xcodebuild build -project AirTV.xcodeproj -scheme AirTVForAppleTV -configuration Release \
+            -destination 'generic/platform=tvOS' -derivedDataPath build/tv \
+            -clonedSourcePackagesDirPath build/packages \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee build-tv.log | grep -E 'error:|warning: .*(AirTV|AppleTV)/|BUILD'
+
+      - name: Package for Apple TV
+        run: |
+          app=build/tv/Build/Products/Release-appletvos/AirTV.app
+          test -f "$app/Assets.car"
+          mkdir -p build/tv-ipa/Payload
+          cp -R "$app" build/tv-ipa/Payload/
+          (cd build/tv-ipa && zip -qry ../AirTV-AppleTV.ipa Payload)
+          ls -lh build/AirTV-AppleTV.ipa
+          ls "$app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirTV-AppleTV-ipa
+          path: ios/build/AirTV-AppleTV.ipa
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-AppleTV
+          path: ios/build/tv/Build/Products/Release-appletvos/AirTV.app.dSYM
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log-AppleTV
+          path: ios/build-tv.log
 
   # The app's rules need no Mac. Its screens are tested on real devices: a simulated one hangs GitHub's Macs, which then keeps the next
   # build waiting. The latest tests for that are on the branch simulator-tests.

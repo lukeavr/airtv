@@ -1,6 +1,7 @@
 import { URL } from 'url';
 import type { About, ExplorePage, ExploreQuery } from '../../../shared/internal';
 import type { Title } from '../../../shared/protocol';
+import { providerItems, providerOf } from '../../../shared/providers';
 import { fetch } from './fetch';
 import type { Item } from './trakt';
 
@@ -39,6 +40,7 @@ export class MovieDatabase {
     const ratings = (details?.release_dates ?? details?.content_ratings)?.results ?? [];
     const american = ratings.find((place: any) => place.iso_3166_1 === 'US');
     return {
+      overview: details?.overview || undefined,
       minutes: details?.runtime || details?.episode_run_time?.[0] || undefined,
       certificate: american?.rating || american?.release_dates?.map((release: any) => release.certification).find(Boolean) || undefined,
       cast: (details?.credits?.cast ?? []).slice(0, CAST).map((person: any) => String(person.name)),
@@ -53,6 +55,24 @@ export class MovieDatabase {
         minutes: episode.runtime || undefined,
         aired: episode.air_date || undefined,
       })),
+    };
+  }
+
+  /** What the local library keeps of a title. Undefined when there is no answer. */
+  async title(id: string, key: string): Promise<Partial<Title> | undefined> {
+    const [, kind, number] = /^(movie|show):(\d+)$/.exec(id) ?? [];
+    if (!key || !kind) return undefined;
+    const details = await this.get(`${kind === 'movie' ? 'movie' : 'tv'}/${number}`, key, { append_to_response: 'keywords' });
+    if (!details) return undefined;
+    return {
+      name: details.title || details.name || undefined,
+      year: Number(String(details.release_date || details.first_air_date || '').slice(0, 4)) || undefined,
+      genres: (details.genres ?? []).map((genre: any) => String(genre.name)),
+      rating: details.vote_count ? details.vote_average : undefined,
+      poster: details.poster_path || undefined,
+      backdrop: details.backdrop_path || undefined,
+      language: details.original_language || undefined,
+      themes: (details.keywords?.keywords ?? details.keywords?.results ?? []).map((theme: any) => String(theme.name)),
     };
   }
 
@@ -89,8 +109,20 @@ export class MovieDatabase {
     return { titles: titles.filter(Boolean), hasMore: page < Math.min(reply.total_pages ?? 1, PAGE_LIMIT), genres: genres[query.kind] };
   }
 
+  /** Every addon is asked at once, and they all need the same answer. */
+  private asking = new Map<string, Promise<string | undefined>>();
+
   /** The title's IMDb ID, such as `tt0133093`, for addons that do not take The Movie Database's ID. */
-  async imdb(id: string, key: string): Promise<string | undefined> {
+  imdb(id: string, key: string): Promise<string | undefined> {
+    const waiting = this.asking.get(id);
+    if (waiting) return waiting;
+    const asked = this.findImdb(id, key);
+    this.asking.set(id, asked);
+    void asked.then(() => this.asking.delete(id));
+    return asked;
+  }
+
+  private async findImdb(id: string, key: string): Promise<string | undefined> {
     const [, kind, number] = /^(movie|show):(\d+)(?:@\d+)?$/.exec(String(id)) ?? [];
     if (!key || !kind) return undefined;
     const path = `${kind === 'movie' ? 'movie' : 'tv'}/${number}/external_ids`;
@@ -174,7 +206,7 @@ export class MovieDatabase {
 const day = (after: number) => new Date(Date.now() + after * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** The address and options of a list. */
-function request({ list, kind, like, genre, decade, rating, language, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
+function request({ list, kind, like, genre, decade, rating, language, provider, text }: ExploreQuery, theme?: number): { path: string; items: Record<string, string> } {
   const type = PATHS[kind];
   if (list === 'trending') return { path: `trending/${type}/week`, items: {} };
   if (list === 'cinemas') return { path: 'movie/now_playing', items: {} };
@@ -200,6 +232,8 @@ function request({ list, kind, like, genre, decade, rating, language, text }: Ex
   }
   if (theme) items.with_keywords = String(theme);
   if (language) items.with_original_language = language;
+  const from = providerOf(provider);
+  if (from) Object.assign(items, providerItems(from, kind));
   if (rating) {
     items['vote_average.gte'] = String(rating);
     // A handful of votes says little.

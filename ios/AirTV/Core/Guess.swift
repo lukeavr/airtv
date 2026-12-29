@@ -102,6 +102,7 @@ struct Guess: Equatable, Sendable {
     private static let specials = Title.pattern(#"(?i)^specials?$"#)
     private static let loose = Title.pattern(#"(?i)^(?:e|ep|episode)? ?(\d{1,3})\b|\b(?:e|ep|episode) ?(\d{1,3})\b"#)
     private static let dashed = Title.pattern(#"^(.*\p{L}.*?) - (\d{2,4})(?:v\d)?(?= |$|\[|\()"#)
+    private static let episodeNumber = Title.pattern(#"(?i)\b(?:e|ep|episode) ?(\d{1,3})\b"#)
     private static let extra = Title.pattern(#"(?i)^(?:extras?|featurettes?|trailers?|bonus|behind the scenes|deleted scenes|interviews|samples?|nc(?:op|ed) ?\d*)$|\b(?:trailer|featurette)$"#)
 
     private static func isExtra(_ name: String) -> Bool {
@@ -109,10 +110,16 @@ struct Guess: Equatable, Sendable {
         return Title.first(extra, in: text as NSString) != nil
     }
 
-    private static func season(_ folder: String) -> Int? {
+    static func season(_ folder: String) -> Int? {
         let text = Title.spaced(folder) as NSString
         if Title.first(specials, in: text) != nil { return 0 }
         return Title.first(seasonWord, in: text).flatMap { Title.number(1, $0, text) ?? Title.number(2, $0, text) }
+    }
+
+    /// The number in names such as "Season 2 Episode 3". Only used for files linked by hand, because the words can also be part of a name.
+    static func episodeWord(_ text: String) -> Int? {
+        let text = text as NSString
+        return Title.first(episodeNumber, in: text).flatMap { Title.number(1, $0, text) }
     }
 
     private static func showName(_ folder: String) -> (name: String, year: Int?) {

@@ -152,6 +152,8 @@ struct Matches: Codable, Equatable, Sendable {
 
     var entries: [String: Entry] = [:]
     var titles: [TitleID: TitleSummary] = [:]
+    /// The episodes of shows that files were linked to by hand. Optional, because older versions did not save it.
+    var listed: [TitleID: [ListedEpisode]]?
     /// Which rules for matching found them. Better rules try everything again that nothing fitted.
     private var rules: Int?
     private static let newestRules = 3
@@ -174,6 +176,13 @@ struct Matches: Codable, Equatable, Sendable {
     func needsTrakt(_ key: String) -> Bool {
         guard let entry = entries[key] else { return false }
         return entry.title == nil && !entry.isChosen && entry.askedTrakt != true
+    }
+
+    /// Takes in what another device found. It counts more than what was found here, because titles are chosen by hand there.
+    mutating func merge(_ part: MatchesForTV.Part) {
+        for title in part.titles { titles[title.id] = title }
+        for (key, entry) in part.entries { entries[key] = entry }
+        if let listed = part.listed { self.listed = (self.listed ?? [:]).merging(listed) { _, new in new } }
     }
 
     func summary(for key: String) -> TitleSummary? { entries[key]?.title.flatMap { titles[$0] } }
@@ -203,8 +212,10 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     /// The guesses that led here. Usually one, but files can spell a name in different ways.
     var keys: Set<String> = []
     var entries: [Entry] = []
+    /// When the title was added to the local library, for a card of that library.
+    var saved: Date?
 
-    var added: Date { entries.map(\.video.added).max() ?? .distantPast }
+    var added: Date { saved ?? entries.map(\.video.added).max() ?? .distantPast }
     var size: Int64 { entries.reduce(0) { $0 + $1.video.size } }
 
     var seasons: [Int] {
@@ -220,9 +231,28 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
             .map(\.video).sorted { ($0.size, $1.id.description) > ($1.size, $0.id.description) }
     }
 
-    /// The newest record among all versions, so that another version carries on from the same place.
+    /// The record of the movie or episode from when it played through an addon's own link.
+    private func linkRecord(_ place: Place?, _ positions: Positions) -> PositionRecord? {
+        // Seasons of other years on a card of their own are not the show that was found.
+        guard let title = summary?.id, id == title.description, !isCollection, (title.kind == .show) == (place != nil) else { return nil }
+        let file = FileID(linked: title, place)
+        return positions.linked.contains(file.download) ? positions[file] : nil
+    }
+
+    private static func newer(_ first: PositionRecord?, _ second: PositionRecord?) -> PositionRecord? {
+        guard let first, let second else { return first ?? second }
+        return second.changed > first.changed ? second : first
+    }
+
+    /// The newest record among all versions, also from an addon's own link, so that another source carries on from the same place.
     func record(season: Int? = nil, episode: Int? = nil, _ positions: Positions) -> PositionRecord? {
-        versions(season: season, episode: episode).compactMap { positions[$0.id] }.max { $0.changed < $1.changed }
+        let place = season.flatMap { season in episode.map { Place(season: season, episode: $0) } }
+        return Self.newer(positions.newest(of: versions(season: season, episode: episode).map(\.id)), linkRecord(place, positions))
+    }
+
+    /// What counts for a file that a mark is meant for: its own record, or a newer one from an addon's link.
+    private func latest(_ file: (video: Video, place: Place?), _ positions: Positions) -> PositionRecord? {
+        Self.newer(positions[file.video.id], linkRecord(file.place, positions))
     }
 
     /// The version watched last, or the largest.
@@ -233,17 +263,21 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     }
 
     /// Gives every file of a show an episode, and no file of anything else.
-    fileprivate mutating func arrange() {
+    fileprivate mutating func arrange(_ listed: [ListedEpisode]) {
         guard kind == .show, !isCollection else {
             for index in entries.indices { (entries[index].season, entries[index].episodes) = (nil, []) }
             return
         }
         // A folder that was linked to a show by hand has no numbers, so its files follow each other by name.
-        let loose = entries.indices.filter { entries[$0].season == nil }.sorted { Library.inOrder(entries[$0].video.title, entries[$1].video.title) }
-        var next = (entries.filter { $0.season == 1 }.flatMap(\.episodes).max() ?? 0) + 1
-        for index in loose {
-            (entries[index].season, entries[index].episodes) = (1, [next])
-            next += 1
+        let loose = entries.indices.filter { entries[$0].episodes.isEmpty }.sorted { Library.inOrder(entries[$0].video.title, entries[$1].video.title) }
+        let numbered = entries.filter { !$0.episodes.isEmpty }
+        for (said, indices) in Dictionary(grouping: loose, by: { entries[$0].season }) {
+            let season = said ?? 1
+            // Beside episodes that are known, they come after the last one there is, so that none takes the place of a real episode.
+            let hasCompany = numbered.contains { said == nil || $0.season == season }
+            let last = hasCompany ? listed.lazy.filter { $0.season == season }.map(\.number).max() ?? 0 : 0
+            let next = max(last, numbered.lazy.filter { $0.season == season }.flatMap(\.episodes).max() ?? 0) + 1
+            for (offset, index) in indices.enumerated() { (entries[index].season, entries[index].episodes) = (season, [next + offset]) }
         }
     }
 
@@ -255,7 +289,7 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     /// Where a show carries on: the episode watched last, or the one after it when that one has been watched.
     func current(_ positions: Positions) -> Place? {
         let latest = entries.compactMap { entry -> (entry: Entry, record: PositionRecord)? in
-            positions[entry.video.id].map { (entry, $0) }
+            Self.newer(positions[entry.video.id], linkRecord(entry.season.flatMap { season in entry.episodes.last.map { .init(season: season, episode: $0) } }, positions)).map { (entry, $0) }
         }.max { $0.record.changed < $1.record.changed }
         guard let latest, let season = latest.entry.season, let episode = latest.entry.episodes.last else { return places.first }
         let place = Place(season: season, episode: episode)
@@ -301,8 +335,8 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     }
 
     /// The newest file of each episode in the range, in order. For anything but a show, every video, or one file of a movie.
-    private func files(in range: Range, _ positions: Positions) -> [Video] {
-        guard kind == .show, !isCollection else { return isCollection ? entries.map(\.video) : [version(positions)].compactMap(\.self) }
+    private func files(in range: Range, _ positions: Positions) -> [(video: Video, place: Place?)] {
+        guard kind == .show, !isCollection else { return (isCollection ? entries.map(\.video) : [version(positions)].compactMap(\.self)).map { ($0, nil) } }
         let wanted = switch range {
         case .all: places
         case .season(let season): places.filter { $0.season == season }
@@ -312,18 +346,20 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
             places.filter { ($0.season == 0) == (end.season == 0) && ($0.season, $0.episode) <= (end.season, end.episode) }
         }
         var seen: Set<FileID> = []
-        return wanted.compactMap { version(season: $0.season, episode: $0.episode, positions) }.filter { seen.insert($0.id).inserted }
+        return wanted.compactMap { place in version(season: place.season, episode: place.episode, positions).map { ($0, place) } }
+            .filter { seen.insert($0.video.id).inserted }
     }
 
     func isWatched(_ range: Range, _ positions: Positions) -> Bool {
         let files = files(in: range, positions)
-        return !files.isEmpty && files.allSatisfy { positions[$0.id]?.watched == true }
+        return !files.isEmpty && files.allSatisfy { latest($0, positions)?.watched == true }
     }
 
     /// Everything on the card has been watched. This is asked for every card on the screen, so it goes through the files only once.
     func isDone(_ positions: Positions) -> Bool {
         let records = entries.map { (entry: $0, record: positions[$0.video.id]) }
-        guard records.contains(where: { $0.record?.watched == true }) else { return false }
+        let hasLinks = summary.map { positions.linked.contains(FileID(linked: $0.id, nil).download) } ?? false
+        guard hasLinks || records.contains(where: { $0.record?.watched == true }) else { return false }
         if isCollection { return records.allSatisfy { $0.record?.watched == true } }
         guard kind == .show else { return record(positions)?.watched == true }
         var newest: [Place: PositionRecord?] = [:]
@@ -335,12 +371,13 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
                 newest[place] = .some(old.map { old in record.map { $0.changed > old.changed ? $0 : old } ?? old } ?? record)
             }
         }
-        return newest.values.allSatisfy { $0?.watched == true }
+        if hasLinks { for (place, record) in newest { newest[place] = .some(Self.newer(record, linkRecord(place, positions))) } }
+        return !newest.isEmpty && newest.values.allSatisfy { $0?.watched == true }
     }
 
     /// Some of it has been watched, or started.
     func hasStarted(_ range: Range, _ positions: Positions) -> Bool {
-        files(in: range, positions).contains { video in positions[video.id].map { $0.watched || $0.position > 0 } ?? false }
+        files(in: range, positions).contains { latest($0, positions).map { $0.watched || $0.position > 0 } ?? false }
     }
 
     /// The last episode of the range, when there are others before it.
@@ -361,9 +398,9 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     func files(toMark range: Range, watched: Bool, _ positions: Positions) -> [Video] {
         let files = files(in: range, positions)
         guard watched else {
-            return files.filter { video in positions[video.id].map { $0.watched || $0.position > 0 } ?? false }.reversed()
+            return files.filter { latest($0, positions).map { $0.watched || $0.position > 0 } ?? false }.map(\.video).reversed()
         }
-        return files.filter { positions[$0.id]?.watched != true || $0 == files.last }
+        return files.filter { latest($0, positions)?.watched != true || $0.video == files.last?.video }.map(\.video)
     }
 }
 
@@ -374,6 +411,8 @@ struct Catalogue: Equatable, Sendable {
     private(set) var guesses: [String: Guess] = [:]
     /// The titles that were found in The Movie Database.
     private(set) var known: Set<TitleID> = []
+    /// Shows with files that were linked by hand and do not say their episode in the usual way. Their episodes have to be listed.
+    private(set) var linked: Set<TitleID> = []
     private var places: [FileID: (card: Int, entry: TitleCard.Entry)] = [:]
 
     init() {}
@@ -443,10 +482,19 @@ struct Catalogue: Equatable, Sendable {
             } else {
                 guesses[key] = guess
             }
+            if matches.entries[part.key]?.isChosen == true, let title = part.summary {
+                // The link says which title it is, so a year in the file's name no longer keeps it on a card of its own.
+                part.year = nil
+                if title.id.kind == .show, guess.kind == .movie {
+                    linked.insert(title.id)
+                    let place = LinkedEpisode.place(video, of: title, number: similar?.episodes.first, listed: matches.listed?[title.id] ?? [])
+                    (part.entry.season, part.entry.episodes) = place
+                }
+            }
             parts[id, default: []].append(part)
         }
         Self.gather(&parts, matches)
-        cards = parts.flatMap(Self.cards).sorted { Library.inOrder($0.name, $1.name) }
+        cards = parts.flatMap { Self.cards($0, $1, matches) }.sorted { Library.inOrder($0.name, $1.name) }
         known = Set(cards.compactMap { $0.summary?.id })
         for (index, card) in cards.enumerated() {
             for entry in card.entries { places[entry.video.id] = (index, entry) }
@@ -488,7 +536,7 @@ struct Catalogue: Equatable, Sendable {
     }
 
     /// One card, or more when the names of the files hold years that do not belong together. Files without a year join the most likely one.
-    private static func cards(_ id: String, _ parts: [Part]) -> [TitleCard] {
+    private static func cards(_ id: String, _ parts: [Part], _ matches: Matches) -> [TitleCard] {
         var parts = parts
         if parts.contains(where: { ($0.summary?.id.kind ?? $0.kind) == .show && !$0.isCollection }) {
             let starts = runs(parts.compactMap { part in part.year.map { ($0, part.entry.season ?? 1) } })
@@ -510,7 +558,7 @@ struct Catalogue: Equatable, Sendable {
             if card.isCollection, isSplit, let year { card.name += ", \(year)" }
             card.keys = Set(parts.map(\.key))
             card.entries = parts.map(\.entry)
-            card.arrange()
+            card.arrange(summary.flatMap { matches.listed?[$0.id] } ?? [])
             return card
         }
     }
@@ -526,8 +574,13 @@ struct Catalogue: Equatable, Sendable {
 
     /// How a video is named outside AirTV. A file that belongs to no movie or show keeps its own name and its folder's.
     func caption(for video: Video, episodes: [EpisodeDetails] = []) -> Caption {
+        if let place = video.id.linkedPlace {
+            let number = "S\(place.season) E\(place.episode)"
+            let name = episodes.first { $0.number == place.episode }?.name ?? ""
+            return Caption(title: name.isEmpty || name == "Episode \(place.episode)" ? number : "\(number) · \(name)", detail: video.folderName)
+        }
         guard let card = card(for: video.id), !card.isCollection, let entry = entry(for: video.id) else {
-            return Caption(title: video.title, detail: video.folderName)
+            return Caption(title: video.title, detail: video.id.kind == .link ? "" : video.folderName)
         }
         guard card.kind == .show, let season = entry.season, let first = entry.episodes.first, let last = entry.episodes.last else {
             return Caption(title: card.name, detail: card.year.map(String.init) ?? "")
@@ -540,8 +593,9 @@ struct Catalogue: Equatable, Sendable {
 
     /// The same in one line, such as "Sea Life, S1 E3 · The reef".
     func name(of video: Video, episodes: [EpisodeDetails] = []) -> String {
-        guard let card = card(for: video.id), !card.isCollection else { return video.title }
         let caption = caption(for: video, episodes: episodes)
+        if video.id.linkedPlace != nil { return caption.detail.isEmpty ? caption.title : "\(caption.detail), \(caption.title)" }
+        guard let card = card(for: video.id), !card.isCollection else { return video.title }
         return card.kind == .show && !caption.detail.isEmpty ? "\(caption.detail), \(caption.title)" : caption.title
     }
 
@@ -552,7 +606,9 @@ struct Catalogue: Equatable, Sendable {
     }
 
     /// Titles whose name has every word typed.
-    func search(_ text: String) -> [TitleCard] {
+    func search(_ text: String) -> [TitleCard] { Self.search(text, in: cards) }
+
+    static func search(_ text: String, in cards: [TitleCard]) -> [TitleCard] {
         let words = Guess.plain(text).split(separator: " ")
         guard !words.isEmpty else { return [] }
         return cards.filter { card in
@@ -565,6 +621,12 @@ struct Catalogue: Equatable, Sendable {
     func continuing(_ videos: [Video], _ positions: Positions) -> [Video] {
         var seen: Set<String> = []
         return videos.filter { video in
+            // A title that plays through an addon's link takes the place of its older files, and the other way round.
+            if let title = video.id.linkedTitle {
+                let place = video.id.linkedPlace
+                let newest = card(title.description)?.record(season: place?.season, episode: place?.episode, positions)
+                return (newest.map { $0.file == video.id.description } ?? true) && seen.insert(title.description).inserted
+            }
             guard let place = places[video.id] else { return true }
             let card = cards[place.card]
             if card.isCollection { return true }

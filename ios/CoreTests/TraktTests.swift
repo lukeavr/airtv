@@ -191,6 +191,47 @@ private struct Device {
         return Catalogue(library, matches)
     }()
 
+    @Test func anAddonsLinkIsAnotherSourceOfTheSameEpisode() {
+        var positions = Positions()
+        func put(_ file: String, _ position: Double, _ changed: Double, watched: Bool = false) {
+            positions.put(.init(file: file, title: "", folder: "", position: position, duration: 1000, watched: watched, changed: changed, device: "x"))
+        }
+        func shelf(_ catalogue: Catalogue) -> [String] {
+            var links: [FileID: Video] = [:]
+            for id in positions.records.keys.compactMap({ FileID($0) }) where id.kind == .link {
+                links[id] = Video(id: id, title: "", fileName: "", size: 0, added: .now, folder: "", folderName: "")
+            }
+            return catalogue.shelf(positions, .init(), videos: Self.library.videos, links: links).map(\.id)
+        }
+        let show = Self.catalogue.card("show:7")!
+        let second = FileID("torrent:1:2")!
+        put("torrent:1:2", 200, 1)
+        put("link:15:100002", 500, 2)
+        #expect(show.record(season: 1, episode: 2, positions)?.position == 500)
+        #expect(show.start(of: second, season: 1, episode: 2, positions) == 490)
+        #expect(shelf(Self.catalogue) == ["link:15:100002"])
+        put("torrent:1:2", 600, 3)
+        #expect(show.start(of: second, season: 1, episode: 2, positions) == 600)
+        #expect(shelf(Self.catalogue) == ["torrent:1:2"])
+        // Watched to the end from the addon: the show carries on with the next one, and the older place is gone.
+        put("link:15:100002", 950, 4, watched: true)
+        #expect(show.start(of: second, season: 1, episode: 2, positions) == 0)
+        #expect(show.current(positions) == .init(season: 1, episode: 3) && show.isWatched(.place(.init(season: 1, episode: 2)), positions))
+        #expect(shelf(Self.catalogue) == [])
+        #expect(show.files(toMark: .place(.init(season: 1, episode: 2)), watched: false, positions).map(\.id) == [second])
+        // The other way round, the addon's older place does not come back.
+        put("link:15:100001", 300, 5)
+        put("torrent:1:1", 950, 6, watched: true)
+        #expect(shelf(Self.catalogue) == [])
+        #expect(!show.isDone(positions))
+        put("link:15:100003", 950, 7, watched: true)
+        put("link:15:100004", 950, 8, watched: true)
+        #expect(show.isDone(positions))
+        let movie = Self.catalogue.card("movie:5")!
+        put("link:10:0", 950, 9, watched: true)
+        #expect(movie.isDone(positions) && movie.isWatched(.all, positions))
+    }
+
     private let trakt = StandIn()
     private func device() -> Device { Device(trakt, Self.catalogue) }
     private func plays() async -> [String] { await trakt.plays.map(\.item).sorted() }

@@ -5,7 +5,7 @@ import PackageDescription
 // https://github.com/streamyfin/MPVKit
 let package = Package(
     name: "VideoEngine",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS(.v17), .tvOS(.v17)],
     products: [.library(name: "VideoEngine", targets: ["VideoEngine"])],
     targets: [
         .binaryTarget(
@@ -18,8 +18,8 @@ let package = Package(
             dependencies: ["MPVKit"],
             linkerSettings: [
                 "AVFAudio", "AVFoundation", "AudioToolbox", "CoreAudio", "CoreGraphics", "CoreImage", "CoreMedia", "CoreText", "CoreVideo",
-                "Foundation", "IOKit", "IOSurface", "Metal", "OpenGLES", "QuartzCore", "Security", "UIKit", "VideoToolbox",
-            ].map { .linkedFramework($0) } + ["bz2", "c++", "expat", "iconv", "resolv", "xml2", "z"].map { .linkedLibrary($0) }
+                "Foundation", "IOSurface", "Metal", "OpenGLES", "QuartzCore", "Security", "UIKit", "VideoToolbox",
+            ].map { .linkedFramework($0) } + [.linkedFramework("IOKit", .when(platforms: [.iOS]))] + ["bz2", "c++", "expat", "iconv", "resolv", "xml2", "z"].map { .linkedLibrary($0) }
         ),
     ]
 )

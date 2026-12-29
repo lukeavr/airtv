@@ -173,9 +173,27 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(first)
         let older = positions.put(record("torrent:1:1", 50, changed: 4))
         #expect(!older)
-        #expect(positions.start(of: FileID("torrent:1:1")!) == 100)
+        #expect(positions.start(of: FileID("torrent:1:1")!, or: []) == 100)
         positions.put(record("torrent:1:1", 950, changed: 6, watched: true))
-        #expect(positions.start(of: FileID("torrent:1:1")!) == 0)
+        #expect(positions.start(of: FileID("torrent:1:1")!, or: []) == 0)
+    }
+
+    @Test func anotherSourceCarriesOn() throws {
+        var positions = Positions()
+        let (file, link) = (FileID("torrent:1:1")!, FileID("link:15:200013")!)
+        positions.put(record("torrent:1:1", 300, changed: 5))
+        // Another source starts a little earlier, the same one exactly.
+        #expect(positions.start(of: link, or: [file]) == 290)
+        #expect(positions.start(of: file, or: [link]) == 300)
+        positions.put(record("link:15:200013", 600, changed: 6))
+        #expect(positions.start(of: file, or: [link]) == 590)
+        #expect(positions.start(of: FileID("torrent:2:1")!, or: [file, link]) == 590)
+        // The title is known again after AirTV has been closed.
+        #expect(try JSONDecoder().decode(Positions.self, from: JSONEncoder().encode(positions)).linked == [15])
+        positions.put(record("link:15:200013", 950, changed: 7, watched: true))
+        #expect(positions.start(of: file, or: [link]) == 0)
+        positions.put(record("torrent:1:1", 4, changed: 8))
+        #expect(positions.start(of: link, or: [file]) == 0)
     }
 
     @Test func continueWatching() {
@@ -380,6 +398,27 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(ExploreList.decades(until: 2026).first == 2020 && ExploreList.decades(until: 2026).last == 1920)
     }
 
+    @Test func providers() throws {
+        func items(_ provider: String, _ kind: Guess.Kind) -> [String: String] {
+            ExploreList.browse(.init(kind: kind, genre: 18, provider: provider)).request(page: 1).items
+        }
+        let shows = items("bbc", .show)
+        #expect(shows["with_networks"] == "4|332|3|100|1155" && shows["with_genres"] == "18" && shows["watch_region"] == nil)
+        #expect(items("bbc", .movie)["with_companies"] == "288")
+        let streaming = items("netflix", .movie)
+        #expect(streaming["with_watch_providers"] == "8" && streaming["watch_region"] == "ZA" && streaming["with_networks"] == nil)
+        #expect(ExploreList.browse(.init(kind: .show, provider: "bbc")).title == "BBC")
+        #expect(Set(Provider.all.map(\.id)).count == Provider.all.count)
+
+        // Genres differ between movies and shows. A provider without movies goes to its shows.
+        let showmax = try #require(Provider.named("showmax"))
+        let netflix = ExploreList.Filter(kind: .movie, genre: 18, decade: 2010, provider: "netflix")
+        #expect(netflix.with(showmax) == .init(kind: .show, decade: 2010, provider: "showmax"))
+        #expect(netflix.with(.movie) == netflix && netflix.cleared == .init(kind: .movie, provider: "netflix"))
+        // JustWatch has to be named where its data is used, and only there.
+        #expect(Provider.all.allSatisfy { !$0.has(.movie) || $0.note(.movie).contains("JustWatch") == ($0.items(.movie)["watch_region"] != nil) })
+    }
+
     @Test func mixedResults() {
         let reply = Data(#"""
         {"page":1,"total_pages":3,"results":[
@@ -487,6 +526,77 @@ private func download(_ id: Int, _ name: String, days: Double = 0, _ files: [Dow
         #expect(catalogue.cards.count == 2)
         #expect(Set(try #require(catalogue.card("show:7")).entries.map(\.video.id.download)) == [2, 3])
         #expect(catalogue.card("show:7@2019")?.year == 2019)
+    }
+
+    @Test func filesLinkedByHandJoinTheirTitle() throws {
+        let library = Library([
+            download(1, "Sea.Life.2020.S01", [file(1, "Sea.Life.2020.S01/Sea.Life.2020.S01E01.mkv"), file(2, "Sea.Life.2020.S01/Sea.Life.2020.S01E02.mkv")]),
+            download(2, "SL 2014 S01E02", [file(1, "SL 2014 S01E02.mkv")]),
+            download(3, "SL 2014 S02E01", [file(1, "SL 2014 S02E01.mkv")]),
+            download(4, "Garden.Route.2019", [file(1, "Garden.Route.2019.mkv")]),
+            download(5, "GR restored 2023", [file(1, "GR restored 2023.mkv")]),
+        ])
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = summary(.show, 7, "Sea Life", 2020)
+        matches.titles[.init(.movie, 5)] = summary(.movie, 5, "Garden Route", 2019)
+        matches.entries["show:sea life:2020"] = .init(title: .init(.show, 7), time: .now)
+        matches.entries["movie:garden route:2019"] = .init(title: .init(.movie, 5), time: .now)
+        let before = Catalogue(library, matches)
+        for video in [2, 3, 5] {
+            let card = try #require(before.card(for: FileID(kind: .torrent, download: video, file: 1)))
+            for key in card.keys { matches.entries[key] = .init(title: video == 5 ? .init(.movie, 5) : .init(.show, 7), time: .now, isChosen: true) }
+        }
+        let catalogue = Catalogue(library, matches)
+        #expect(catalogue.cards.map(\.id) == ["movie:5", "show:7"])
+        let show = try #require(catalogue.card("show:7"))
+        #expect(show.year == 2020 && show.episodes(in: 1) == [1, 2] && show.episodes(in: 2) == [1])
+        #expect(show.versions(season: 1, episode: 2).count == 2)
+        #expect(catalogue.card("movie:5")?.versions().count == 2)
+        // The TV gets the same titles.
+        let titles = LibraryForTV(catalogue, library, movieKey: "").parts.flatMap(\.titles)
+        #expect(titles.map(\.id) == ["movie:5", "show:7"] && titles[1].files.count == 4)
+        #expect(titles[1].files.contains { $0.file == "torrent:3:1" && $0.season == 2 && $0.episodes == [1] })
+    }
+
+    @Test func filesLinkedByHandFindTheirEpisode() throws {
+        let names = [
+            "SL Season 2 Episode 3.mkv", "Low Tide.mkv", "SL doc 2020-03-08.mkv", "Sea Life.mkv", "Low Tide Part 2.mkv", "Low Tide 5.mkv", "Tide.mkv",
+        ]
+        let library = Library(
+            [download(50, "Sea.Life.S01E01", [file(1, "Sea.Life.S01E01.mkv")])]
+                + names.enumerated().map { download($0 + 1, $1, [file(1, $1)]) }
+                + [download(60, "Series 2", [file(1, "Series 2/Harbour lights.mkv")])]
+        )
+        var matches = Matches()
+        matches.titles[.init(.show, 7)] = summary(.show, 7, "Sea Life", 2020)
+        matches.entries["show:sea life:"] = .init(title: .init(.show, 7), time: .now)
+        for video in library.videos.values where video.id.download != 50 {
+            let guess = try #require(Guess(file: video.fileName, path: video.path, companions: 1))
+            for key in [guess.key, guess.series?.key, "folder:\(video.folder)"].compactMap(\.self) {
+                matches.entries[key] = .init(title: .init(.show, 7), time: .now, isChosen: true)
+            }
+        }
+        func place(_ download: Int) -> String {
+            let entry = Catalogue(library, matches).entry(for: FileID(kind: .torrent, download: download, file: 1))
+            return "\(entry?.season ?? -1):\(entry?.episodes ?? [])"
+        }
+        #expect(Catalogue(library, matches).cards.count == 1 && Catalogue(library, matches).linked == [.init(.show, 7)])
+        // The words in a name are enough by themselves.
+        #expect(place(1) == "2:[3]" && place(60) == "2:[4]")
+
+        matches.listed = [.init(.show, 7): [
+            .init(season: 1, number: 1, name: "Sea Life", aired: "2020-03-01"), .init(season: 1, number: 2, name: "Tide", aired: "2020-03-08"),
+            .init(season: 1, number: 3, name: "Episode 3"), .init(season: 2, number: 1, name: "Low Tide"), .init(season: 2, number: 2, name: "Low Tide Part 2"),
+            .init(season: 2, number: 3, name: "Rocks"), .init(season: 2, number: 9, name: "Harbour Lights"),
+        ]]
+        #expect(place(1) == "2:[3]")
+        #expect(place(2) == "2:[1]")
+        #expect(place(3) == "1:[2]")
+        #expect(place(5) == "2:[2]")
+        #expect(place(7) == "1:[2]")
+        #expect(place(60) == "2:[9]")
+        // What fits nothing follows after the last episode that the season has.
+        #expect(Set([place(4), place(6)]) == ["1:[4]", "1:[5]"])
     }
 
     @Test func seasonsInFollowingYearsStayTogether() throws {

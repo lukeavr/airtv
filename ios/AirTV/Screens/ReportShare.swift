@@ -23,17 +23,26 @@ struct ReportShareButton: View {
 
 /// Knows where the row is, so that the share options can point at it on the iPad.
 @MainActor
-private final class ShareAnchor {
+final class ShareAnchor {
     private struct NoScreen: Error {}
 
     weak var view: UIView?
 
     func share(_ report: String) throws {
-        guard let view, var screen = view.window?.rootViewController else { throw NoScreen() }
-        while let next = screen.presentedViewController, !next.isBeingDismissed { screen = next }
         let file = URL.temporaryDirectory.appending(path: "AirTV problem report.txt")
         try Data(report.utf8).write(to: file, options: .atomic)
+        try share(file)
+    }
+
+    /// `done` is called once the options have closed and the file is no longer needed.
+    func share(_ file: URL, done: @escaping @MainActor () -> Void = {}) throws {
+        guard let view, var screen = view.window?.rootViewController else { throw NoScreen() }
+        while let next = screen.presentedViewController, !next.isBeingDismissed { screen = next }
         let options = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        options.completionWithItemsHandler = { activity, isDone, _, _ in
+            // Leaving one of the options goes back to the others, which still need the file.
+            if isDone || activity == nil { MainActor.assumeIsolated { done() } }
+        }
         // The iPad shows the options in a popover, which has to know where it belongs. The place is measured in the screen's own view,
         // because the row can be replaced while the popover is open.
         options.popoverPresentationController?.sourceView = screen.view
@@ -42,7 +51,7 @@ private final class ShareAnchor {
     }
 }
 
-private struct ShareAnchorView: UIViewRepresentable {
+struct ShareAnchorView: UIViewRepresentable {
     var anchor: ShareAnchor
 
     func makeUIView(context: Context) -> UIView {

@@ -5,7 +5,11 @@ const fs = require('fs');
 
 const file = process.env.STUB_DATABASE;
 const rows = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
-const write = (all) => fs.writeFileSync(file, JSON.stringify(all));
+// In one step, so that a test never reads half a file.
+const write = (all) => {
+  fs.writeFileSync(`${file}.new`, JSON.stringify(all));
+  fs.renameSync(`${file}.new`, file);
+};
 let made = false;
 let count = Date.now();
 const FAIL = { returnValue: false, errorCode: -3970 };

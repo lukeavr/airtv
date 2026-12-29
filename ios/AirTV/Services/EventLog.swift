@@ -1,4 +1,6 @@
+#if os(iOS)
 import MetricKit
+#endif
 import UIKit
 
 /// The last 500 events, for the problem report. Titles, file names, links, keys and addresses must never be added.
@@ -13,12 +15,16 @@ final class EventLog {
     private var events: [String] = []
     private let earlier: [String]
     private let watch: FreezeWatch
+    #if os(iOS)
     private let diagnostics = Diagnostics()
+    #endif
 
     private init() {
         earlier = Array(LogFile.shared.startAgain().suffix(Self.earlierLimit))
         watch = FreezeWatch()
+        #if os(iOS)
         diagnostics.start()
+        #endif
     }
 
     func add(_ text: String) {
@@ -52,7 +58,7 @@ final class LogFile: Sendable {
     static let shared = LogFile()
 
     private let queue = DispatchQueue(label: "app.airtv.log", qos: .utility)
-    private let url = URL.applicationSupportDirectory.appending(path: "events.txt")
+    private let url = URL.airTV.appending(path: "events.txt")
 
     static func line(_ text: String) -> String {
         "\(Date.now.formatted(Date.FormatStyle(date: .numeric, time: .standard)))  \(text)"
@@ -122,6 +128,7 @@ private final class FreezeWatch: @unchecked Sendable {
     }
 }
 
+#if os(iOS)
 /// What iOS itself recorded about a crash or a freeze. It arrives soon after AirTV opens again.
 private final class Diagnostics: NSObject, MXMetricManagerSubscriber {
     private static let frames = 40
@@ -159,5 +166,6 @@ private final class Diagnostics: NSObject, MXMetricManagerSubscriber {
         return parts.joined(separator: " ")
     }
 }
+#endif
 
 func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }

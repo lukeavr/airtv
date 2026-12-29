@@ -14,6 +14,25 @@ enum ExploreList: Hashable, Sendable {
         var rating: Int?
         /// The language it was made in, such as `en`.
         var language: String?
+        /// The `id` of a `Provider`.
+        var provider: String?
+
+        /// Nothing narrowed down. The kind and the provider stay, because they are what the page is about.
+        var cleared: Filter { Filter(kind: kind, provider: provider) }
+
+        /// The same for the other kind. Movies and shows have different genres.
+        func with(_ kind: Guess.Kind) -> Filter {
+            var changed = self
+            (changed.kind, changed.genre) = (kind, kind == self.kind ? genre : nil)
+            return changed
+        }
+
+        /// The same at another provider, which may have only shows.
+        func with(_ provider: Provider) -> Filter {
+            var changed = provider.has(kind) ? self : with(.show)
+            changed.provider = provider.id
+            return changed
+        }
     }
 
     /// Themes to choose from, by The Movie Database's own names. The TV has the same list in explore.ts.
@@ -67,7 +86,7 @@ enum ExploreList: Hashable, Sendable {
         case .gems(.movie): "Hidden gems: movies"
         case .gems(.show): "Hidden gems: TV shows"
         case .like(_, let name): "Because you watched \(name)"
-        case .browse(let filter): filter.kind == .movie ? "Browse movies" : "Browse TV shows"
+        case .browse(let filter): filter.provider.flatMap(Provider.named)?.name ?? (filter.kind == .movie ? "Browse movies" : "Browse TV shows")
         case .search: "Search"
         }
     }
@@ -130,6 +149,7 @@ enum ExploreList: Hashable, Sendable {
             }
             if let theme { items["with_keywords"] = String(theme) }
             if let language = filter.language { items["with_original_language"] = language }
+            if let provider = filter.provider.flatMap(Provider.named) { items.merge(provider.items(filter.kind)) { $1 } }
             if let rating = filter.rating {
                 items["vote_average.gte"] = String(rating)
                 // A handful of votes says little.

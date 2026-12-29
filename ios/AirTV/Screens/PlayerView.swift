@@ -36,7 +36,7 @@ struct PlayerView: View {
         .overlay { if isShowingControls { controls.transition(.opacity) } }
         .overlay(alignment: .top) {
             VStack(spacing: 12) {
-                HandoffLine(session: session)
+                HandoffLine(tryAgain: { TVModel.shared.handOff(session) })
                 if let level { LevelIndicator(kind: level.kind, level: level.value) }
                 if let note = session.subtitleNote {
                     Text(note)
@@ -55,18 +55,21 @@ struct PlayerView: View {
         .persistentSystemOverlays(.hidden)
         // Showing and hiding it with the controls made it flash and moved the top bar.
         .statusBarHidden()
-        .environment(\.colorScheme, .dark)
-        .tint(.amber)
+        .darkened()
+        .tint(.accentFill)
         .onAppear {
             session.begin()
             hideSoon()
         }
         .onDisappear {
             // Closing the player also gives up on the TV.
-            if !session.isOnTV { TVModel.shared.cancelHandoff() }
+            if !session.isOnTV {
+                TVModel.shared.cancelHandoff()
+                OtherDevices.shared.cancelMoves()
+            }
             session.close()
         }
-        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) } }
+        .sheet(isPresented: $addsTV) { AddTVView { TVModel.shared.handOff(session) }.sheetLook(isDark: true) }
         .onChange(of: scene) { _, phase in
             if phase == .background { session.leftApp() }
             if phase == .active { session.returned() }
@@ -84,7 +87,7 @@ struct PlayerView: View {
             isPresented: Binding(get: { session.nextStreams != nil }, set: { if !$0 { session.dismissNextStreams() } }),
             id: session.nextStreams?.title, name: session.nextStreams?.name ?? "",
             season: session.nextStreams?.place.season, episode: session.nextStreams?.place.episode,
-            preferProvider: session.nextStreams?.provider
+            preferProvider: session.nextStreams?.provider, isDark: true
         ) { video in session.playNextEpisodeVideo(video) }
         .alert("Next episode", isPresented: Binding(get: { session.nextProblem != nil }, set: { if !$0 { session.clearNextProblem() } })) {
             Button("OK", role: .cancel) { session.clearNextProblem() }
@@ -113,7 +116,7 @@ struct PlayerView: View {
             if let part = session.skippable, let label = session.skipLabel(part) {
                 Button(label, systemImage: "forward.end.fill") { session.skip(part) }
                     .font(.headline)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass(.clear))
                     .controlSize(.large)
                     .foregroundStyle(.white)
                     .padding(.trailing, 28)
@@ -124,7 +127,7 @@ struct PlayerView: View {
             } else if isShowingNextOnly {
                 Button("Next episode", systemImage: "forward.end.fill") { session.playNextEpisode() }
                     .font(.headline)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass(.clear))
                     .controlSize(.large)
                     .foregroundStyle(.white)
                     .padding(.trailing, 28)
@@ -143,25 +146,25 @@ struct PlayerView: View {
         switch session.phase {
         case .failed(let text):
             PlayerMessage(text: text) {
-                Button("Try again") { session.tryAgain() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
-                Button("Close") { dismiss() }.buttonStyle(.glass)
+                Button("Try again") { session.tryAgain() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
+                Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
             }
         case .ended:
             if let next = session.endedNext {
                 PlayerMessage(caption: session.endedNextIsEpisode ? "Next episode" : "Next in this folder", text: TitleStore.shared.name(of: next)) {
-                    Button("Play next") { session.playNext(next) }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
+                    Button("Play next") { session.playNext(next) }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
                         .contextMenu { VersionButtons(video: next) { session.playNext($0) } }
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
             } else if session.hasNextEpisode {
                 PlayerMessage(caption: "Next episode", text: session.nextEpisodeName) {
-                    Button("Play next") { session.playNextEpisode() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAmber)
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Play next") { session.playNextEpisode() }.buttonStyle(.glassProminent).foregroundStyle(Color.onAccent)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
             } else if session.isCheckingNextEpisode {
                 VStack(spacing: 16) {
                     ProgressView().controlSize(.large).tint(.white)
-                    Button("Close") { dismiss() }.buttonStyle(.glass)
+                    Button("Close") { dismiss() }.buttonStyle(.glass(.clear))
                 }
                 .controlSize(.large)
                 .foregroundStyle(.white)
@@ -172,7 +175,7 @@ struct PlayerView: View {
                     ProgressView().controlSize(.large).tint(.white)
                     if session.isSlow {
                         Text("Slow connection")
-                        Button("Try again") { session.tryAgain() }.buttonStyle(.glass)
+                        Button("Try again") { session.tryAgain() }.buttonStyle(.glass(.clear))
                     }
                 }
                 .foregroundStyle(.white)
@@ -232,12 +235,12 @@ struct PlayerView: View {
                         .frame(width: buttonWidth, height: 48)
                         .contentShape(.rect)
                 }
-                Button("Play on TV", systemImage: "tv") { menu = .playOn }
+                Button("Play on another device", systemImage: "tv") { menu = .playOn }
                     .labelStyle(.iconOnly)
                     .frame(width: buttonWidth, height: 48)
                     .contentShape(.rect)
                     .popover(isPresented: Binding(get: { menu == .playOn }, set: { if !$0, menu == .playOn { menu = nil } })) {
-                        PlayOnMenu(session: session, addTV: { addsTV = true }, done: { menu = nil })
+                        PlayOnMenu(play: { TVModel.shared.handOff(session) }, playOn: { $0.handOff(session) }, addTV: { addsTV = true }, done: { menu = nil })
                             .presentationCompactAdaptation(.popover)
                     }
             }
@@ -441,7 +444,7 @@ struct ScrubBar: View {
             let share = duration > 0 ? min(1, max(0, position / duration)) : 0
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.28)).frame(height: 5)
-                Capsule().fill(Color.amber).frame(width: width * share, height: 5)
+                Capsule().fill(Color.accentFill).frame(width: width * share, height: 5)
                 Circle().fill(.white).frame(width: 16, height: 16).offset(x: width * share - 8)
             }
             .frame(maxHeight: .infinity)
@@ -565,7 +568,7 @@ private struct TrackMenu: View {
             HStack {
                 Text(title).multilineTextAlignment(.leading)
                 Spacer(minLength: 16)
-                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.amber) }
+                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentFill) }
             }
             .padding(.horizontal, 20)
             .frame(minHeight: 46)
