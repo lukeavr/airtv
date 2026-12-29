@@ -8,7 +8,10 @@ final class PlayerPage: UIViewController {
 
     private var video: Video
     private var wantedStart: Double?
-    private let player = VLCMediaPlayer()
+    /// Each video has its own, because the one before it is still stopping when the next one opens.
+    private var player = VLCMediaPlayer()
+    /// Where the player draws.
+    private var stage = UIView()
     private var media: VLCMedia?
     private var prepared: Player.Prepared?
     private var phase = Phase.opening
@@ -31,7 +34,10 @@ final class PlayerPage: UIViewController {
     private var number = 0
     private var timer: Timer?
     private var tokens: [NSObjectProtocol] = []
-    private let log = DecoderLog()
+    private var log: DecoderLog { .shared }
+
+    /// Stopping waits for VLC's threads, and those can wait for the main thread. So it never happens there, or the app would freeze.
+    private static let closer = DispatchQueue(label: "app.airtv.closer", qos: .userInitiated)
 
     private let picture = UIView()
     private let top = UIStackView(.horizontal, 10)
@@ -79,8 +85,7 @@ final class PlayerPage: UIViewController {
         UIApplication.shared.isIdleTimerDisabled = true
         let fixes = AirTVFixEngine()
         if fixes < 2 { EventLog.shared.add("Player: the video engine took only \(fixes) of 2 changes") }
-        VLCLibrary.shared().loggers = [log]
-        player.drawable = picture
+        DecoderLog.start()
         let center = NotificationCenter.default
         tokens = [
             // The picture cannot be drawn there, and iOS would close the app for trying.
@@ -161,12 +166,26 @@ final class PlayerPage: UIViewController {
         timer = nil
         number += 1
         tokens.forEach(NotificationCenter.default.removeObserver)
-        VLCLibrary.shared().loggers = nil
-        player.stop()
-        player.drawable = nil
+        retire()
+        media = nil
         UIApplication.shared.isIdleTimerDisabled = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         TV.shared.sendPositions()
+        EventLog.shared.add("Player: closed")
+    }
+
+    /// Stops the player in the background and puts a new one in its place.
+    private func retire() {
+        guard player.media != nil else { return }
+        let (old, view, begun) = (player, stage, Date())
+        (player, stage) = (VLCMediaPlayer(), UIView())
+        view.isHidden = true
+        Self.closer.async {
+            old.stop()
+            let took = Date().timeIntervalSince(begun)
+            // The view outlives everything that draws in it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { view.removeFromSuperview() }
+            EventLog.shared.add("Player: engine stopped in \(seconds(took))")
+        }
     }
 
     // MARK: Opening
@@ -188,8 +207,9 @@ final class PlayerPage: UIViewController {
         message.text = nil
         showBars(true)
         spinner.startAnimating()
-        if player.media != nil { player.stop() }
+        retire()
         media = nil
+        log.reset()
         Work.attempt({ try Player.prepare(video, renew: renew) }) { [weak self] result in
             guard let self, number == self.number else { return }
             switch result {
@@ -239,6 +259,8 @@ final class PlayerPage: UIViewController {
             if let subtitles = Matroska.Stream.subtitles(in: contents.subtitles, folder: video.folder) { media?.addOption(":sub-track=\(subtitles)") }
         }
         (self.media, opened, lastMoved) = (media, Date(), Date())
+        picture.fill(with: stage)
+        player.drawable = stage
         player.media = media
         player.play()
         isWanted = true
@@ -543,6 +565,22 @@ final class PlayerPage: UIViewController {
 
 /// Listens for which decoder VLC chose and what went wrong. Only known phrases are kept, because the messages can hold links.
 final class DecoderLog: NSObject, VLCLogging {
+    static let shared = DecoderLog()
+    private static var isStarted = false
+
+    /// It listens from the first video on. Taking it away again would wait for VLC.
+    static func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        VLCLibrary.shared().loggers = [shared]
+    }
+
+    func reset() {
+        lock.lock()
+        (name, seen) = ("", [:])
+        lock.unlock()
+    }
+
     var level = VLCLogLevel(rawValue: 3)!
 
     private static let phrases = [

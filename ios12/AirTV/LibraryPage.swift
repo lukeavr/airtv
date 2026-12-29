@@ -68,9 +68,37 @@ final class PosterCell: UICollectionViewCell {
     }
 }
 
+/// A layout that asks for its sizes again when the page gets another width, such as after a video that was watched with the iPad turned.
+/// With the old sizes, posters would be too wide for the page, which can keep iOS busy for ever.
+final class GridLayout: UICollectionViewFlowLayout {
+    override func shouldInvalidateLayout(forBoundsChange bounds: CGRect) -> Bool {
+        bounds.width != collectionView?.bounds.width || super.shouldInvalidateLayout(forBoundsChange: bounds)
+    }
+
+    override func invalidationContext(forBoundsChange bounds: CGRect) -> UICollectionViewLayoutInvalidationContext {
+        let context = super.invalidationContext(forBoundsChange: bounds)
+        if bounds.width != collectionView?.bounds.width { (context as? UICollectionViewFlowLayoutInvalidationContext)?.invalidateFlowLayoutDelegateMetrics = true }
+        return context
+    }
+
+    /// The room between the margins.
+    static func width(in view: UICollectionView, _ layout: UICollectionViewFlowLayout) -> CGFloat {
+        max(1, floor(view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - layout.sectionInset.left - layout.sectionInset.right))
+    }
+}
+
+extension PosterCell {
+    static func size(in view: UICollectionView, _ layout: UICollectionViewFlowLayout) -> CGSize {
+        let width = GridLayout.width(in: view, layout)
+        let count = max(2, floor((width + 16) / ((view.bounds.width < 500 ? 100 : 140) + 16)))
+        let one = max(1, floor((width - 16 * (count - 1)) / count))
+        return CGSize(width: one, height: floor(one * 1.5) + textHeight)
+    }
+}
+
 /// The library as posters, with Continue Watching above it.
 final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchResultsUpdating {
-    private let layout = UICollectionViewFlowLayout()
+    private let layout = GridLayout()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private let puller = UIRefreshControl()
     private let empty = UILabel(.body, Theme.faint, lines: 0)
@@ -201,12 +229,7 @@ final class LibraryPage: UIViewController, UICollectionViewDataSource, UICollect
     }
 
     func collectionView(_ view: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt index: IndexPath) -> CGSize {
-        let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - self.layout.sectionInset.left - self.layout.sectionInset.right
-        if index.section == 0 { return CGSize(width: width, height: ShelfCell.height) }
-        let wanted: CGFloat = view.bounds.width < 500 ? 100 : 140
-        let count = max(2, floor((width + 16) / (wanted + 16)))
-        let one = floor((width - 16 * (count - 1)) / count)
-        return CGSize(width: one, height: floor(one * 1.5) + PosterCell.textHeight)
+        index.section == 0 ? CGSize(width: GridLayout.width(in: view, self.layout), height: ShelfCell.height) : PosterCell.size(in: view, self.layout)
     }
 
     func collectionView(_ view: UICollectionView, layout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets {
