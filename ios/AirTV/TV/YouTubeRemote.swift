@@ -28,6 +28,8 @@ final class YouTubeRemote {
     private(set) var isConnected = false
     private(set) var isPaired = false
 
+    /// Runs after each change that the TV tells, and when the connection opens or ends.
+    @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored private let tv: String
     @ObservationIgnored private var session: Session?
     @ObservationIgnored private var listening: Task<Void, Never>?
@@ -84,6 +86,11 @@ final class YouTubeRemote {
 
     func connect() async throws {
         disconnect()
+        try await open()
+    }
+
+    /// What the TV plays stays known while this runs, so that a connection that ran out can be opened again unnoticed.
+    private func open() async throws {
         guard let screen = Self.screens[tv] else { throw Problem.notPaired }
         let answer = try await object("pairing/get_lounge_token_batch", ["screen_ids": screen])
         guard let token = (answer["screens"] as? [[String: Any]])?.first?["loungeToken"] as? String else { throw Problem.unreadable }
@@ -109,6 +116,7 @@ final class YouTubeRemote {
         session = nil
         isConnected = false
         state = YouTubeState()
+        changed()
     }
 
     // MARK: Commands
@@ -120,6 +128,8 @@ final class YouTubeRemote {
     func resume() async throws { try await send("play") }
     func pause() async throws { try await send("pause") }
     func stop() async throws { try await send("stopVideo") }
+    /// By its height. 0 is automatic.
+    func setQuality(_ height: Int) async throws { try await send("setVideoQuality", ["qualityLevel": String(height)]) }
     func seek(to seconds: Double) async throws { try await send("seekTo", ["newTime": String(Int(max(0, seconds)))]) }
 
     private func send(_ command: String, _ values: [String: String] = [:]) async throws {
@@ -168,6 +178,14 @@ final class YouTubeRemote {
             if Task.isCancelled { return }
             try? await Task.sleep(for: .seconds(1))
         }
+        if Task.isCancelled { return }
+        // YouTube ends a connection after a while, and the network can be away for a moment. The TV plays on.
+        session = nil
+        for delay in [0, 2, 5, 10] {
+            try? await Task.sleep(for: .seconds(delay))
+            if Task.isCancelled { return }
+            if (try? await open()) != nil { return log("connected again") }
+        }
         if !Task.isCancelled { disconnect() }
     }
 
@@ -186,6 +204,7 @@ final class YouTubeRemote {
                 return
             }
         }
+        changed()
     }
 
     // MARK: Requests

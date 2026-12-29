@@ -1,7 +1,7 @@
 import MediaPlayer
 import UIKit
 
-/// Lets Control Centre, the lock screen and the volume buttons work the TV, or the other iPhone or iPad that plays.
+/// Lets Control Centre, the lock screen and the volume buttons work the TV, YouTube's app on it, or the other iPhone or iPad that plays.
 ///
 /// iOS gives these only to an app that plays sound, so this plays silence while a video is there. That also keeps AirTV
 /// running, and connected, while the device is locked.
@@ -67,7 +67,8 @@ final class TVControls {
 
     /// Call this whenever the state of the TV or of another device changes, and when a video opens or closes on this device.
     func update() {
-        let playing = OtherDevices.shared.sources.filter { $0.isPlaying }
+        let sources: [any PlaybackSource] = OtherDevices.shared.sources + [YouTubeSource.shared]
+        let playing = sources.filter { $0.isPlaying }
         let new = playing.filter { !known.contains($0.sourceID) }
         known = playing.map { $0.sourceID }
         // What started last counts. When that ends, something else can still play.

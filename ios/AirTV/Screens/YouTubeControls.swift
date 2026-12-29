@@ -89,7 +89,6 @@ struct YouTubeBar: View {
                 }
             }
         }
-        .task(id: youTube.video) { if let video = youTube.video { await youTube.findName(of: video) } }
         .onChange(of: youTube.isPlaying) { _, plays in if !plays { youTube.showsRemote = false } }
         .sheet(isPresented: $youTube.showsRemote) {
             YouTubeRemoteView {
@@ -168,6 +167,7 @@ private struct YouTubeRemoteView: View {
         .tint(.accentFill)
         .darkened()
         .task { await tv.loadVolume() }
+        .onAppear { TVControls.shared.prefer(YouTubeSource.shared) }
     }
 
     private var status: String {

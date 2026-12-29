@@ -82,7 +82,7 @@ struct YouTubeEventReader {
         guard content.count > 1 else { return event }
         event.text = content[1] as? String
         for (key, value) in content[1] as? [String: Any] ?? [:] {
-            if let text = value as? String { event.values[key] = text } else if let number = value as? NSNumber { event.values[key] = number.stringValue }
+            if let text = value as? String { event.values[key] = text } else if let list = value as? [Any] { event.values[key] = list.map { "\($0)" }.joined(separator: ",") } else if let number = value as? NSNumber { event.values[key] = number.stringValue }
         }
         return event
     }
@@ -96,15 +96,24 @@ struct YouTubeState: Equatable, Sendable {
     var video: String?
     var position = 0.0
     var duration = 0.0
+    /// The qualities that the TV offers for this video, and the one in use, by their height. 0 is automatic. Empty until the TV tells.
+    var qualities: [Int] = []
+    var quality: Int?
 
     mutating func take(_ event: YouTubeEvent) {
         switch event.name {
         case "nowPlaying":
             // Without a video, nothing is playing.
             guard let video = event.values["videoId"], !video.isEmpty else { self = YouTubeState(); return }
+            if video != self.video { (qualities, quality) = ([], nil) }
             self.video = video
             read(event.values)
         case "onStateChange": read(event.values)
+        case "onVideoQualityChanged":
+            guard event.values["videoId"].map({ $0 == video }) ?? true else { return }
+            quality = event.values["qualityLevel"].flatMap(Int.init) ?? quality
+            let levels = (event.values["availableQualityLevels"] ?? "").split { !$0.isNumber }.compactMap { Int($0) }
+            if !levels.isEmpty { qualities = YouTubeQuality.sorted(levels) }
         case "loungeScreenDisconnected": self = YouTubeState()
         default: break
         }
@@ -153,4 +162,23 @@ enum YouTubeSite {
         if let place { parts[place] = new } else { parts.append(new) }
         return parts.joined(separator: "&")
     }
+}
+
+/// The names of YouTube's qualities, for the choice on the remote.
+enum YouTubeQuality {
+    static let automatic = "Auto"
+
+    static func name(_ height: Int) -> String { height == 0 ? automatic : "\(height)p" }
+    static func height(_ name: String) -> Int? { name == automatic ? 0 : name.hasSuffix("p") ? Int(name.dropLast()) : nil }
+
+    /// Automatic first, then the best.
+    static func sorted(_ heights: [Int]) -> [Int] { Set(heights).sorted { $0 == 0 || $1 != 0 && $0 > $1 } }
+
+    /// What the player on YouTube's page calls them.
+    private static let words = [
+        "auto": 0, "tiny": 144, "small": 240, "medium": 360, "large": 480, "hd720": 720, "hd1080": 1080, "hd1440": 1440, "hd2160": 2160, "highres": 4320,
+    ]
+
+    static func names(ofWords list: [String]) -> [String] { sorted(list.compactMap { words[$0] }).map(name) }
+    static func word(ofName name: String) -> String? { height(name).flatMap { height in words.first { $0.value == height }?.key } }
 }

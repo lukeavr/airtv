@@ -24,6 +24,9 @@ final class YouTubeOnTV {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var isBringingBack = false
+    @ObservationIgnored private var isHandingOver = false
+    /// While a video goes from the page to the TV or back, the page has the sound of this device. The controls for the TV would stop it.
+    var isPageInCharge: Bool { isHandingOver || isBringingBack }
     private var isStopping = false
     /// The page shows a video that was not sent to the TV.
     @ObservationIgnored private var isPagePlaying = false
@@ -52,8 +55,19 @@ final class YouTubeOnTV {
             remote?.disconnect()
             remoteTV = id
             remote = id.map { YouTubeRemote(tv: $0) }
+            remote?.changed = { [weak self] in self?.tell() }
         }
         return remote
+    }
+
+    /// Control Centre, the lock screen and the volume buttons work what YouTube plays, as they do for AirTV's own videos.
+    private func tell() {
+        TVControls.shared.update()
+        guard let video, names[video] == nil else { return }
+        Task {
+            await findName(of: video)
+            if names[video] != nil { TVControls.shared.update() }
+        }
     }
 
     /// YouTube has a video on the TV in use, even when it is paused.
@@ -64,7 +78,8 @@ final class YouTubeOnTV {
 
     var isPaused: Bool { remote?.state.status == .paused }
     var video: String? { isPlaying ? remote?.state.video : nil }
-    var name: String? { video.flatMap { names[$0] } }
+    var name: String? { video.flatMap { name(of: $0) } }
+    func name(of video: String) -> String? { names[video] }
 
     // MARK: Handing over and replacing
 
@@ -104,6 +119,8 @@ final class YouTubeOnTV {
         sent = nil
         if page == nil { sent = (video.id, .now) }
         (isStarting, notice, offersPairing) = (true, nil, false)
+        isHandingOver = page != nil
+        TVControls.shared.update()
         work = Task {
             do {
                 try await move(video, page)
@@ -115,14 +132,18 @@ final class YouTubeOnTV {
                 log("handoff failed, \(summary)")
                 notice = (error as? Failure)?.text ?? "\(TVModel.shared.name) did not start the video. Try again."
             }
-            if mine == attempt { isStarting = false }
+            guard mine == attempt else { return }
+            (isStarting, isHandingOver) = (false, false)
+            // A page that played, even for a moment, had the sound. Now that it is quiet, the buttons can work the TV.
+            TVControls.shared.returned()
         }
     }
 
     func cancel() {
         attempt += 1
         work?.cancel()
-        isStarting = false
+        (isStarting, isHandingOver) = (false, false)
+        TVControls.shared.update()
     }
 
     private func move(_ video: YouTubeVideo, _ page: YouTubePage?) async throws {
@@ -213,9 +234,13 @@ final class YouTubeOnTV {
         let isMoving = remote.state.status == .playing
         cancel()
         (isBringingBack, notice, offersPairing) = (true, nil, false)
+        TVControls.shared.update()
         page.load(YouTubeVideo(id: video, start: Int(remote.position(at: .now))))
         work = Task {
-            defer { isBringingBack = false }
+            defer {
+                isBringingBack = false
+                TVControls.shared.update()
+            }
             let begun = Date.now
             while Date.now.timeIntervalSince(begun) < 20, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(300))
@@ -238,9 +263,26 @@ final class YouTubeOnTV {
 
     func seek(to position: Double) { command("seek") { try await $0.seek(to: position) } }
 
+    /// The qualities to choose from, by name. Empty when the TV does not offer them.
+    var qualities: [String] { isPlaying ? (remote?.state.qualities ?? []).map(YouTubeQuality.name) : [] }
+    var quality: String { remote?.state.quality.map(YouTubeQuality.name) ?? YouTubeQuality.automatic }
+
+    func choose(quality name: String) {
+        guard let height = YouTubeQuality.height(name), let video else { return }
+        command("quality") { remote in
+            try await remote.setQuality(height)
+            // The TV says so when it changes. With Auto, it can go on telling the quality that plays.
+            try await Task.sleep(for: .seconds(6))
+            let youTube = YouTubeOnTV.shared
+            youTube.log("quality \(name) asked, \(youTube.quality) in use")
+            if height != 0, youTube.video == video, youTube.quality != name { youTube.notice = "YouTube on \(TVModel.shared.name) did not change the quality." }
+        }
+    }
+
     func stop() {
         remember(false)
         isStopping = true
+        TVControls.shared.update()
         command("stop") { remote in
             defer {
                 YouTubeOnTV.shared.isStopping = false
@@ -315,4 +357,49 @@ final class YouTubeOnTV {
     }
 
     private func log(_ text: String) { EventLog.shared.add("YouTube on the TV: \(text)") }
+}
+
+/// YouTube on the TV, for what works every place where a video plays. The volume is the TV's own.
+@MainActor
+final class YouTubeSource: PlaybackSource {
+    static let shared = YouTubeSource()
+
+    private var youTube: YouTubeOnTV { .shared }
+    private var tv: TVModel { .shared }
+
+    let sourceID = "youtube-on-tv"
+    var name: String { tv.name }
+    var symbol: String { tv.symbol }
+    var isReconnecting: Bool { false }
+    var notice: String? { youTube.notice }
+    var volume: Double? { tv.volume }
+    var livePosition: Double { youTube.remote?.position(at: .now) ?? 0 }
+
+    var state: Message.State? {
+        guard !youTube.isPageInCharge, let video = youTube.video, let now = youTube.remote?.state else { return nil }
+        let status = switch now.status {
+        case .paused: "paused"
+        case .loading: "loading"
+        case .playing, .advert, .stopped: "playing"
+        }
+        return Message.State(
+            status: status, title: youTube.name(of: video) ?? "YouTube", folder: "YouTube", position: now.position, duration: now.duration, audio: 0,
+            subtitle: "off", tracks: .init()
+        )
+    }
+
+    func control(_ action: String, _ value: Message.Control.Value?) {
+        switch action {
+        case "play": if youTube.isPaused { youTube.pauseOrPlay() }
+        case "pause": if !youTube.isPaused { youTube.pauseOrPlay() }
+        case "stop": youTube.stop()
+        default: break
+        }
+    }
+
+    func seek(to position: Double) { youTube.seek(to: max(0, position)) }
+    func stop(moved: Bool) { youTube.stop() }
+    func loadVolume() async { await tv.loadVolume() }
+    func setVolume(_ level: Double) { tv.setVolume(level) }
+    func changeVolume(presses: Int) { tv.changeVolume(presses: presses) }
 }
