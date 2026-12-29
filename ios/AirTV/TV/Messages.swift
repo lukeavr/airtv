@@ -68,6 +68,8 @@ enum Message {
         var trakt: Bool?
         /// The Stremio addons the TV has. Nil when AirTV on the TV is too old to keep any.
         var stremio: [StremioEntry]?
+        /// Whether the TV shares its addons in both directions. Nil when AirTV on the TV is too old for that.
+        var sharesAddons: Bool? = nil
         /// When the look that the TV has was changed, or 0. Nil when AirTV on the TV is too old to take one.
         var look: Double?
         /// `appletv` for an Apple TV. Nil for an LG TV.

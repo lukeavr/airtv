@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import type { Appearance, Online, Profile, StreamSource } from '../../../shared/protocol';
 import { linkedItem, startOf } from '../../../shared/streams';
+import { Addons } from './addons';
 import { itemOf, Library } from './library';
 import { LocalLibrary } from './local';
 import { Positions } from './positions';
@@ -39,6 +40,7 @@ export class Home {
   readonly library: Library;
   readonly upNext: UpNext;
   readonly local: LocalLibrary;
+  readonly addons: Addons;
   readonly settings: Settings;
   trakt?: Trakt;
   /** The accent and wallpaper that a device sent last. */
@@ -58,6 +60,7 @@ export class Home {
     this.settings = this.isFirst ? config : saved.get('settings') ?? { torboxKey: '', stremio: [] };
     // Settings from before addons existed have none yet.
     this.settings.stremio ??= [];
+    this.addons = new Addons(this.settings);
   }
 
   get isFirst(): boolean {
@@ -91,7 +94,8 @@ export class Home {
 
   /** Without a device, a profile keeps no sign-ins. */
   signOut(): void {
-    Object.assign(this.settings, { torboxKey: '', stremio: [] });
+    this.settings.torboxKey = '';
+    this.addons.clear();
     // An addon's address and its links can hold a key.
     delete this.settings.streamFilter;
     for (const [file, source] of Object.entries(this.settings.sources ?? {})) if (source.link) delete this.settings.sources![file];

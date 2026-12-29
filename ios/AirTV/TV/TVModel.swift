@@ -326,8 +326,9 @@ final class TVModel: PlaybackSource {
         sendUpNext()
         sendLocal()
         if !welcome.hasKey || paired?.needsKey == true { sendKey() }
-        // The addons on this device are the ones to use. A TV with its own list gets this one when they differ.
-        if StremioStore.shared.isReady, welcome.stremio == nil || !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { addonsChanged() }
+        sharesAddons = welcome.sharesAddons == true
+        // A TV from before addons were shared gets the list of this device when they differ.
+        if sharesAddons || StremioStore.shared.isReady && !Self.sameAddons(welcome.stremio ?? [], StremioStore.shared.forTV) { sendAddons(StremioStore.shared.shared) }
         lookOnTV = welcome.look
         sendLook()
         sendOnline()
@@ -433,15 +434,19 @@ final class TVModel: PlaybackSource {
         if isRecognised { sendKey() }
     }
 
+    @ObservationIgnored private var sharesAddons = false
+
     /// Whether the TV has the same addons, in the same order, with the same names.
     private static func sameAddons(_ onTV: [Message.StremioEntry], _ here: [(address: String, name: String)]) -> Bool {
         guard onTV.count == here.count else { return false }
         return zip(onTV, here).allSatisfy { pair in pair.0.address == pair.1.address && pair.0.name == pair.1.name }
     }
 
-    /// Sends the Stremio addons, so that the TV can look titles up by itself. An empty list makes the TV forget them.
-    func addonsChanged() {
-        guard isRecognised else { return }
+    /// Sends which Stremio addons were added or removed, so that the TV can look titles up by itself and tells the other devices. Every TV
+    /// gets them, but only those of the main TV come back.
+    func sendAddons(_ entries: [AddonEntry]) {
+        guard isRecognised, !entries.isEmpty else { return }
+        if sharesAddons { return connection.send("addons", AddonList.Message(entries: entries)) }
         let addons = StremioStore.shared.forTV.map { Message.StremioEntry(address: $0.address, name: $0.name) }
         connection.send("stremio.set", Message.StremioSet(addons: addons))
     }
@@ -1165,6 +1170,8 @@ final class TVModel: PlaybackSource {
             if isMain, let list = TVConnection.body(UpNextList.self, data) { app.merge(list) }
         case "local":
             if isMain, let body = TVConnection.body(LocalLibrary.Message.self, data) { LocalStore.shared.merge(body.entries) }
+        case "addons":
+            if isMain, let body = TVConnection.body(AddonList.Message.self, data) { StremioStore.shared.merge(body.entries) }
         case "trakt":
             guard let body = TVConnection.body(Message.TraktState.self, data) else { return }
             remember { $0.trakt = body.signedIn }

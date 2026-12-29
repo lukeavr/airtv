@@ -261,32 +261,28 @@ method('filterStreams', ({ settings, home }, { service, addon }) => {
 });
 
 /** Checks a new addon's address and name, and keeps it. Returns the addon's name. */
-method('addAddon', async ({ settings, home }, { address }) => {
+method('addAddon', async ({ settings, hub, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
   if (!normalized) throw new StremioError('badUrl');
   const existing = (settings.stremio ?? []).find((addon) => addon.address === normalized);
   if (existing?.name) return { address: normalized, name: existing.name };
   const name = await manifestName(normalized);
-  settings.stremio = [...(settings.stremio ?? []).filter((addon) => addon.address !== normalized), { address: normalized, name }];
-  home.saveSettings();
+  hub.setAddon(home, normalized, name);
   return { address: normalized, name };
 });
 
 /** Forgets an addon. */
-method('removeAddon', ({ settings, home }, { address }) => {
+method('removeAddon', ({ hub, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
-  settings.stremio = (settings.stremio ?? []).filter((addon) => addon.address !== normalized);
-  home.saveSettings();
+  if (normalized) hub.setAddon(home, normalized);
 });
 
 /** Asks an addon for its manifest again, to show its name or why it did not answer. */
-method('testAddon', async ({ settings, home }, { address }) => {
+method('testAddon', async ({ settings, hub, home }, { address }) => {
   const normalized = normalizeAddon(String(address ?? ''));
   if (!normalized) throw new StremioError('badUrl');
   const name = await manifestName(normalized);
-  const found = (settings.stremio ?? []).find((addon) => addon.address === normalized);
-  if (found) found.name = name;
-  home.saveSettings();
+  if ((settings.stremio ?? []).some((addon) => addon.address === normalized)) hub.setAddon(home, normalized, name);
   return { name };
 });
 

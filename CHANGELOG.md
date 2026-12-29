@@ -1,5 +1,49 @@
 # Changelog
 
+## Export and import of settings (also in 0.35)
+
+### What changed
+
+- **iPhone and iPad:** Settings, Export and import. **Export settings** makes a text file with the keys, addons, local library, Continue Watching, watched marks, matched titles, settings and wallpaper. It can be changed in a text editor. **Import settings** shows what is in a file and lets you choose, and is also on the first screen of a new device.
+- **iPhone and iPad:** the sign-in to Trakt and the links with TVs are not in the file. AirTV says after an import what is left to do.
+- **Apple TV and LG TV:** no change to these apps, because they cannot open or save files. The linked device sends them what was imported, now also a TorBox key that was changed by the import.
+
+### Files
+
+- New: `Core/Backup.swift`, `Services/SettingsBackup.swift`, `Screens/BackupPages.swift`, `CoreTests/BackupTests.swift`, `HomeTests/Tests/ImportTests.swift`
+- `AppModel.swift`, `TitleStore.swift`, `LocalStore.swift`, `TraktStore.swift`, `Appearance.swift`, `TVModel.swift`, `PairedTV.swift`, `SettingsView.swift`, `WelcomeView.swift`, `ReportShare.swift`, `scripts/test-homes.sh`
+
+### Test steps
+
+See `airtv-export-import-test.md`.
+
+### What has not run on a device
+
+All of it. The file, its rules and the stores have passed their tests on a computer. The new pages have not been compiled yet, because that needs a Mac build.
+
+## Notes on 0.34 (0.35, Apple TV 0.10, LG TV 0.16.0)
+
+### What changed
+
+- **All apps:** a movie or episode keeps its place when it plays from another source, such as a file in TorBox, a torrent from an addon or an addon's own link. The same source carries on exactly there, another one 10 seconds earlier. Watched marks and Continue Watching follow the source that was used last.
+- **All apps:** a main TV and the devices linked to it, or to one of its profiles, share their addons. Adding or removing one on a device or TV does the same on the others. Lists that differ are joined the first time. Clear saved data no longer removes them from the TV and the other devices. All of them need this version.
+- **iPhone and iPad:** the frosting above the list of streams ends higher, and there is less space around the filters. The number of streams and the addons that are still being asked are on one line. The Apple TV and the LG TV have neither that frosting nor a Close button, so nothing changes there.
+
+### Files
+
+- New: `Core/AddonList.swift`, `CoreTests/AddonTests.swift`, `tv/service/src/addons.ts`
+- `Core/Positions.swift`, `Catalogue.swift`, `CardMenus.swift`, `Services/TitleStore.swift`, `StremioStore.swift`, `AppModel.swift`, `PlayerSession.swift`, `RootView.swift`, `WatchedMenu.swift`, `Messages.swift`, `TVModel.swift`
+- `Screens/StremioView.swift`, `StremioSettingsView.swift`, `Wallpaper.swift`, `Style.swift`, `AppleTV/Hub.swift`, `HomeOnTV.swift`, `TVPlayback.swift`, `PickerScreens.swift`, `AirTVForAppleTV.swift`
+- `shared/protocol.ts`, `streams.ts`, `tv/service/src/home.ts`, `hub.ts`, `main.ts`, `store.ts`, `tv/app/src/titles.ts`, `library.ts`
+
+### Test steps
+
+See `airtv-stream-providers-test.md`.
+
+### What has not run on a device
+
+All of it. The new layout on the iPhone and iPad has not been compiled or seen.
+
 ## The addons' own links, and stream filters (0.34, Apple TV 0.9, LG TV 0.15.0)
 
 ### What changed

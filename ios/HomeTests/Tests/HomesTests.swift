@@ -189,6 +189,23 @@ struct HomesTests {
         #expect(twoAgain.tv.showsYouTube && !oneAgain.tv.showsYouTube)
         #expect(twoAgain.stremio.forTV.count == 1 && oneAgain.stremio.forTV.isEmpty)
         #expect(twoAgain.local.library.all.count == two.local.library.all.count && oneAgain.local.library.all.isEmpty)
+
+        // An addon that is added here goes to the profile's devices only, and one that a device removes goes here too, also after a restart.
+        two.stremio.restore(addons: [("https://two.example", "Two")])
+        let entry = try #require((b.all("addons").last?["entries"] as? [[String: Any]])?.last)
+        #expect(entry["address"] as? String == "https://two.example" && a.all("addons").isEmpty)
+        send(b, "addons", ["entries": [["id": entry["id"]!, "changed": Self.now() + 10, "removed": true]]])
+        await settle()
+        #expect(two.stremio.forTV.map(\.name) == ["Addon"])
+        #expect(Home(Self.secondProfile).stremio.shared.map(\.isRemoved).sorted { !$0 && $1 } == [false, true])
+        // Another source of the same episode starts where the first was left, a little earlier.
+        let place = TitleCard.Place(season: 1, episode: 2)
+        let link = FileID(linked: TitleID(.show, 77), place)
+        two.app.merge([PositionRecord(file: link.description, title: "", folder: "S", position: 500, duration: 1000, watched: false, changed: Self.now(), device: "iPad")])
+        two.stremio.take(.init(id: "show:77", name: "S", kind: .show, season: 1, episode: 2, provider: "Other"), for: FileID("torrent:9:9")!)
+        let other = Video(id: FileID("torrent:9:9")!, title: "S", fileName: "", size: 0, added: .now, folder: "", folderName: "")
+        #expect(two.titles.start(of: other) == 490)
+        #expect(two.titles.start(of: two.stremio.video(link)!) == 500)
     }
 
     @Test("5. Another profile hears only that the TV is in use, and has no remote for it")

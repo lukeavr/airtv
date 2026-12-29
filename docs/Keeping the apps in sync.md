@@ -18,6 +18,8 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Title, its frosting and the first heading | `FrostedTopBar` in `Screens/Wallpaper.swift`, `topSpace` in `LibraryView.swift` | `TitledPage` and `Measure` in `AppleTV/Style.swift` | `tv/app/src/ui.ts` |
 | Library, Continue Watching, filters | `Screens/LibraryView.swift`, `Filters.swift` | `AppleTV/LibraryScreens.swift` | `tv/app/src/library.ts`, `filters.ts` |
 | Local library: rules and storage | `Core/LocalLibrary.swift`, `Services/LocalStore.swift` | the same files | `tv/service/src/local.ts`, `tv/app/src/local.ts` |
+| Shared addons: rules and storage | `Core/AddonList.swift`, `Services/StremioStore.swift` | the same files, `HomeOnTV.swift` | `tv/service/src/addons.ts` |
+| Where a video carries on, whatever its source | `Core/Positions.swift`, `start(of:)` in `Services/TitleStore.swift` | the same files | `startOf` in `shared/streams.ts`, `start` in `tv/service/src/home.ts` |
 | Choosing the library | `SettingsView.swift` | `SourceMenu` in `AppleTV/LibraryScreens.swift` | `chooseLibrary` in `tv/app/src/library.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
@@ -32,6 +34,7 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Profiles: names, colours and the most there can be | `Core/Profiles.swift` | the same file | `tv/service/src/home.ts`, `avatar` in `tv/app/src/profiles.ts` |
 | Profiles: choosing, adding, renaming, removing | `Screens/ProfileChoice.swift`, for this device only | `AppleTV/ProfileScreens.swift` | `tv/app/src/profiles.ts` |
 | Profiles: whose data and devices are whose | `Devices/DeviceKeys.swift` between iPhones and iPads | `Services/Home.swift`, `AppleTV/HomeOnTV.swift`, `Hub.swift` | `tv/service/src/home.ts`, `store.ts`, `hub.ts` |
+| Export and import: the file and its rules | `Core/Backup.swift`, `Services/SettingsBackup.swift`, `Screens/BackupPages.swift` | none: gets it from a linked device | none: gets it from a linked device |
 | Messages | `TV/Messages.swift` | the same file | `shared/protocol.ts` |
 
 Rules in `Core` also exist in TypeScript for the LG TV. The handover document lists them under “Rules that exist twice”.
@@ -47,6 +50,7 @@ Rules in `Core` also exist in TypeScript for the LG TV. The handover document li
 - When an iPhone or iPad opens AirTV on the LG TV to hand over a video, nobody is asked who is watching. An Apple TV cannot be told why it is opened, so the question can show there for a few seconds, and goes when the video arrives.
 - When the last device of a profile is forgotten, the LG TV keeps the profile's watch history and the Apple TV clears it, as before there were profiles.
 - The LG TV takes addons whose address begins with `http`. The iPhone, iPad and Apple TV take them only from the home network, because Apple's rules for connections stay as strict as they are.
+- Export and import of settings is only on the iPhone and iPad, because the TVs cannot open or save files. What is imported there reaches the linked TV through the usual messages. Something new that the TVs keep has to be in the file too, and has to be sent after an import.
 - Control between iPhones and iPads is only in that app. A TV plays what it is sent, and its own screens do not offer to move a video.
 
 ## For every change

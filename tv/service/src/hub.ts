@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import https from 'https';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { AppEvent, AppReport, LibrarySource, NextCard } from '../../../shared/internal';
-import { type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type PlaybackState, type PositionRecord, type StreamSource, type Title, VERSION } from '../../../shared/protocol';
+import { type AddonEntry, type Envelope, type ErrorCode, type Handoff, IDLE, type LocalEntry, type PlaybackState, type PositionRecord, type StreamSource, type Title, VERSION } from '../../../shared/protocol';
 import { sha256 } from './certificate';
 import { cleanName, type Home, MAX_PROFILES, newGroup, newProfile } from './home';
 import { itemOf } from './library';
@@ -230,7 +230,9 @@ export class Hub {
       case 'trakt.set':
         return home.trakt?.signIn(body);
       case 'stremio.set':
-        return this.setStremio(home, body.addons);
+        return this.addonsChanged(home, home.addons.mergeOld(Array.isArray(body.addons) ? body.addons.slice(0, 20) : []), link);
+      case 'addons':
+        return this.receiveAddons(link, home, body.entries);
       case 'look.set':
         return this.setAppearance(home, body);
       case 'online.set':
@@ -277,6 +279,7 @@ export class Hub {
         library: home?.library.version ?? '',
         trakt: home?.trakt?.isSignedIn ?? false,
         stremio: home?.settings.stremio ?? [],
+        sharesAddons: true,
         look: home?.appearance?.changed ?? 0,
         ...this.profilesFor(home),
       },
@@ -286,6 +289,7 @@ export class Hub {
     this.sendPositions(link, home.positions.receivedSince(Number(body.lastSync) || 0));
     if (home.upNext.list.read) this.send(link, 'upnext', home.upNext.list);
     this.sendLocal(link, home.local.all);
+    this.sendAddons(link, home.addons.all);
   }
 
   // Profiles
@@ -682,15 +686,29 @@ export class Hub {
     this.profilesChanged();
   }
 
-  /** Keeps the Stremio addons the iPad or iPhone sent, so that the TV can look titles up by itself. */
-  private setStremio(home: Home, addons: unknown): void {
-    if (!Array.isArray(addons)) return;
-    home.settings.stremio = addons
-      .filter((addon) => addon && typeof addon.address === 'string' && typeof addon.name === 'string')
-      .slice(0, 20)
-      .map((addon) => ({ address: String(addon.address), name: String(addon.name).slice(0, 80) }));
+  // Stremio addons
+
+  private sendAddons(link: Link, entries: AddonEntry[]): void {
+    if (entries.length) this.send(link, 'addons', { entries: entries.map((entry) => ({ ...entry, changed: entry.changed - link.offset })) });
+  }
+
+  private receiveAddons(link: Link, home: Home, entries: unknown): void {
+    if (!Array.isArray(entries)) return;
+    const shifted = entries.slice(0, 500).map((entry) => ({ ...entry, changed: Math.min(entry?.changed + link.offset, Date.now()) }));
+    this.addonsChanged(home, home.addons.merge(shifted), link);
+  }
+
+  /** Keeps what was new, and tells the profile's devices, so that they all have the same addons. */
+  private addonsChanged(home: Home, entries: AddonEntry[], except?: Link): void {
+    if (!entries.length) return;
     home.saveSettings();
     this.sendSnapshot(home);
+    for (const link of this.devices(home, except)) this.sendAddons(link, entries);
+  }
+
+  /** Adds an addon on this TV, gives it another name, or removes it without a name. */
+  setAddon(home: Home, address: string, name?: string): void {
+    this.addonsChanged(home, home.addons.set(address, name));
   }
 
   private rename(name: string): void {
