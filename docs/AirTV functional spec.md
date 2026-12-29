@@ -1127,6 +1127,8 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A165 | Open a long list of a filter near the bottom of the screen, scroll it, and tap beside it | The list stays on the screen, scrolls, and closes without choosing anything |
 | A166 | In light mode with a dark wallpaper, hold a movie and a show in the Library and in Explore, and open TorBox and Stremio Addons. Then open the same lists from the page of a movie and from an episode. Repeat in dark mode | In light mode the cards are light with black text from the Library and Explore, and dark with white text from the pages. In dark mode all are dark |
 | A167 | In light mode with a dark wallpaper, open Folders, and search in the Library and in Folders, also for something that is not there | Every row has a light card with black text and a visible arrow. Headings and messages on the wallpaper are white |
+| A170 | On the Apple TV, start a TorBox video, then hand one over from the iPad and one from the iPhone. Include a video with subtitles on and one in HDR, with Match Content on and off in the Apple TV's settings | Each plays with picture and sound, and AirTV stays open |
+| A171 | If AirTV closes by itself on the Apple TV, open it again and go to Settings, Last crash | The page shows where it happened. Without a crash, the line is not there |
 
 ## Version history
 
@@ -1134,6 +1136,7 @@ This document follows the same numbering as the design document. Drafts are 0.1,
 
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.12 | 29 Dec 2026 | Apple TV: videos play, and Settings shows the last crash. A170 and A171 added. | Your report that the Apple TV app closes when a video starts |
 | 15.10 | 29 Dec 2026 | Light cards in every list in light mode. A166 and A167 added. | Your notes on build 0.38 |
 | 15.9 | 29 Dec 2026 | The wallpaper of the places behind the lists of streams and files, the room above their filters, and lists of filters that fade in. A164 and A165 added. | Your notes on build 0.37 |
 | 15.8 | 29 Dec 2026 | The bottom bar in the colours of the wallpaper, room for it at the end of every page, one see-through look for the lists of streams and files, 32 points above the stream filters, and the accent for the iPad’s search. A157 to A163 added. | Your notes on build 0.36 |
