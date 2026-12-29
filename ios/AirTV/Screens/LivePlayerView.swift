@@ -14,7 +14,7 @@ struct LivePlayerView: View {
     var body: some View {
         ZStack {
             Color.black
-            PlayerSurface().opacity(session.phase == .playing ? 1 : 0)
+            PlayerSurface().opacity(session.showsPicture ? 1 : 0)
             Color.clear.contentShape(.rect).onTapGesture {
                 showsControls.toggle()
                 hideSoon()

@@ -14,7 +14,7 @@ struct LiveScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerSurface().opacity(session.phase == .playing ? 1 : 0).ignoresSafeArea()
+            PlayerSurface().opacity(session.showsPicture ? 1 : 0).ignoresSafeArea()
             switch session.phase {
             case .failed(let text): message(text)
             case .ended: message("The stream has ended.")
