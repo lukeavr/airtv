@@ -39,11 +39,11 @@ jobs:
 
   # The Macs do not wait for `check`, which a slow download server can hold up. It still has to pass.
   build:
-    # GitHub is often short of Macs, so both kinds are asked for. Either one's app will do, as both have Xcode 16.4.
+    # GitHub is often short of its newer Macs, which the simulators need. An older one builds the app just as well.
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-15-intel]
+        mac: [macos-15-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     env:
@@ -152,17 +152,9 @@ jobs:
   # only runs when it is asked for, by hand or with [screens] in the commit message.
   screens:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-15
     timeout-minutes: 60
-    # No Mac here can simulate iOS 12. iOS 15 is the oldest that Xcode 16.4 has, and the other one is what the Mac came with.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { mac: macos-15-intel, ios: "15.5" }
-          - { mac: macos-15, ios: "" }
     env:
-      IOS: ${{ matrix.ios }}
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       VLC: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.0-20260922-1512.tar.xz
       VLC_SHA256: c649c4c47bd065b3a5511746361b5a9066a34033f2df9cbc9454409c0f363b52
