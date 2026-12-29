@@ -40,3 +40,4 @@ jobs:
       - name: Play
         timeout-minutes: 10
         run: ../scripts/appletv-player.sh
+# The sample is ios/Fixtures/sample.mkv.
