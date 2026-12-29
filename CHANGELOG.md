@@ -13,7 +13,7 @@
 
 ### Files
 
-- New: `Core/StreamList.swift`
+- New: `Core/StreamList.swift`, `LinkedTitles.swift`
 - `Core/StremioRules.swift`, `FileID.swift`, `Catalogue.swift`, `UpNext.swift`, `Trakt.swift`, `CardMenus.swift`, `Services/StremioAddon.swift`, `StremioStore.swift`, `TorBox.swift`, `AppModel.swift`, `TitleStore.swift`, `TraktStore.swift`
 - `Messages.swift`, `TVModel.swift`, `OtherDevice.swift`, `PlaybackSource.swift`, `PlayerSession.swift`, `SessionControl.swift`, `NowPlaying.swift`, `StremioView.swift`, `Filters.swift`, `Cards.swift`, `LibraryView.swift`, `RemoteView.swift`
 - `AppleTV/PickerScreens.swift`, `LibraryScreens.swift`, `Cards.swift`, `TVPlayback.swift`
