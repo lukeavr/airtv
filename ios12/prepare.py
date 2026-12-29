@@ -50,6 +50,7 @@ PATCHES = [
 
 # Applied everywhere, in this order.
 RULES = [
+    (r"\bresponse\.value\(forHTTPHeaderField: ", "response.header("),
     (r"\bimport CryptoKit\n", ""),
     (r"@MainActor\n?\s*", ""),
     (r" async throws\b", " throws"),

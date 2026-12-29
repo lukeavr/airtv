@@ -34,8 +34,9 @@ final class StreamsPage: ListPage {
         // A show without an episode starts at its first one.
         let id = id
         Work.run({ EpisodeLookup.first(id, using: Titles.shared) }) { [weak self] place in
-            (self?.season, self?.episode) = (place?.season ?? 1, place?.episode ?? 1)
-            self?.ask()
+            guard let self else { return }
+            (self.season, self.episode) = (place?.season ?? 1, place?.episode ?? 1)
+            self.ask()
         }
     }
 

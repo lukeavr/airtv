@@ -115,7 +115,8 @@ enum Wallpaper {
         self.picker = picker
         chooser.delegate = picker
         chooser.modalPresentationStyle = .popover
-        (chooser.popoverPresentationController?.sourceView, chooser.popoverPresentationController?.sourceRect) = (source, source.bounds)
+        chooser.popoverPresentationController?.sourceView = source
+        chooser.popoverPresentationController?.sourceRect = source.bounds
         page.show(chooser)
     }
 

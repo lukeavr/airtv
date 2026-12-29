@@ -147,6 +147,13 @@ extension URL {
     mutating func add(queryItems: [URLQueryItem]) { self = adding(queryItems: queryItems) }
 }
 
+extension HTTPURLResponse {
+    /// Servers write the names in capitals or not.
+    func header(_ name: String) -> String? {
+        allHeaderFields.first { ($0.key as? String)?.lowercased() == name.lowercased() }?.value as? String
+    }
+}
+
 /// Saved with a paired Apple TV by the main app. This one does not switch Apple TVs on, so it only has to know its shape.
 struct AppleRemoteKey: Codable, Equatable {
     var id: String
