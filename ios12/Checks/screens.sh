@@ -54,7 +54,17 @@ END
 find ~/Library/Logs/DiagnosticReports -name 'AirTV12*' 2> /dev/null > crashes.txt
 if [ -s crashes.txt ]; then
   echo "FAILED: the app crashed $(wc -l < crashes.txt) times"
-  head -c 6000 "$(head -1 crashes.txt)"
+  # What the first two crashes were, with the calls of the thread that crashed.
+  head -2 crashes.txt | while read -r crash; do python3 -I - "$crash" << 'END'; done
+import json, sys
+report = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+print("CRASH", report.get("exception"), report.get("asi"), report.get("lastExceptionBacktrace") and "an exception was raised")
+images = report["usedImages"]
+threads = [report.get("lastExceptionBacktrace") or [], report["threads"][report.get("faultingThread", 0)]["frames"], report["threads"][0]["frames"]]
+for frames in threads:
+    print("--")
+    for frame in frames[:30]: print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("symbolLocation"), frame["imageOffset"])
+END
   result=1
 fi
 
