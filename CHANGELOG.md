@@ -1,5 +1,97 @@
 # Changelog
 
+## Notes on build 0.38 (0.39)
+
+### What changed
+
+- **iPhone and iPad:** in light mode, the rows of every list have light cards with black text, also over a dark wallpaper: streams, TorBox files, Folders and the search results. The system drew the cards in the mode of the whole list, which was dark there so that text on the wallpaper is white. A list has the mode of its cards now: that of the device, or dark when the page of a movie or show, or the player, opened it. Only what stands on the wallpaper itself keeps the white text.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/Wallpaper.swift` (`CardList`, `OnWallpaper`, `CardRows`), `Style.swift`, `StremioView.swift`, `WatchedMenu.swift`, `LibraryView.swift`, `Services/Appearance.swift`
+
+### Test steps
+
+A166 and A167 in the functional spec.
+
+### What has not run on a device
+
+All of it.
+
+## Notes on build 0.37 (0.38)
+
+### What changed
+
+- **iPhone and iPad:** the lists of streams and of TorBox files have the clear wallpaper of the Library behind them, with its cards and its frosted title bar. In 0.37 they were meant to show the page behind them, but iOS puts a solid layer under every large sheet, so the background came out pale and solid.
+- **iPhone and iPad:** the filters of those lists start 32 points below Close, so the frosting ends half way between the two. The list had ignored the margin that was to give half of that room. It belongs to the first row now.
+- **iPhone and iPad:** the list of a filter fades in below it. The system’s menu grew out of a drop of glass that squashed the filter. This is the same for the filters of the Library and Explore, and for Providers.
+- **iPhone and iPad:** the cross and the text of Clear are as close together as in the other filters.
+- **iPhone and iPad:** the number of TorBox files has the look and place of the number of streams.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/FilterList.swift` (new), `Filters.swift`, `Style.swift` (`PickerPage`, `PickerTop`), `Wallpaper.swift` (`pickerBackground`), `StremioView.swift`, `WatchedMenu.swift`, `ExploreView.swift`, `RootView.swift`, `Services/Appearance.swift`, `Core/AccentMatch.swift`
+
+### Test steps
+
+A161, A162, A164 and A165 in the functional spec.
+
+### What has not run on a device
+
+All of it.
+
+## Notes on build 0.36 (0.37)
+
+### What changed
+
+- **iPhone:** the pages of YouTube and Twitch are clear and take taps again. The new title bar of 0.36 put a frosted layer over them. Websites have the bar of the iPad now, because nothing scrolls under it there.
+- **iPhone and iPad:** over a wallpaper, the items of the bottom bar and the choices of More have the colour of Continue Watching. The glass takes the colour of the wallpaper, and the chosen item a shade of the accent that can be read on it.
+- **iPhone and iPad:** every page can be scrolled until its last row is above the bottom bar, and above the bars for what plays elsewhere. A website ends above them.
+- **iPhone and iPad:** the first filter of the stream list, such as Clear, is whole. The rounded corner of the list's row cut into it. The filters now scroll through the whole width of the menu.
+- **iPhone and iPad:** the stream list has 32 points between Close and the filters, instead of 16, and the frosting ends half way.
+- **iPhone and iPad:** the lists of streams and of TorBox files are see-through: the page behind them shows, blurred, under the frosting of the title bar at half its strength. Increase Contrast makes them more solid, and without a wallpaper they stay plain.
+- **iPhone and iPad:** the list of TorBox files has the title, the Close button and the room below them of the stream list.
+- **iPad:** the magnifying glass of the search has the accent, like the buttons beside it.
+- The Apple TV and LG TV apps do not change.
+
+### Files
+
+- `Screens/Wallpaper.swift`, `Style.swift` (`PickerPage`), `StremioView.swift`, `WatchedMenu.swift`, `Filters.swift`, `BottomBar.swift`, `RootView.swift`, `PageSearch.swift`, `OnlineView.swift`, `Services/Appearance.swift`, `Core/AccentMatch.swift`, `CoreTests/AccentTests.swift`
+
+### Test steps
+
+A157 to A163 in the functional spec.
+
+### What has not run on a device
+
+All of it. The search on the iPad belongs to iOS, which has no official way to colour its magnifying glass, so that one is the least certain.
+
+## Notes on build 0.35 (0.36, Apple TV 0.11)
+
+### What changed
+
+- **iPhone:** the frosting behind a page's title keeps the light or dark mode of the device while the page scrolls. iOS chose it by what scrolled underneath. Its effect is off there now, and the wallpaper itself lies under the frosting. The iPad keeps its bar.
+- **iPhone and iPad:** over a wallpaper, the titles of all pages and sheets and the text of all filters have the colour of Continue Watching. In light mode over a dark wallpaper that is white. The frosting behind them is then a little darker or has more of the accent, just enough to read white text (3 to 1, or 4.5 with Increase Contrast).
+- **iPhone and iPad:** a filter is as wide as its text again after a choice, in the list of streams, the Library and Explore.
+- **iPhone and iPad:** a YouTube video or live is paused on going to another place in AirTV. One in the small window plays on, until it is put back on the page. Leaving AirTV does not pause anything.
+- **iPhone, iPad and Apple TV:** another quality for a Twitch stream replaces the old one in the player, without asking Twitch again. Before, the player was stopped, its picture taken down and built again. **The cause of the crash on the iPad is inferred, not proven.** The problem report now names each change of quality.
+- The LG TV app does not change.
+
+### Files
+
+- `Services/Appearance.swift`, `Core/AccentMatch.swift` (`WhiteTextFrosting`), `Screens/Wallpaper.swift`, `PageSearch.swift`, `Filters.swift`, `StremioView.swift`, and `pageTitle` in the other pages
+- `Player/LiveSession.swift`, `MPVCore.swift`, `Devices/YouTubeHere.swift`, `TV/YouTubePage.swift`, `Screens/RootView.swift`
+
+### Test steps
+
+A152 to A156 in the functional spec.
+
+### What has not run on a device
+
+All of it.
+
 ## One row of buttons, Settings and Twitch on the TVs (0.35, Apple TV 0.10, LG TV 0.16.0)
 
 ### What changed

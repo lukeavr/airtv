@@ -3,9 +3,11 @@ import SwiftUI
 extension View {
     /// The first page of a place: its large title is on the same line as the buttons at the top right.
     /// Over the wallpaper the bar has a frosted background of its own.
-    /// - Parameter isList: Whether the page is a list, whose cards the system places, instead of a page with our own margin.
-    func placeTitle(_ title: String, depth: FrostDepth = .place, isList: Bool = false) -> some View {
-        modifier(PlaceTitle(title: title, depth: depth, isList: isList))
+    /// - Parameters:
+    ///   - isList: Whether the page is a list, whose cards the system places, instead of a page with our own margin.
+    ///   - isSite: Whether the page is a website. It ends at the bar, so nothing scrolls under that, and a wallpaper there can take its taps.
+    func placeTitle(_ title: String, depth: FrostDepth = .place, isList: Bool = false, isSite: Bool = false) -> some View {
+        modifier(PlaceTitle(title: title, depth: depth, isList: isList, isSite: isSite))
     }
 
     /// Search at the top right: a button that opens a field on the iPhone, and the system search field on the iPad.
@@ -19,18 +21,21 @@ private struct PlaceTitle: ViewModifier {
     var title: String
     var depth: FrostDepth
     var isList: Bool
+    var isSite: Bool
     @Environment(\.horizontalSizeClass) private var width
+    /// Read outside the bar, where iOS does not change it.
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .frostedTopBar(depth)
-            .background { if UIDevice.current.userInterfaceIdiom == .pad { LowerBarContent().accessibilityHidden(true) } }
+            .frostedTopBar(depth, covers: isSite ? false : nil)
+            .background { if UIDevice.current.userInterfaceIdiom == .pad { LowerBarContent(colour: Appearance.shared.colours.uiLine).accessibilityHidden(true) } }
             .navigationTitle(title)
             .toolbarTitleDisplayMode(.inline)
             // Apple's large title shrinks to the middle when the page scrolls. This one stands among the buttons, so it stays as it is.
             .toolbar(removing: .title)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { TitleText(title: title, contentEdge: contentEdge) }
+                ToolbarItem(placement: .topBarLeading) { TitleText(title: title, colour: Appearance.shared.barText(scheme), contentEdge: contentEdge) }
                     .sharedBackgroundVisibility(.hidden)
             }
     }
@@ -47,13 +52,23 @@ private struct PlaceTitle: ViewModifier {
 ///
 /// Only the drawing moves, and touches with it. The bar keeps its place and size, so nothing is laid out again. Moving the bar itself, with space
 /// above it, is suspected of having frozen the app when the keyboard opened.
+///
+/// It also gives the system's search the accent, like the buttons beside it. SwiftUI has no way to colour its magnifying glass.
 private struct LowerBarContent: UIViewControllerRepresentable {
     static let distance: CGFloat = 4
+    var colour: UIColor
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.colour = colour
+        controller.colourSearch()
+    }
 
     final class Controller: UIViewController {
+        var colour = UIColor.tintColor
+        private var colouring: Task<Void, Never>?
+
         override func viewDidLoad() {
             super.viewDidLoad()
             view.isUserInteractionEnabled = false
@@ -68,6 +83,28 @@ private struct LowerBarContent: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             lower()
+            colourSearch()
+        }
+
+        /// Again a moment later, because the bar can make its search only after the page is there.
+        func colourSearch() {
+            colouring?.cancel()
+            colouring = Task { [weak self] in
+                for wait in [0, 300, 1_000] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    guard !Task.isCancelled, let self, let stack = navigationController else { return }
+                    stack.navigationBar.tintColor = colour
+                    if let icon = stack.topViewController?.navigationItem.searchController?.searchBar.searchTextField.leftView { icon.tintColor = colour }
+                    colourGlass(in: stack.navigationBar)
+                }
+            }
+        }
+
+        private func colourGlass(in view: UIView) {
+            if let picture = view as? UIImageView, let image = picture.image, image.isSymbolImage, image.description.contains("magnifyingglass") {
+                picture.tintColor = colour
+            }
+            view.subviews.forEach(colourGlass)
         }
 
         private func lower() {
@@ -79,6 +116,7 @@ private struct LowerBarContent: UIViewControllerRepresentable {
 /// The title of a place. On the iPad it moves right, until its first letter is in line with the content below.
 private struct TitleText: View {
     var title: String
+    var colour: Color
     var contentEdge: CGFloat?
     /// Where the bar puts the title by itself on a wide iPad. It is not measured, because a title that moves by what it measures can go on forever.
     private static let barEdge: CGFloat = 20
@@ -94,7 +132,7 @@ private struct TitleText: View {
             // The bar offers a toolbar item little room, and a text that accepts that is cut off after two letters.
             .fixedSize()
             .accessibilityShowsLargeContentViewer()
-            .foregroundStyle(Color.primary)
+            .foregroundStyle(colour)
             .accessibilityAddTraits(.isHeader)
             .padding(.leading, contentEdge.map { max(0, $0 - Self.bearing - Self.barEdge) } ?? 0)
     }

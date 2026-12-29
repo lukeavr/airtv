@@ -38,58 +38,14 @@ struct StremioView: View {
 
     private let stremio = StremioStore.shared
 
-    // MARK: The title
-
-    /// The menu and the end of the word Close, across the window. They are measured, so that a long title stays clear of the button.
-    @State private var menu: CGRect?
-    @State private var closeEnd: CGFloat?
-
     private var title: String { askedSeason.map { "\(name) S\($0) E\(askedEpisode ?? 1)" } ?? name }
-
-    /// As much room is kept free on the right as the Close button takes on the left, so that the title is in the middle of the menu.
-    private var titleWidth: CGFloat {
-        guard let menu, let closeEnd else { return 180 }
-        // The button goes on for about 14 points after its word, and 10 more keep the title off it.
-        return max(120, menu.width - 2 * (closeEnd - menu.minX + 24))
-    }
-
-    // MARK: Room around the filters
-
-    /// The middle of the Close button and the end of the system's bar, from the top of the window. They are measured, because the bar's own
-    /// height differs between devices. Neither depends on what is laid out with them here, so this cannot go round in circles.
-    @State private var closeMiddle: CGFloat?
-    @State private var barEnd: CGFloat?
-    /// The system's round buttons in a bar.
-    private static let buttonHeight: CGFloat = 44
-
-    /// From the bottom of the Close button to the end of the bar.
-    private var belowClose: CGFloat {
-        guard let closeMiddle, let barEnd else { return 4 }
-        return min(max(barEnd - closeMiddle - Self.buttonHeight / 2, -8), 24)
-    }
-
-    /// From the Close button to the filters, and the same from the filters to the number of streams. The frosting ends half way in the first.
-    private var gap: CGFloat { max(FilterRoom.gap, belowClose) }
-    private var frostingEnd: CGFloat { gap / 2 - belowClose }
 
     var body: some View {
         NavigationStack {
             Group {
                 if let adding { addingView(adding) } else { list(found ?? stremio.emptyList) }
             }
-            .pickerPage(frostingEnd: frostingEnd)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { barEnd = $0 }
-            .onGeometryChange(for: CGRect.self) {
-                // Only its place from left to right, because the menu slides up when it opens.
-                let frame = $0.frame(in: .global)
-                return CGRect(x: frame.minX.rounded(), y: 0, width: frame.width.rounded(), height: 0)
-            } action: { menu = $0 }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { closeButton }
-                ToolbarItem(placement: .principal) { StreamTitle(text: title).frame(width: titleWidth) }
-            }
+            .pickerPage(title) { dismiss() }
         }
         .tint(.accentLine)
         .pickerSheet()
@@ -115,37 +71,24 @@ struct StremioView: View {
         .onDisappear { work?.cancel() }
     }
 
-    private var closeButton: some View {
-        Button { dismiss() } label: {
-            Text("Close")
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY.rounded() } action: { closeMiddle = $0 }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX.rounded() } action: { closeEnd = $0 }
-        }
-    }
-
     private func list(_ list: StreamList) -> some View {
         let filter = stremio.filter
         let rows = list.rows(filter)
         let problems = list.problems(filter)
         return List {
-            Section {
-                // One row, so that the list adds no space of its own between the filters and the number of streams.
-                VStack(alignment: .leading, spacing: 0) {
-                    StreamFilterBar(filter: Binding(get: { stremio.filter }, set: { (isTouched, stremio.filter) = (true, $0) }), list: list)
-                    status(rows.count, list.waiting(filter))
-                        .padding(.top, FilterRoom.above(.subheadline, gap))
-                        .padding(.leading, 16)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            PickerTop {
+                StreamFilterBar(filter: Binding(get: { stremio.filter }, set: { (isTouched, stremio.filter) = (true, $0) }), list: list, margin: FilterRoom.listMargin)
+                status(rows.count, list.waiting(filter))
+                    .padding(.top, FilterRoom.above(.subheadline))
+                    .padding(.leading, FilterRoom.listMargin + 16)
             }
-            .listSectionMargins(.vertical, 0)
             if !problems.isEmpty {
                 Section { ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }.cardRows() }
+                    .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
             if let nothing = list.nothing(filter) {
                 Section { Label(nothing, systemImage: "play.slash").foregroundStyle(.secondary).cardRows() }
+                    .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
             if !rows.isEmpty {
                 Section {
@@ -155,10 +98,10 @@ struct StremioView: View {
                     .cardRows()
                 }
                 .listSectionMargins(.top, 8)
+                .listSectionMargins(.horizontal, FilterRoom.listMargin)
             }
         }
-        // The list starts at the end of the bar, or of its frosting when that goes on below it.
-        .contentMargins(.top, gap - belowClose - max(0, frostingEnd), for: .scrollContent)
+        .cardList()
     }
 
     /// How many streams there are so far, and which addons are still being asked.
@@ -172,7 +115,7 @@ struct StremioView: View {
                 }
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.onBackground)
         }
     }
 
@@ -217,8 +160,8 @@ struct StremioView: View {
     private func addingView(_ stream: StremioStream) -> some View {
         if let failure {
             VStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.secondary)
-                Text(failure).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Color.onBackground)
+                Text(failure).multilineTextAlignment(.center).foregroundStyle(Color.onBackground)
                 HStack {
                     Button("Try again") { choose(stream) }
                     Button("Close") { self.adding = nil }
@@ -331,24 +274,4 @@ struct StremioPlayButton: View {
             .stremioSheet(isPresented: $shows, id: id, name: name, season: season, episode: episode, isDark: true, play: play)
         }
     }
-}
-
-/// The title of the stream list, a little smaller than the 30 points of the page titles. A long one gets smaller, then takes two lines. If even
-/// that is too short, its middle is left out, so that the season and episode at the end stay.
-private struct StreamTitle: View {
-    var text: String
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            line(26)
-            line(23)
-            line(20)
-            Text(text).font(.system(size: 17, weight: .bold)).lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.8)
-        }
-        .multilineTextAlignment(.center)
-        .foregroundStyle(Color.primary)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func line(_ size: CGFloat) -> some View { Text(text).font(.system(size: size, weight: .bold)).lineLimit(1) }
 }

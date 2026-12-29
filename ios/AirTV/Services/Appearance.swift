@@ -104,6 +104,8 @@ final class Appearance {
         var fill = Color.clear
         /// Thin lines, ticks and small text. Darker in light mode where the fill would be hard to see.
         var line = Color.clear
+        /// The same, for what UIKit draws.
+        var uiLine = UIColor.clear
         /// Text and symbols on the fill.
         var onFill = Color.clear
     }
@@ -137,7 +139,7 @@ final class Appearance {
     private func updateColours() {
         let (light, dark) = (RGBColor(accent, dark: false), RGBColor(accent, dark: true))
         let line = light.readable(on: details?.plan.lightCard ?? .white, besides: .black, contrast: AccentMatcher.minimumContrast)
-        colours = Colours(fill: Color(accent), line: Color(Self.pair(line, dark)), onFill: Color(Self.pair(light.textOnTop, dark.textOnTop)))
+        colours = Colours(fill: Color(accent), line: Color(Self.pair(line, dark)), uiLine: Self.pair(line, dark), onFill: Color(Self.pair(light.textOnTop, dark.textOnTop)))
     }
 
     /// The system can ask for a colour away from the main thread while it draws an animation, so the closure is @Sendable.
@@ -236,8 +238,7 @@ final class Appearance {
         } else {
             tints = [(dark ? plan?.darkTint : plan?.lightTint) ?? 0.4]
         }
-        // Pages have a stronger tint, because the system draws the headings of their lists in grey.
-        if depth == .page { tints.append(dark ? 0.25 : 0.35) }
+        if depth == .page { tints.append(Self.pageTint(dark: dark)) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = source.scale
         format.opaque = true
@@ -257,13 +258,68 @@ final class Appearance {
     /// the Home Screen.
     func usesWhiteText(_ scheme: ColorScheme) -> Bool { scheme == .dark || showsWallpaper && details?.plan.clear?.whiteText == true }
 
+    /// The colour of page titles and of the text on filters: that of text straight on a place's wallpaper, such as Continue Watching. It is one
+    /// fixed colour over a wallpaper, because iOS changes the others in a bar to suit what scrolls under it.
+    func barText(_ scheme: ColorScheme) -> Color {
+        guard showsWallpaper else { return .primary }
+        return usesWhiteText(scheme) ? .white : .black
+    }
+
+    /// The two layers of the frosting of the filters and the top bar. The colours are fixed too.
+    func filterFrosting(_ depth: FrostDepth, dark: Bool) -> (card: Color, tint: Color) {
+        let own = RGBColor(accent, dark: dark)
+        if !dark, let plan = details?.plan, let clear = plan.clear, clear.whiteText, let average {
+            var background = RGBColor.white.over(average, opacity: depth == .place ? clear.lightTint : plan.lightTint)
+            if depth == .page { background = .white.over(background, opacity: Self.pageTint(dark: false)) }
+            let frosting = WhiteTextFrosting(
+                over: background, card: depth == .place ? clear.lightCardOpacity : FrostPlan.cardOpacity, accent: own,
+                contrast: increaseContrast ? FrostPlan.textContrast : WhiteTextFrosting.contrast
+            )
+            return (Color.white.opacity(frosting.card), Color(frosting.tint.uiColor).opacity(frosting.tintOpacity))
+        }
+        return (Color(cardColour(depth, dark: dark)), Color(own.uiColor).opacity(FrostPlan.doneTint))
+    }
+
+    /// The colours of the bottom bar. Over a wallpaper, its text has the colour of Continue Watching, and the glass takes the colour of the
+    /// wallpaper, so that the text can be read whatever scrolls under it. The accent is made light or dark enough beside it.
+    func bottomBar(_ scheme: ColorScheme) -> (text: Color, selected: Color, glass: Color?) {
+        let dark = scheme == .dark
+        guard showsWallpaper, let average, let clear = details?.plan.clear else { return (.primary, .accentLine, nil) }
+        let background = dark ? RGBColor.black.over(average, opacity: clear.darkTint) : RGBColor.white.over(average, opacity: clear.lightTint)
+        let selected = RGBColor(accent, dark: dark).readable(
+            on: background, besides: usesWhiteText(scheme) ? .white : .black, contrast: AccentMatcher.minimumContrast
+        )
+        return (barText(scheme), Color(selected.uiColor), Color(background.uiColor).opacity(0.6))
+    }
+
+    /// The average colour of the wallpaper, measured once for each picture.
+    private var average: RGBColor? {
+        guard let frosted, let picture = frosted.cgImage else { return nil }
+        if let measured, measured.source === frosted { return measured.colour }
+        guard let pixels = Frosting.pixels(of: picture) else { return nil }
+        let colour = FrostPlan.average(pixels)
+        measured = (frosted, colour)
+        return colour
+    }
+
+    @ObservationIgnored private var measured: (source: UIImage, colour: RGBColor)?
+
+    /// Pages have a stronger tint, because the system draws the headings of their lists in grey.
+    private static func pageTint(dark: Bool) -> Double { dark ? FrostPlan.darkPageTint : FrostPlan.lightPageTint }
+
     /// A card over the wallpaper. The places have a clearer wallpaper, so their cards are more solid.
     func card(_ depth: FrostDepth) -> Color {
-        let clear = depth == .place ? details?.plan.clear : nil
-        let least = increaseContrast ? 0.92 : 0
-        let light = UIColor.white.withAlphaComponent(max(clear?.lightCardOpacity ?? FrostPlan.cardOpacity, least))
-        let dark = FrostPlan.darkCardColor.uiColor.withAlphaComponent(max(clear?.darkCardOpacity ?? FrostPlan.cardOpacity, least))
+        let (light, dark) = (cardColour(depth, dark: false), cardColour(depth, dark: true))
         return Color(UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    /// The same in one fixed mode.
+    func card(_ depth: FrostDepth, isDark: Bool) -> Color { Color(cardColour(depth, dark: isDark)) }
+
+    private func cardColour(_ depth: FrostDepth, dark: Bool) -> UIColor {
+        let clear = depth == .place ? details?.plan.clear : nil
+        let opacity = max((dark ? clear?.darkCardOpacity : clear?.lightCardOpacity) ?? FrostPlan.cardOpacity, increaseContrast ? 0.92 : 0)
+        return (dark ? FrostPlan.darkCardColor.uiColor : .white).withAlphaComponent(opacity)
     }
 
     /// Plain deletes the picture, and the accent goes back to the last preset.

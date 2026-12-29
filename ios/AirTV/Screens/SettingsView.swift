@@ -128,7 +128,7 @@ struct SettingsPageView: View {
             case .about: AboutPage()
             }
         }
-        .navigationTitle(page.title)
+        .pageTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 

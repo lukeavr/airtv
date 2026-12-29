@@ -28,7 +28,7 @@ struct AddTVView: View {
                 }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
-            .navigationTitle("Add a TV")
+            .pageTitle("Add a TV")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

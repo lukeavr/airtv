@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 enum FilterRoom {
     static let gap: CGFloat = 16
+    /// Beside the cards and the filters in the lists of streams and files.
+    static let listMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : 16
 
     /// From filters to a line of text below them, so that the distance to its capitals is the gap. A line has empty space above those.
     static func above(_ style: UIFont.TextStyle, _ gap: CGFloat = FilterRoom.gap) -> CGFloat {
@@ -26,7 +28,7 @@ struct FilterBar: View {
             FilterMenu("Language", "globe", all: "All languages", $filter.language, choices.languages, name: languageName)
             FilterMenu("Watched", "checkmark.circle", all: "Watched or not", $filter.state, TitleFilter.State.allCases) { $0.name }
             Button { filter.lacksDetails.toggle() } label: {
-                Label("Without details", systemImage: filter.lacksDetails ? "checkmark" : "questionmark.folder")
+                FilterLabel(text: "Without details", symbol: filter.lacksDetails ? "checkmark" : "questionmark.folder")
             }
             .buttonStyle(CapsuleButton(isOn: filter.lacksDetails))
             .accessibilityAddTraits(filter.lacksDetails ? .isSelected : [])
@@ -53,7 +55,7 @@ struct KindPicker: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(isChosen ? Color.onAccent : .primary)
+                        .filterText(isOn: isChosen)
                         .background { if isChosen { Capsule().fill(Color.accentFill) } }
                         .contentShape(.capsule)
                 }
@@ -106,15 +108,9 @@ struct ProviderBar: View {
     }
 
     private var menu: some View {
-        Menu {
-            Picker("Provider", selection: Binding(get: { provider }, set: { filter = filter.with($0) })) {
-                ForEach(Provider.all) { Text($0.name).tag($0) }
-            }
-        } label: {
-            Label(provider.name, systemImage: "play.rectangle.on.rectangle")
-        }
-        .menuStyle(.button)
-        .buttonStyle(CapsuleButton(isOn: true))
+        CapsuleMenu(text: provider.name, symbol: "play.rectangle.on.rectangle", isOn: true, choices: Provider.all.map { choice in
+            FilterChoice(name: choice.name, isChosen: choice.id == provider.id) { filter = filter.with(choice) }
+        })
         .accessibilityLabel("Provider")
         .accessibilityValue(provider.name)
     }
@@ -130,11 +126,13 @@ struct ProviderBar: View {
 struct StreamFilterBar: View {
     @Binding var filter: StreamFilter
     var list: StreamList
+    /// From the edges of the menu to the first and last filter. They scroll through it.
+    var margin: CGFloat
 
     var body: some View {
         // An addon that has been removed since is no choice any more.
         let chosen = Binding(get: { list.usable(filter) }, set: { filter = $0 })
-        FilterRow(count: chosen.wrappedValue.count, clear: { filter = StreamFilter() }) {
+        FilterRow(count: chosen.wrappedValue.count, clear: { filter = StreamFilter() }, margin: margin) {
             FilterMenu("Debrid service", "cloud", all: "All debrid services", chosen.service, list.services(filter), showsAlways: true) { $0.name }
             FilterMenu("Addon", "puzzlepiece.extension", all: "All addons", chosen.addon, list.answers.map(\.address)) { address in
                 list.answers.first { $0.address == address }?.name ?? "Stremio addon"
@@ -149,18 +147,20 @@ private func languageName(_ code: String) -> String { Locale.current.localizedSt
 private struct FilterRow<Content: View>: View {
     var count: Int
     var clear: () -> Void
+    var margin: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                if count > 0 { Button("Clear", systemImage: "xmark", action: clear) }
+                if count > 0 { Button(action: clear) { FilterLabel(text: "Clear", symbol: "xmark") } }
                 content
             }
-            .lineLimit(1)
-            .menuStyle(.button)
             .buttonStyle(CapsuleButton())
+            .padding(.horizontal, margin)
         }
+        // Not those of the list around it.
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
@@ -182,17 +182,45 @@ private struct FilterMenu<Value: Hashable>: View {
 
     var body: some View {
         if !values.isEmpty || chosen != nil || showsAlways {
-            Menu {
-                Picker(title, selection: $chosen) {
-                    Text(all).tag(Value?.none)
-                    ForEach(values, id: \.self) { Text(name($0)).tag(Value?.some($0)) }
-                }
-            } label: {
-                Label(chosen.map(name) ?? title, systemImage: symbol)
-            }
-            .buttonStyle(CapsuleButton(isOn: chosen != nil))
-            .accessibilityLabel(title)
-            .accessibilityValue(chosen.map(name) ?? all)
+            CapsuleMenu(text: chosen.map(name) ?? title, symbol: symbol, isOn: chosen != nil, choices: choices)
+                .accessibilityLabel(title)
+                .accessibilityValue(chosen.map(name) ?? all)
         }
+    }
+
+    private var choices: [FilterChoice] {
+        [FilterChoice(name: all, isChosen: chosen == nil) { chosen = nil }]
+            + values.map { value in FilterChoice(name: name(value), isChosen: chosen == value) { chosen = value } }
+    }
+}
+
+/// The symbol and text of a filter. A list would put more space between those of a system label.
+struct FilterLabel: View {
+    var text: String
+    var symbol: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(text).lineLimit(1)
+        }
+    }
+}
+
+/// A filter that opens a list, as wide as its text. The list belongs to `filterLists()`.
+struct CapsuleMenu: View {
+    var text: String
+    var symbol: String
+    var isOn: Bool
+    var choices: [FilterChoice]
+    @Environment(\.filterList) private var list
+    @State private var place = ScreenPlace()
+
+    var body: some View {
+        Button { list?.show(choices, below: place) } label: { FilterLabel(text: text, symbol: symbol) }
+            .buttonStyle(CapsuleButton(isOn: isOn))
+            .background { PlaceMarker(place: place).accessibilityHidden(true) }
+            // An addon can answer while the list is open.
+            .onChange(of: choices.map(\.name)) { list?.update(choices, for: place) }
     }
 }

@@ -177,6 +177,8 @@ extension EnvironmentValues {
     @Entry var openPage: OpenPage?
     /// Light or dark mode as it really is, where the text is white over a dark wallpaper.
     @Entry var cardScheme: ColorScheme?
+    /// The mode of the text on the wallpaper, inside a list that has the mode of its cards.
+    @Entry var wallpaperScheme: ColorScheme?
     /// How much the wallpaper behind this view is frosted.
     @Entry var frostDepth = FrostDepth.page
 }
@@ -248,6 +250,7 @@ struct PlaceBackground: View {
 /// The wallpaper, held still from the top left of the window: while a sheet moves over the screen, and while the keyboard takes part of it.
 struct StillWallpaper: View {
     var depth: FrostDepth
+    var edges = Edge.Set.all
 
     var body: some View {
         StretchedWallpaper(depth: depth)
@@ -258,7 +261,7 @@ struct StillWallpaper: View {
                 }
             }
             .clipped()
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: edges)
             .accessibilityHidden(true)
     }
 }
@@ -284,7 +287,7 @@ private struct PageBackground: ViewModifier {
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
                 } else {
-                    StillWallpaper(depth: .page)
+                    StillWallpaper(depth: depth)
                 }
             }
             .containerBackground(for: .navigation) {
@@ -320,16 +323,29 @@ struct FrostedTopBar: ViewModifier {
     var isShown = true
     /// Less than nothing ends the frosting above the end of the system's bar.
     var extra = Self.extra
+    @Environment(\.cardScheme) private var cardScheme
+    /// Whether the wallpaper lies under the frosting. Nil for what suits the device.
+    var covers: Bool?
+    @Environment(\.colorScheme) private var scheme
+
+    /// On the iPhone, iOS puts a bar in dark or light mode by what scrolls under it, whatever the device is set to. So its effect is off there,
+    /// and the wallpaper itself lies under the frosting.
+    private var coversContent: Bool { isShown && Appearance.shared.showsWallpaper && (covers ?? (UIDevice.current.userInterfaceIdiom == .phone)) }
 
     func body(content: Content) -> some View {
-        content.safeAreaBar(edge: .top, spacing: 0) {
+        // Read here, outside the bar, where it is that of the device.
+        let scheme = cardScheme ?? scheme
+        content.scrollEdgeEffectHidden(coversContent, for: .top).safeAreaBar(edge: .top, spacing: 0) {
             Color.clear.frame(height: isShown ? max(0, extra) : 0).frame(maxWidth: .infinity)
                 .background {
                     if isShown, Appearance.shared.showsWallpaper {
-                        FilterFrosting(shape: Rectangle(), depth: depth)
-                            .padding(.bottom, max(0, -extra))
-                            .ignoresSafeArea(edges: [.top, .horizontal])
-                            .onCard()
+                        ZStack {
+                            if coversContent { StillWallpaper(depth: depth, edges: [.top, .horizontal]).allowsHitTesting(false) }
+                            FilterFrosting(shape: Rectangle(), depth: depth, isDark: scheme == .dark)
+                        }
+                        .padding(.bottom, max(0, -extra))
+                        .ignoresSafeArea(edges: [.top, .horizontal])
+                        .environment(\.colorScheme, scheme)
                     }
                 }
                 .allowsHitTesting(false)
@@ -342,11 +358,13 @@ struct FrostedTopBar: ViewModifier {
 private struct FilterFrosting<S: Shape>: View {
     var shape: S
     var depth: FrostDepth
+    var isDark: Bool
 
     var body: some View {
+        let frosting = Appearance.shared.filterFrosting(depth, dark: isDark)
         ZStack {
-            shape.fill(Appearance.shared.card(depth))
-            shape.fill(Color.accentFill.opacity(FrostPlan.doneTint))
+            shape.fill(frosting.card)
+            shape.fill(frosting.tint)
         }
     }
 }
@@ -357,12 +375,14 @@ private struct FrostedCard<S: Shape>: ViewModifier {
     /// Adds a little of the accent, for filters.
     var isTinted = false
     @Environment(\.frostDepth) private var depth
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
             .background {
                 if Appearance.shared.showsWallpaper {
-                    if isTinted { FilterFrosting(shape: shape, depth: depth) } else { shape.fill(Appearance.shared.card(depth)) }
+                    if isTinted { FilterFrosting(shape: shape, depth: depth, isDark: (cardScheme ?? scheme) == .dark) } else { shape.fill(Appearance.shared.card(depth)) }
                 } else {
                     shape.fill(Color(.tertiarySystemFill))
                 }
@@ -373,10 +393,28 @@ private struct FrostedCard<S: Shape>: ViewModifier {
 
 private struct CardRows: ViewModifier {
     @Environment(\.frostDepth) private var depth
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        content.onCard().listRowBackground(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth) : nil)
+        let isDark = (cardScheme ?? scheme) == .dark
+        content.onCard().listRowBackground(Appearance.shared.showsWallpaper ? Appearance.shared.card(depth, isDark: isDark) : nil)
     }
+}
+
+/// A list of cards over the wallpaper. The system draws the cards, the lines between them and the arrows in the mode of the list, so the list has the
+/// mode of its cards: that of the device, or dark when a dark page opened it. What stands on the wallpaper itself goes back with `onWallpaper()`.
+private struct CardList: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.onCard().environment(\.wallpaperScheme, scheme) }
+}
+
+private struct OnWallpaper: ViewModifier {
+    @Environment(\.wallpaperScheme) private var wallpaperScheme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.environment(\.colorScheme, wallpaperScheme ?? scheme) }
 }
 
 /// A button on a frosted capsule, such as a filter.
@@ -385,15 +423,36 @@ struct CapsuleButton: ButtonStyle {
     var isOn = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .frame(minHeight: 38)
-            .foregroundStyle(isOn ? Color.onAccent : .primary)
-            .background { if isOn { Capsule().fill(Color.accentFill) } }
-            .filterCard(.capsule)
-            .contentShape(.capsule)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label.filterCapsule(isOn: isOn).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// The text of a filter, in the colour of the page titles. Use this inside `filterCard`.
+private struct FilterText: ViewModifier {
+    var isOn: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.foregroundStyle(isOn ? Color.onAccent : Appearance.shared.barText(scheme)) }
+}
+
+/// The title of a page or sheet, in the colour of the titles of the places. iOS gives its own title another colour over a dark wallpaper in light mode.
+private struct PageTitle: ViewModifier {
+    var title: String
+    @Environment(\.cardScheme) private var cardScheme
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .toolbar {
+                if Appearance.shared.showsWallpaper {
+                    ToolbarItem(placement: .principal) {
+                        Text(title).font(.headline).lineLimit(1)
+                            .foregroundStyle(Appearance.shared.barText(cardScheme ?? scheme))
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
     }
 }
 
@@ -405,9 +464,17 @@ extension View {
 
     /// The background of a page that opens from a place, or of a sheet.
     /// The bar with its title and buttons gets the same frosting as that of the places.
-    /// `frostingEnd` is how far below the system's bar its frosting ends, for a page that does not take the usual distance.
-    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true, frostingEnd: CGFloat? = nil) -> some View {
-        modifier(FrostedTopBar(depth: .page, isShown: hasBar, extra: frostingEnd ?? FrostedTopBar.extra)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
+    func pageBackground(isGrouped: Bool = true, hasBar: Bool = true) -> some View {
+        modifier(FrostedTopBar(depth: .page, isShown: hasBar)).modifier(PageBackground(depth: .page, isGrouped: isGrouped))
+    }
+
+    /// The background of the lists of streams and files: that of the places, so that it is clearer than the title bar above it. A sheet this large
+    /// can't show the page behind it, because iOS puts a solid white or black layer under it.
+    /// `frostingEnd` is how far below the system's bar the frosting ends.
+    func pickerBackground(frostingEnd: CGFloat) -> some View {
+        textOnWallpaper()
+            .modifier(FrostedTopBar(depth: .place, extra: frostingEnd))
+            .modifier(PageBackground(depth: .place, isGrouped: true))
     }
 
     /// The background of the list of Settings.
@@ -418,15 +485,37 @@ extension View {
     /// Back to the colours of light or dark mode, for a card inside `textOnWallpaper()`.
     func onCard() -> some View { modifier(OnCard()) }
 
-    func frostedTopBar(_ depth: FrostDepth) -> some View { modifier(FrostedTopBar(depth: depth)) }
+    func frostedTopBar(_ depth: FrostDepth, covers: Bool? = nil) -> some View { modifier(FrostedTopBar(depth: depth, covers: covers)) }
 
     func frostedCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape)) }
 
     /// The card of a filter: the same, with a little of the accent over it.
     func filterCard(_ shape: some Shape) -> some View { modifier(FrostedCard(shape: shape, isTinted: true)) }
 
+    func filterText(isOn: Bool) -> some View { modifier(FilterText(isOn: isOn)) }
+
+    /// The look of a filter.
+    func filterCapsule(isOn: Bool) -> some View {
+        font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .filterText(isOn: isOn)
+            .background { if isOn { Capsule().fill(Color.accentFill) } }
+            .filterCard(.capsule)
+            .contentShape(.capsule)
+    }
+
+    /// The title of a page that opens from a place, or of a sheet.
+    func pageTitle(_ title: String) -> some View { modifier(PageTitle(title: title)) }
+
     /// Rows of a list or form, as frosted cards over the wallpaper.
     func cardRows() -> some View { modifier(CardRows()) }
+
+    /// A list whose rows are cards, on a page with `textOnWallpaper()`.
+    func cardList() -> some View { modifier(CardList()) }
+
+    /// For what stands on the wallpaper itself inside a `cardList()`: the colours of the text around the list.
+    func onWallpaper() -> some View { modifier(OnWallpaper()) }
 
     /// What every sheet starts with: its own wallpaper, and light or dark like the page that opened it.
     func sheetLook(isDark: Bool = false) -> some View { modifier(SheetLook(isDark: isDark)).darkened(isDark) }
@@ -441,6 +530,7 @@ private struct SheetLook: ViewModifier {
         content
             .environment(\.colorScheme, isDark ? .dark : cardScheme ?? scheme)
             .environment(\.cardScheme, nil)
+            .environment(\.wallpaperScheme, nil)
             .environment(\.isOverWallpaper, false)
             .environment(\.openPage, nil)
             .tint(.accentLine)

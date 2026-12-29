@@ -9,7 +9,7 @@ struct OnlineView: View {
         let web = SiteWeb.of(site)
         SiteBrowser(web: web)
             .placeBackground()
-            .placeTitle(site.title)
+            .placeTitle(site.title, isSite: true)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Back", systemImage: "chevron.left") { web.view.goBack() }.disabled(!web.canGoBack)
@@ -39,7 +39,7 @@ struct OnlineView: View {
                     }
                 }
             }
-            // Sound from a page that cannot be seen. YouTube plays on.
+            // Sound from a page that cannot be seen. RootView does this for YouTube, whose full screen may count as leaving the page too.
             .onDisappear { if site == .twitch { web.pause() } }
     }
 

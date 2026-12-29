@@ -43,6 +43,8 @@ struct YouTubePage {
         var isLive: Bool
         /// An advert plays before or in the video, so `position` is the advert's.
         var isAdvert: Bool
+        /// Picture in picture.
+        var isInSmallWindow: Bool
     }
 
     /// Nil when the page has no player.
@@ -58,6 +60,7 @@ struct YouTubePage {
             title: String(data.title || document.title.replace(/ - YouTube$/, '')), duration: isFinite(video.duration) ? video.duration : 0,
             video: String(data.video_id || ''), position: video.currentTime || 0, playing: !video.paused && !video.ended,
             live: !!data.isLive || video.duration === Infinity, advert: !!player && player.classList.contains('ad-showing'),
+            small: video.webkitPresentationMode === 'picture-in-picture',
           };
         })()
         """
@@ -69,12 +72,14 @@ struct YouTubePage {
         let isLive = answer["live"] as? Bool ?? false
         return Place(
             video: video, title: answer["title"] as? String ?? "", position: position, duration: isLive ? 0 : answer["duration"] as? Double ?? 0,
-            isPlaying: answer["playing"] as? Bool ?? false, isLive: isLive, isAdvert: answer["advert"] as? Bool ?? false
+            isPlaying: answer["playing"] as? Bool ?? false, isLive: isLive, isAdvert: answer["advert"] as? Bool ?? false,
+            isInSmallWindow: answer["small"] as? Bool ?? false
         )
     }
 
     /// Stops the player, and looks whether it stays stopped, because YouTube can start it again by itself. Returns whether it did.
-    func pause() async -> Bool {
+    /// `canBeCancelled` leaves the player alone as soon as the task is cancelled.
+    func pause(canBeCancelled: Bool = false) async -> Bool {
         let script = """
         (() => {
           const players = [...document.querySelectorAll('#movie_player, #shorts-player')];
@@ -87,6 +92,7 @@ struct YouTubePage {
         """
         var quiet = 0
         for _ in 0..<12 {
+            if canBeCancelled, Task.isCancelled { return false }
             await view.pauseAllMediaPlayback()
             let plays = (try? await view.evaluateJavaScript(script) as? Bool) ?? false
             quiet = plays ? 0 : quiet + 1

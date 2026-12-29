@@ -122,7 +122,7 @@ private struct ImportView: View {
             CardForm {
                 if step == .done { result } else { choices }
             }
-            .navigationTitle(step == .done ? "Settings imported" : "Import settings")
+            .pageTitle(step == .done ? "Settings imported" : "Import settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
