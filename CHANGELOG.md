@@ -29,6 +29,7 @@
 **Also from Luke's test of 0.38:**
 
 - The menus of the player (skip times, audio, subtitles and Play on) opened blank. They were there, in white on white: the player is dark in light mode too, but iPadOS 16 draws the popover itself in the mode of the device. They now have a dark background.
+- The buttons of the player often took several taps. Read from the code, not measured: only the small symbol took touches, and a tap beside it went to the video, which showed or hid the controls. The whole room of a button now takes touches, also in the live player, the remote and YouTube's controls. The first tap on the picture also shows the controls at once.
 - The picture in picture window opened empty. **The cause is not known.** The video's layer is now that of its view, as in Apple's example, and the picture starts again once the window is open. The problem report says what iPadOS makes of it, on the lines that start with "Small window".
 
 ### Files

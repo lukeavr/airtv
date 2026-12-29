@@ -30,6 +30,13 @@ PATCHES = [
     ("AirTV/Screens/BottomBar.swift", ".coordinateSpace(.named(Self.space))", ".coordinateSpace(name: Self.space)"),
     # For HDR, which the screens of these iPads do not have.
     ("AirTV/Player/PlayerModel.swift", "        videoLayer.preferredDynamicRange = .high\n", "\n"),
+    # The first tap on the picture shows the controls at once. Waiting for a second tap came on top of a slower screen, so that people tapped again.
+    ("AirTV/Screens/PlayerView.swift", "side == .middle ? 0 : 280", "side == .middle || !isShowingControls ? 0 : 280"),
+    # Buttons that are easier to hit: see `Shims/RoomyButton.swift`.
+    ("AirTV/Screens/RemoteView.swift", "                    .frame(width: 48, height: 48)\n                    .glassEffect(.regular.interactive(), in: .circle)\n",
+     "                    .frame(width: 48, height: 48).buttonStyle(RoomyButton()).foregroundStyle(Color.accentFill)\n                    .glassEffect(.regular.interactive(), in: .circle)\n"),
+    ("AirTV/Screens/YouTubeControls.swift", "                    .frame(width: 48, height: 48)\n                    .glassEffect(.regular.interactive(), in: .circle)\n",
+     "                    .frame(width: 48, height: 48).buttonStyle(RoomyButton()).foregroundStyle(Color.accentFill)\n                    .glassEffect(.regular.interactive(), in: .circle)\n"),
     # The small window stayed empty. Here the video's layer is that of the view itself, as in Apple's own example, and its picture starts again there.
     ("AirTV/Player/PlayerModel.swift", "    let videoLayer = AVSampleBufferDisplayLayer()\n",
      "    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }; var videoLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }\n"),
@@ -116,6 +123,9 @@ SYMBOLS = {
     "checkmark.circle.badge.plus": "text.badge.checkmark",
 }
 
+# The screens where a plain button is a symbol with a frame around it.
+ROOMY = [f"AirTV/Screens/{name}.swift" for name in ["PlayerView", "LivePlayerView", "RemoteView", "YouTubeControls"]]
+
 BODY = re.compile(r"(?:var body: some View|func body\(content: Content\) -> some View|func makeBody\(configuration: Configuration\) -> some View) \{")
 
 
@@ -184,6 +194,10 @@ def swift(name, text):
             text = text.replace(old, new)
     for old, new in SYMBOLS.items():
         text = text.replace(f'"{old}"', f'"{new}"')
+    if name in ROOMY:
+        if ".buttonStyle(.plain)" not in text:
+            sys.exit(f"{name}: has no plain buttons any more")
+        text = text.replace(".buttonStyle(.plain)", ".buttonStyle(RoomyButton())")
     text = re.sub(r"@Observable\b", "@Perceptible", text)
     text = re.sub(r"@ObservationIgnored\b", "@PerceptionIgnored", text)
     text = re.sub(r"@Bindable\b", "@Perception.Bindable", text)
