@@ -49,6 +49,14 @@ export interface Handoff {
   source?: StreamSource;
   /** The person agreed to stop another profile's video. */
   replaces?: boolean;
+  /** What a live channel offers. Only between the TV's service and its app. */
+  qualities?: LiveQuality[];
+}
+
+export interface LiveQuality {
+  /** Such as `1080p60`. */
+  name: string;
+  link: string;
 }
 
 /** A title or episode that a video belongs to, with the addon it was chosen from when it came from Stremio. */
@@ -86,6 +94,15 @@ export interface PlaybackState {
   source?: StreamSource;
   /** The name of another profile whose video plays. Its devices alone hear what it is, so the rest says that nothing plays. */
   busy?: string;
+  /** The qualities to choose from. Left out where there is no choice. */
+  quality?: Quality;
+}
+
+export interface Quality {
+  /** Such as `1080p60`, best first. The LG TV has `Auto` before them, with which it chooses by itself. */
+  names: string[];
+  /** The one in use. */
+  now: string;
 }
 
 /**
@@ -106,7 +123,7 @@ export interface Profile {
 }
 
 export interface Control {
-  action: 'play' | 'pause' | 'seek' | 'audio' | 'subtitle' | 'next' | 'stop' | 'live';
+  action: 'play' | 'pause' | 'seek' | 'audio' | 'subtitle' | 'next' | 'stop' | 'live' | 'quality';
   value?: number | string;
 }
 

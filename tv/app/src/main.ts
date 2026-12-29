@@ -362,6 +362,7 @@ function control({ action, value }: Control): void {
   if (action === 'play') player.play();
   if (action === 'pause') player.pause();
   if (action === 'live') player.goLive();
+  if (action === 'quality' && typeof value === 'string') player.setQuality(value);
   if (action === 'seek' && typeof value === 'number') player.seek(value);
   if (action === 'audio' && typeof value === 'number') player.setAudio(value);
   if (action === 'subtitle' && typeof value === 'string') player.setSubtitle(value);

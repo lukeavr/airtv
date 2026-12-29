@@ -6,6 +6,7 @@ final class YouTubeHere {
     static let shared = YouTubeHere()
 
     private var place: YouTubePage.Place?
+    private var quality: Message.Quality?
     private var read = Date.distantPast
     private var asked = Date.distantPast
     private var isAsking = false
@@ -43,7 +44,11 @@ final class YouTubeHere {
         (isAsking, asked) = (true, .now)
         Task {
             let new = await page.place()
-            (isAsking, place, read) = (false, new, .now)
+            let answered = Date.now
+            // Not every video has a choice.
+            let found = new == nil ? nil : await page.qualities()
+            quality = found.map { Message.Quality(names: $0.names, now: $0.now) }
+            (isAsking, place, read) = (false, new, answered)
             guard let new, !isStopping else { return }
             if new.isPlaying {
                 (played, playedAt) = (new.video, .now)
@@ -73,13 +78,13 @@ final class YouTubeHere {
             file: YouTubeFile(id: place.video, isLive: place.isLive).file, title: place.title.isEmpty ? "YouTube" : place.title,
             folder: place.isAdvert ? "YouTube, advert" : "YouTube",
             position: isTimed ? min(position, max(place.duration, place.position)) : 0, duration: isTimed ? place.duration : 0,
-            audio: 0, subtitle: "off", tracks: .init()
+            audio: 0, subtitle: "off", tracks: .init(), quality: quality
         )
     }
 
     // MARK: What the other devices ask
 
-    func carryOut(_ action: String, number: Double?) {
+    func carryOut(_ action: String, number: Double?, text: String?) {
         guard let page, current != nil else { return }
         Task {
             switch action {
@@ -87,6 +92,7 @@ final class YouTubeHere {
             case "pause": _ = await page.pause()
             case "seek": if let number, number.isFinite { await page.seek(to: number) }
             case "live": await page.goLive()
+            case "quality": if let text { await page.choose(quality: text) }
             default: return
             }
             // The other devices see the result soon.

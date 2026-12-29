@@ -1550,6 +1550,29 @@ test('a live channel plays without a position, and is not remembered', async () 
   await ipad.next('state', (body) => body.status === 'loading');
   await ipad.next('state', playing);
   assert.equal(twitch.asked.length, starts + 1);
+
+  // The quality starts as the TV's own choice, and another one starts the channel again.
+  const names = ['Auto', '1080p60', '480p', 'Audio only'];
+  const source = () => tv.page.evaluate(() => window.lastSource);
+  assert.deepEqual((await ipad.next('state', playing)).quality, { names, now: 'Auto' });
+  ipad.send('control', { action: 'quality', value: '480p' });
+  assert.deepEqual((await ipad.next('state', (body) => playing(body) && body.quality.now === '480p')).quality, { names, now: '480p' });
+  assert.match(await source(), /480\.m3u8$/);
+  ipad.send('control', { action: 'quality', value: '144p' });
+  // It is kept for the next channel.
+  ipad.send('handoff', channel('sample_channel'));
+  await ipad.next('started', (body) => body.file === 'twitch:sample_channel');
+  assert.match(await source(), /480\.m3u8$/);
+  // A quality that the TV cannot play makes way for its own choice.
+  for (let tries = 0; tries < 3; tries += 1) {
+    const before = await source();
+    await tv.page.evaluate(() => (document.querySelector('video source') ?? document.querySelector('video')).dispatchEvent(new Event('error')));
+    await sleep(700);
+    if (!/480/.test(before)) break;
+  }
+  await ipad.next('state', (body) => playing(body) && body.quality.now === 'Auto');
+  assert.doesNotMatch(await source(), /480\.m3u8$/);
+  ipad.send('control', { action: 'quality', value: 'Auto' });
   await sleep(5500);
   ipad.send('control', { action: 'stop' });
   await ipad.next('state', (body) => body.status === 'idle');

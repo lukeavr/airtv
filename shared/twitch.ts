@@ -1,5 +1,7 @@
 /** Live channels on Twitch. Their file ID is `twitch:<channel>`. The iPad has the same rules in Twitch.swift. */
 
+import type { LiveQuality } from './protocol';
+
 const FILE = /^twitch:([a-z0-9_]{1,25})$/;
 
 /** The channel that a file ID stands for, or nothing for every other kind of video. */
@@ -8,3 +10,25 @@ export function twitchChannel(file: string | undefined): string | undefined {
 }
 
 export const isLive = (file: string | undefined) => twitchChannel(file) !== undefined;
+
+/** The TV chooses the quality by itself, by its connection. */
+export const AUTO = 'Auto';
+
+/** The qualities in a channel's list, best first, with the sound alone last. */
+export function twitchQualities(list: string): LiveQuality[] {
+  const found: (LiveQuality & { bandwidth: number })[] = [];
+  let fields: string | undefined;
+  for (const line of list.split(/\r?\n/)) {
+    if (line.startsWith('#EXT-X-STREAM-INF:')) fields = line;
+    else if (line && !line.startsWith('#') && fields) {
+      const height = /[:,]RESOLUTION=\d+x(\d+)/.exec(fields)?.[1];
+      const rate = Math.round(Number(/[:,]FRAME-RATE=([\d.]+)/.exec(fields)?.[1] ?? 0));
+      const name = height ? `${height}p${rate > 30 ? rate : ''}` : 'Audio only';
+      const bandwidth = height ? Number(/[:,]BANDWIDTH=(\d+)/.exec(fields)?.[1] ?? 0) : -1;
+      // Two sizes can have the same name, and the first one is the channel's own.
+      if (!found.some((other) => other.name === name)) found.push({ name, link: line, bandwidth });
+      fields = undefined;
+    }
+  }
+  return found.sort((a, b) => b.bandwidth - a.bandwidth).map(({ name, link }) => ({ name, link }));
+}

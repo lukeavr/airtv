@@ -247,11 +247,11 @@ final class SharedPlayer {
         default:
             guard !isStarting else { return }
             if let live {
-                live.carryOut(command.action)
+                live.carryOut(command.action, text: command.text)
             } else if let session {
                 session.carryOut(command.action, number: command.number, text: command.text)
             } else {
-                youTube.carryOut(command.action, number: command.number)
+                youTube.carryOut(command.action, number: command.number, text: command.text)
             }
         }
     }

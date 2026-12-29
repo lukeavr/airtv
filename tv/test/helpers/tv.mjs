@@ -170,7 +170,16 @@ export function startTwitch() {
         response.writeHead(404);
         return response.end('[]');
       }
-      return response.end('#EXTM3U\n');
+      return response.end([
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="480p30",NAME="480p"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2",VIDEO="audio_only"',
+        `http://localhost:${TWITCH_PORT}/audio.m3u8`,
+        '#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=852x480,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=30.000',
+        `http://localhost:${TWITCH_PORT}/480.m3u8`,
+        '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",FRAME-RATE=59.940',
+        `http://localhost:${TWITCH_PORT}/1080.m3u8`,
+      ].join('\n'));
     })
     .listen(TWITCH_PORT);
   return twitch;
@@ -444,7 +453,7 @@ export class SimulatedTV {
     await page.addInitScript((stand) => {
       // Chrome does not play Twitch's lists as the TV does.
       const { set: setSource, get: getSource } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
-      Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: getSource, set(value) { setSource.call(this, value.includes('.m3u8') ? stand : value); } });
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: getSource, set(value) { window.lastSource = value; setSource.call(this, value.includes('.m3u8') ? stand : value); } });
       const bridges = [];
       window.lunaReply = (number, line) => bridges[number].onservicecallback(line);
       window.PalmServiceBridge = function PalmServiceBridge() {

@@ -5,6 +5,7 @@
 ### What changed
 
 - **iPhone and iPad:** a YouTube video or live that plays on one shows on the others, with the bar, the remote, the volume buttons and the lock screen. It can move between them, and to YouTube's app on the TV.
+- **iPhone and iPad:** the remote for such a video has the **Quality** button too, when YouTube's page offers a choice.
 - **iPhone and iPad:** holding the TV button on YouTube's page also lists the other iPhones and iPads.
 - **iPhone and iPad:** the list of the remote's wide button should no longer flash. It was made anew every second, with each report from the device that plays.
 - **iPhone and iPad:** a video that starts on another device no longer stops YouTube's page here.
@@ -45,6 +46,34 @@ See `airtv-youtube-test.md`, version 2.5, step 4.
 ### What has not run on a device
 
 All of it. iOS decides which video Control Centre shows, so it could still show the paused video of YouTube's page. YouTube does not document the message that sets the quality, so a TV can ignore it.
+
+## The quality of a live channel on the remote (all apps, next version)
+
+### What changed
+
+- **iPhone and iPad:** while a Twitch channel plays on a TV or on another iPhone or iPad, the remote has a **Quality** button beside Stop. It lists what the channel offers, such as 1080p60, 720p60 and Audio only, with a tick at the one in use.
+- **Apple TV:** plays the quality chosen on the remote, and keeps it for the next channel. The channel starts again at the live moment.
+- **LG TV:** the same. Its list also has **Auto**, with which the TV chooses by its connection. That is how it starts, as before. If the TV cannot play a chosen quality, it goes back to Auto for that channel.
+- The TV or device that plays has to have this version too. Otherwise the button is not there.
+- Videos from TorBox have no choice of quality, because each file has only one.
+
+### Files
+
+- New: `Screens/QualityMenu.swift`
+- `RemoteView.swift`, `SessionControl.swift`, `Messages.swift`, `SharedPlayer.swift`, `AppleTV/TVPlayback.swift`
+- `shared/protocol.ts`, `shared/twitch.ts`, `tv/service/src/twitch.ts`, `hub.ts`, `main.ts`, `tv/app/src/player.ts`, `main.ts`
+
+### Test steps
+
+1. Hand a live Twitch channel to the Apple TV, open the remote and tap the cog. Choose 480p. The channel starts again with a softer picture, and the tick moves.
+2. Stop, and hand over another channel. It starts in 480p. Choose the best quality again.
+3. Do both steps with the LG TV. Try every quality once, also Audio only, and end with Auto.
+4. Play a channel on the iPad, and change its quality from the iPhone's remote. Do it the other way round too.
+5. Play a video from TorBox. The remote has no cog.
+
+### What has not run on a device
+
+All of it. The LG TV app has passed its tests on a computer with a stand-in for Twitch. Whether the LG TV plays one quality by itself as well as the whole list is not known yet. The new menu on the iPhone and iPad has not been compiled yet, because that needs a Mac build.
 
 ## Export and import of settings (also in 0.35)
 

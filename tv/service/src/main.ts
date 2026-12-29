@@ -166,11 +166,11 @@ function linkTo(file: string, settings: Settings): Promise<string> {
 /** Starts a video that the TV already knows, with a link it asks for itself. */
 method('open', async ({ hub, home, settings, positions }, { file, title, folder, position, srt, next, source, audio, subtitle }) => {
   const channel = twitchChannel(file);
-  const link = channel ? await twitch.address(channel) : await linkTo(file, settings);
+  const stream = channel ? await twitch.stream(channel) : { link: await linkTo(file, settings) };
   const known = positions.get(file);
   const handoff: Handoff = {
     file,
-    link,
+    ...stream,
     title: known?.title ?? title ?? '',
     folder: known?.folder ?? folder ?? '',
     position: position ?? home.start(file, source),
@@ -364,7 +364,7 @@ method('explore', ({ library }, { query, page }) => movies.explore(query, Number
 /** Gives a new link if the old one is refused. */
 method('renew', async ({ settings }, { file, link }) => {
   const channel = twitchChannel(file);
-  if (channel) return { refused: true, link: await twitch.address(channel) };
+  if (channel) return { refused: true, ...(await twitch.stream(channel)) };
   if (!(await (linkedItem(file) ? isGone(link) : torbox.isRefused(link)))) return { refused: false };
   return { refused: true, link: await linkTo(file, settings) };
 });
