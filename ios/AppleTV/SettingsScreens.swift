@@ -23,6 +23,9 @@ struct SettingsScreen: View {
                     Button("Open") { navigation.open(.twitchSettings) }
                 }
             }
+            if CrashNote.last != nil {
+                SettingLine(name: "Last crash", detail: "AirTV closed by itself. A photo of this page shows where.") { Button("Open") { navigation.open(.crash) } }
+            }
             Text("Linked iPhones and iPads").font(.system(size: 39, weight: .semibold)).padding(.top, 24).accessibilityAddTraits(.isHeader)
             ForEach(devices) { device in
                 SettingLine(name: device.name, detail: profile) { Button("Unlink") { leaving = device } }

@@ -1,5 +1,32 @@
 # Changelog
 
+## The Apple TV app closed when a video started (Apple TV 0.12)
+
+### Cause
+
+When a video starts, the app asks the TV for the video's frame rate and HDR. It does that through something that Apple's AVKit adds to every window. The code named nothing else in AVKit, so the linker left AVKit out of the app, and the question ended the app. This has been in the code since the first Apple TV app (0.1). It happened with videos chosen on the Apple TV and with ones handed over. It was found by playing a sample in a simulated Apple TV; Luke's own crash gave no report, so that it is the same one is inferred from when it happens.
+
+### What changed
+
+- **Apple TV:** AVKit is always part of the app, and the build fails without it. If it were ever missing, the video plays without changing the TV.
+- **Apple TV:** if the app ever closes by itself, Settings shows **Last crash** the next time, with where it happened. A photo of that page is enough for a report. It holds no titles, links or keys.
+- **Apple TV:** 0.12 also has the Twitch changes of 0.40, below.
+- The iPhone, iPad and LG TV apps do not change.
+- **Builds:** `appletv.yml` builds only the Apple TV app, and `appletv-player.yml` plays a sample in a simulated Apple TV: chosen there, with subtitles, a pause and a skip, and handed over. Both use GitHub's usual Macs.
+
+### Files
+
+- `ios/project.yml`, `AppleTV/DisplayMode.swift`, `CrashNote.swift` (new), `AirTVForAppleTV.swift`, `SettingsScreens.swift`, `Services/EventLog.swift`
+- `.github/workflows/appletv.yml`, `appletv-player.yml`, `ios.yml`, `scripts/appletv-player.sh`
+
+### Test steps
+
+A170 and A171 in the functional spec.
+
+### Tested
+
+Luke tested 0.12 on the Apple TV on 29 December 2026: it works correctly. Last crash in Settings has not been seen there, because nothing crashed.
+
 ## AirTV for iPadOS 16 (0.37 and later)
 
 ### What changed
