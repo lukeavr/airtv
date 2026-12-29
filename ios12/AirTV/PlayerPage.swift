@@ -56,7 +56,6 @@ final class PlayerPage: UIViewController {
     private let picture = UIView()
     /// Takes the touches, above the picture.
     private let touches = UIView()
-    private var lastTap: (time: Date, x: CGFloat)?
     /// The video that comes next. Looking it up takes too long to do for every look at the clock.
     private var following: Video?
     private var hasNext = false
@@ -628,15 +627,7 @@ final class PlayerPage: UIViewController {
         updateTimes()
     }
 
-    /// Answers at once. A second tap soon after it, on the same side, skips.
-    @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        let x = tap.location(in: view).x / max(1, view.bounds.width)
-        let isSecond = lastTap.map { Date().timeIntervalSince($0.time) < 0.35 && abs($0.x - x) < 0.15 } ?? false
-        lastTap = (Date(), x)
-        guard isSecond else { return showBars(top.isHidden) }
-        showBars(true)
-        if x < 0.35 { skip(-10) } else if x > 0.65 { skip(10) }
-    }
+    @objc private func tapped() { showBars(top.isHidden) }
 
     private func toggle() {
         barsSince = Date()
