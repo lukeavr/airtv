@@ -50,6 +50,8 @@ struct PlayerSnapshot: Equatable {
     var ahead = 0.0
     /// The video has played to its end, or as far as it could be read.
     var ended = false
+    /// How often a part of a live stream, or its list of parts, did not arrive since it started.
+    var missed = 0
     var failure: String?
 }
 
@@ -125,7 +127,11 @@ final class MPVCore {
             self.set("sid", request.subtitleLanguages.isEmpty ? "no" : "auto")
             self.line(shift: 0, speed: 1)
             // A live stream comes in small parts without a known size. FFmpeg would take the end of each for a break, and wait seconds before the next.
-            self.set("stream-lavf-o", request.isLive ? "" : Self.reconnects)
+            // It only asks again when a request gets no answer at all.
+            self.set("stream-lavf-o", request.isLive ? Self.liveRetries : Self.reconnects)
+            self.set("demuxer-lavf-o", request.isLive ? Self.liveOptions : "")
+            // One request that never gets an answer would hold up the whole stream, for a minute by default.
+            self.set("network-timeout", request.isLive ? "4" : "60")
             self.set("pause", request.paused ? "yes" : "no")
             self.run(["loadfile", request.link, "replace"])
         }
@@ -234,6 +240,11 @@ final class MPVCore {
     /// Carries on by itself after a short break in the connection.
     private static let reconnects = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"
 
+    private static let liveRetries = "reconnect_on_network_error=1,reconnect_on_http_error=5xx,reconnect_delay_max=4"
+    /// Starts six parts of about 2 seconds behind the newest one, instead of three, so that more is ready when the connection drops.
+    /// A list without new parts is read again. FFmpeg would take the stream as finished after three times.
+    private static let liveOptions = "live_start_index=-6,max_reload=1000"
+
     private func start() {
         guard let handle = mpv_create() else {
             snapshot.failure = "The player could not start"
@@ -309,6 +320,9 @@ final class MPVCore {
         "https: HTTP error": "refused", "https: Will reconnect": "reconnecting", "hls: Failed to open": "part missing",
     ]
 
+    /// How mpv's messages begin when a request for a live stream fails.
+    private static let misses = ["https: Will reconnect", "hls: Failed to open", "hls: Failed to reload", "hls: keepalive request failed"]
+
     private func note(_ step: String) {
         guard snapshot.startTime == nil, snapshot.steps.count < 30, step != "connected" || snapshot.steps.isEmpty else { return }
         snapshot.steps.append("\(step) \(String(format: "%.1f", Self.now - loadedAt))")
@@ -361,8 +375,12 @@ final class MPVCore {
         while let mpv, let event = mpv_wait_event(mpv, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             switch event.event_id {
             case MPV_EVENT_LOG_MESSAGE:
-                guard snapshot.startTime == nil, let text = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee.text else { break }
+                guard snapshot.startTime == nil || isLive, let text = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee.text else { break }
                 let message = String(cString: text)
+                if snapshot.startTime != nil {
+                    if Self.misses.contains(where: message.hasPrefix) { snapshot.missed += 1 }
+                    break
+                }
                 if let step = Self.steps.first(where: { message.hasPrefix($0.key) }) { note(step.value) }
             case MPV_EVENT_FILE_LOADED:
                 note("open")

@@ -17,7 +17,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 
 | App | Newest build | Next | State |
 | --- | --- | --- | --- |
-| iPhone and iPad | 0.39 | Merge of pull request 7 into `next` | 0.39 tested by Luke on 29 Dec 2026, no notes. Open: a Twitch stream on the iPad pauses about every 5 minutes; the cause is not confirmed and needs a problem report from the iPad |
+| iPhone and iPad | 0.40 | Next notes from Luke | 0.40 is a fix for Twitch streams that pause and go black on the iPad. On 29 Dec 2026 Luke asked to treat it as working; no test result was reported. If it returns, ask for a problem report |
 | Apple TV | 0.11 | Luke's test | No Apple TV test results reported since 0.29 |
 | LG TV (webOS) | 0.16.0 | Luke's test | YouTube, Twitch and streams used on a TV; Luke's notes don't say which |
 | iOS 12 test app | 0.2 | Decision on a port | Waiting for Luke's test |
@@ -28,6 +28,7 @@ You can't see the earlier project's chat, threads or `claude.ai` links. Everythi
 - **0.37:** eight changes from Luke's notes on 0.36, on the same branch and pull request. Test steps A157 to A163.
 - **0.38:** the background, the room above the filters and the lists of filters, from Luke's recording of 0.37, on the same branch and pull request. Test steps A161, A162, A164 and A165.
 - **0.39:** light cards in every list in light mode, from Luke's note on 0.38. Test steps A166 and A167.
+- **0.40:** Twitch streams that survive a request without an answer, from Luke's problem report on 0.39. Test steps A168 and A169.
 - Repository: `lukeavr/airtv`, **public**. Never commit keys, addon addresses or personal details.
 
 ## What 0.35 adds (nothing tried on a device)
