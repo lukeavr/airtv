@@ -213,6 +213,7 @@ struct RemoteView: View {
                     audioMenu
                     subtitlesMenu
                 }
+                QualityMenu(source: source)
                 Button("Stop", systemImage: "stop.fill") {
                     source.stop()
                     dismiss()

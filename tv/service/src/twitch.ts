@@ -1,5 +1,6 @@
 import { randomInt } from 'crypto';
-import type { FailReason } from '../../../shared/protocol';
+import type { FailReason, LiveQuality } from '../../../shared/protocol';
+import { twitchQualities } from '../../../shared/twitch';
 import { fetch } from './fetch';
 
 /**
@@ -22,8 +23,8 @@ export class Twitch {
   /** `stand` replaces both of Twitch's servers in the tests. */
   constructor(private stand?: string) {}
 
-  /** The address of a channel's list of qualities. It works for a limited time, so every start asks for a new one. */
-  async address(channel: string): Promise<string> {
+  /** The address of a channel's list of qualities, and what is in it. They work for a limited time, so every start asks for new ones. */
+  async stream(channel: string): Promise<{ link: string; qualities: LiveQuality[] }> {
     const { value, signature } = await this.pass(channel);
     const query = new URLSearchParams({
       platform: 'web',
@@ -41,7 +42,7 @@ export class Twitch {
     const { status, body } = await this.ask(address);
     if (status === 404) throw new TwitchError('offline', 'OFFLINE');
     if (status !== 200 || !body.toString('utf8', 0, 7).startsWith('#EXTM3U')) throw new TwitchError('twitch', `STREAM_${status}`);
-    return address;
+    return { link: address, qualities: twitchQualities(body.toString('utf8')) };
   }
 
   private async pass(channel: string): Promise<{ value: string; signature: string }> {

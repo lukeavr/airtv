@@ -137,7 +137,7 @@ final class TVPlayback {
     func control(_ action: String, number: Double?, text: String?) {
         if let live {
             if action == "stop" { return stop() }
-            live.carryOut(action)
+            live.carryOut(action, text: text)
             return tell()
         }
         guard let session else { return }

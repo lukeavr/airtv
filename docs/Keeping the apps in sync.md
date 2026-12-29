@@ -35,6 +35,7 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Profiles: choosing, adding, renaming, removing | `Screens/ProfileChoice.swift`, for this device only | `AppleTV/ProfileScreens.swift` | `tv/app/src/profiles.ts` |
 | Profiles: whose data and devices are whose | `Devices/DeviceKeys.swift` between iPhones and iPads | `Services/Home.swift`, `AppleTV/HomeOnTV.swift`, `Hub.swift` | `tv/service/src/home.ts`, `store.ts`, `hub.ts` |
 | Export and import: the file and its rules | `Core/Backup.swift`, `Services/SettingsBackup.swift`, `Screens/BackupPages.swift` | none: gets it from a linked device | none: gets it from a linked device |
+| Quality of a live channel | `Screens/QualityMenu.swift`, `Player/LiveSession.swift` | the same `LiveSession` | `tv/app/src/player.ts`, `shared/twitch.ts` |
 | Messages | `TV/Messages.swift` | the same file | `shared/protocol.ts` |
 
 Rules in `Core` also exist in TypeScript for the LG TV. The handover document lists them under “Rules that exist twice”.

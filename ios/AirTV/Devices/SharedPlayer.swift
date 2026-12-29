@@ -240,7 +240,7 @@ final class SharedPlayer {
             navigation?.show(nil)
         default:
             guard !isStarting else { return }
-            if let live { live.carryOut(command.action) } else { session?.carryOut(command.action, number: command.number, text: command.text) }
+            if let live { live.carryOut(command.action, text: command.text) } else { session?.carryOut(command.action, number: command.number, text: command.text) }
         }
     }
 

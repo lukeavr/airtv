@@ -188,6 +188,15 @@ enum Message {
         var source: StreamSource? = nil
         /// The name of another profile whose video plays there. What it is stays with that profile.
         var busy: String? = nil
+        /// The qualities to choose from. Nil where there is no choice.
+        var quality: Quality? = nil
+    }
+
+    struct Quality: Codable, Equatable {
+        /// Such as "1080p60", best first.
+        var names: [String]
+        /// The one in use.
+        var now: String
     }
 
     struct Control: Encodable {
