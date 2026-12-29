@@ -22,8 +22,28 @@ struct TVApp: App {
     @MainActor private static func arrive() {
         TVModel.shared.listen()
         TraktStore.shared.returned()
+        #if DEBUG
+        // The player's test in a simulator: takes the library of the stand-in for TorBox, and plays its first video.
+        if ProcessInfo.processInfo.environment["AIRTV_PLAYS"] != nil { return playSample() }
+        #endif
         Task { await AppModel.shared.refreshIfOld() }
     }
+
+    #if DEBUG
+    @MainActor private static func playSample() {
+        guard !TVPlayback.shared.isOpen else { return }
+        Task {
+            try? await AppModel.shared.useKey("sample-box-pass")
+            guard let video = AppModel.shared.library.videos.values.first else { return print("Event: no sample") }
+            TVPlayback.shared.play(video)
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .seconds(1))
+                let state = PlayerModel.shared.state
+                print("Event: position \(state.position), \(state.engine), \(state.failure ?? "no failure")")
+            }
+        }
+    }
+    #endif
 
     /// tvOS stops the app a moment after it has left the screen. The position is saved and the paired devices are told before that.
     @MainActor private static func leave() {
