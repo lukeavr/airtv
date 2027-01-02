@@ -1,5 +1,5 @@
 import { URL } from 'url';
-import type { About, ExplorePage, ExploreQuery } from '../../../shared/internal';
+import type { About, ExplorePage, ExploreQuery, SeasonList } from '../../../shared/internal';
 import type { Title } from '../../../shared/protocol';
 import { providerItems, providerOf } from '../../../shared/providers';
 import { fetch } from './fetch';
@@ -7,6 +7,8 @@ import type { Item } from './trakt';
 
 const CAST = 6;
 const REMEMBER = 200;
+/** Seasons that are asked for at the same time. */
+const AT_ONCE = 6;
 /** Lists such as the most popular titles change every day. */
 const LIST_LIFE = 3 * 60 * 60 * 1000;
 /** The Movie Database refuses anything further. */
@@ -56,6 +58,26 @@ export class MovieDatabase {
         aired: episode.air_date || undefined,
       })),
     };
+  }
+
+  /** Every episode of a show, by season. Undefined when a part of it could not be read, because then not everything can be marked. */
+  async episodes(id: unknown, key: string): Promise<SeasonList[] | undefined> {
+    const [, number] = /^show:(\d+)$/.exec(String(id)) ?? [];
+    if (!key || !number) return undefined;
+    // As for the page of the show, which was often asked for already.
+    const details = await this.get(`tv/${number}`, key, { append_to_response: 'credits,content_ratings' });
+    if (!Array.isArray(details?.seasons)) return undefined;
+    const seasons: number[] = details.seasons.map((season: any) => season?.season_number).filter((season: any) => Number.isInteger(season));
+    const all: SeasonList[] = [];
+    for (let at = 0; at < seasons.length; at += AT_ONCE) {
+      const some = seasons.slice(at, at + AT_ONCE);
+      const replies = await Promise.all(some.map((season) => this.get(`tv/${number}/season/${season}`, key)));
+      for (const [index, reply] of replies.entries()) {
+        if (!Array.isArray(reply?.episodes)) return undefined;
+        all.push({ season: some[index], episodes: reply.episodes.map((episode: any) => ({ number: episode.episode_number, aired: episode.air_date || undefined })) });
+      }
+    }
+    return all;
   }
 
   /** What the local library keeps of a title. Undefined when there is no answer. */

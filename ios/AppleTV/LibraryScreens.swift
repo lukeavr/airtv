@@ -122,7 +122,7 @@ struct AllScreen: View {
 
     var body: some View {
         let all = TitleStore.shared.shown.filter { !othersOnly || $0.isCollection }.sorted { $0.added > $1.added }
-        let shown = all.filter { filter.shows($0, app.positions) }
+        let shown = all.filter { filter.shows($0, app.positions, isDone: { TitleStore.shared.isDone($0) }) }
         TitledPage(
             title: othersOnly ? "Other videos" : filter.kind == .show ? "TV shows" : filter.kind == .movie ? "Movies" : "All titles",
             detail: shown.count == all.count ? "\(all.count)" : "\(shown.count) of \(all.count)", spacing: 10, showsProfile: true

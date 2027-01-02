@@ -3,6 +3,12 @@ import Foundation
 // What the menus of a card need, on every device that shows them.
 
 extension TitleCard {
+    /// The show of a next episode that is in no library, with only what Trakt says about it.
+    init(_ next: UpNextEpisode) {
+        let summary = TitleSummary(id: next.title, name: next.name, originalName: next.name, overview: "", genres: [], backdrop: next.backdrop, popularity: 0)
+        self.init(id: next.title.description, kind: .show, name: next.name, summary: summary)
+    }
+
     /// Where the TorBox file list and the addon streams start for a card: a show's current or next episode, or nothing for a movie or a folder.
     func menuPlace(_ positions: Positions) -> Place? {
         kind == .show && !isCollection ? current(positions) : nil

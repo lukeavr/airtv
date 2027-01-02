@@ -20,6 +20,7 @@ Everything that belongs to one person hangs on a `Home` (`Services/Home.swift`).
 | Local library: rules and storage | `Core/LocalLibrary.swift`, `Services/LocalStore.swift` | the same files | `tv/service/src/local.ts`, `tv/app/src/local.ts` |
 | Shared addons: rules and storage | `Core/AddonList.swift`, `Services/StremioStore.swift` | the same files, `HomeOnTV.swift` | `tv/service/src/addons.ts` |
 | Where a video carries on, whatever its source | `Core/Positions.swift`, `start(of:)` in `Services/TitleStore.swift` | the same files | `startOf` in `shared/streams.ts`, `start` in `tv/service/src/home.ts` |
+| Marking as watched, also what is not in TorBox | `Core/Marking.swift`, `Services/TitleStore.swift`, `Screens/WatchedMenu.swift` | the same rules, `MarkButtons` in `AppleTV/Cards.swift` | `tv/app/src/titles.ts`, `library.ts`, `episodes` in `tv/service/src/moviedb.ts` |
 | Choosing the library | `SettingsView.swift` | `SourceMenu` in `AppleTV/LibraryScreens.swift` | `chooseLibrary` in `tv/app/src/library.ts` |
 | Explore and search | `Screens/ExploreView.swift` | `AppleTV/ExploreScreens.swift` | `tv/app/src/explore.ts` |
 | A title's page | `Screens/TitleView.swift` | `AppleTV/TitleScreen.swift` | `tv/app/src/titles.ts` |
@@ -53,6 +54,10 @@ Rules in `Core` also exist in TypeScript for the LG TV. The handover document li
 - The LG TV takes addons whose address begins with `http`. The iPhone, iPad and Apple TV take them only from the home network, because Apple's rules for connections stay as strict as they are.
 - Export and import of settings is only on the iPhone and iPad, because the TVs cannot open or save files. What is imported there reaches the linked TV through the usual messages. Something new that the TVs keep has to be in the file too, and has to be sent after an import.
 - Control between iPhones and iPads is only in that app. A TV plays what it is sent, and its own screens do not offer to move a video.
+
+## Version numbers
+
+Every app has the same version number, from 1.50 on. A new version gets the next number, for every app that it changes. An app without a change skips it. The numbers are in `ios/project.yml`, once for the iPhone and iPad and once for the Apple TV, and in `tv/app/static/appinfo.json`, where webOS wants three parts, such as `1.50.0`. The iPadOS 16 app takes the number of the iPhone and iPad.
 
 ## For every change
 

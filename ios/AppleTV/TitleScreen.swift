@@ -28,6 +28,7 @@ struct TitleScreen: View {
                 season = season ?? card.current(app.positions)?.season ?? card.seasons.first
                 if let title = card.summary?.id { details = await titles.details(title) }
                 season = season ?? seasonNumbers(card).first
+                await titles.prepareMarks(card)
             }
             .task(id: card.summary?.backdrop) {
                 guard let url = card.summary?.backdrop.flatMap({ MovieDatabase.picture($0, .wide) }) else { return }
@@ -138,6 +139,10 @@ struct TitleScreen: View {
                 Button("Play", systemImage: "play.fill") {
                     navigation.open(.streams(.init(title: title, name: card.name, season: addonSeason, episode: addonEpisode)))
                 }
+                .contextMenu {
+                    LibraryButton(card.summary)
+                    MarkButtons(card: card, range: .all)
+                }
             } else {
                 Text("Not in TorBox").font(.system(size: 32)).foregroundStyle(Color.quiet).frame(minHeight: 84)
                 Button("Back") { _ = navigation.path.popLast() }
@@ -172,7 +177,7 @@ struct TitleScreen: View {
                         ForEach(all, id: \.self) { number in
                             Button(name(ofSeason: number)) { season = number }
                                 .buttonStyle(PillButton(isOn: number == shown, height: 72))
-                                .contextMenu { if !card.entries.isEmpty { MarkButtons(card: card, range: .season(number)) } }
+                                .contextMenu { if card.canMark { MarkButtons(card: card, range: .season(number)) } }
                         }
                         if shown == 0 {
                             Menu(specialLength == .any ? "Length" : specialLength.title) {
@@ -295,6 +300,7 @@ private struct EpisodeCard: View {
                 }
             } else {
                 AddonsButton(choice: .of(card, place: place))
+                if card.canMark { MarkButtons(card: card, range: .place(place)) }
             }
         }
         .accessibilityElement(children: .combine)

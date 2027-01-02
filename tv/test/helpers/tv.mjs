@@ -269,6 +269,8 @@ export function startMovieDatabase() {
         { id: 7, media_type: 'tv', name: 'Sea Life', first_air_date: '2020-01-01' },
         { id: 1, media_type: 'person', name: 'Sample Actor' },
         { id: 9, media_type: 'tv', name: 'Sea Shore', first_air_date: '1978-01-01', overview: 'A quiet beach.' },
+        // Nothing more is known about this one.
+        { id: 10, media_type: 'tv', name: 'Low Fog', first_air_date: '1990-01-01' },
         { id: 603, media_type: 'movie', title: 'Sample Matrix', release_date: '1999-03-31' },
       ].filter((item) => (item.title ?? item.name).toLowerCase().includes(query));
       const reply = {

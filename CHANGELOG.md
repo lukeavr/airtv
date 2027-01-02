@@ -1,5 +1,31 @@
 # Changelog
 
+## Titles outside TorBox can be marked as watched (1.50, all apps)
+
+From this version on, every app has the same version number. An app that a version does not change skips that number.
+
+### What changed
+
+- **iPhone, iPad, iPadOS 16, Apple TV and LG TV:** Mark as watched and Mark as unwatched are also there for what is not in TorBox: on posters in the Library and Explore, on the page of a title, on seasons and episodes, and on a next episode in Continue Watching.
+- A season or a show takes every episode that has come out, by The Movie Database's dates. For a show that is partly in TorBox, that now includes the episodes that are not. An episode without a date can be marked by itself.
+- Mark show leaves out specials that are not in TorBox. Those can be marked by themselves, or with the specials as a season.
+- A show that is not in TorBox gets the tick on its poster when all its episodes have been watched. When a new one comes out, the tick goes. The filter Watched follows the same rule.
+- When the list of episodes cannot be loaded, the app says that not everything was marked.
+- Marks reach the other devices and Trakt as before.
+- **LG TV:** the marks of one show reach Trakt together, instead of one each second, and no longer stop at the last 100.
+- **iOS 12:** follows on its own branch, with the same rules.
+
+### How
+
+- No new kind of record. A movie or episode without a file has a position record under the ID that an addon's link to it has (`link:15:100002`), so older versions of the apps understand it too.
+- The rules are in `Core/Marking.swift` and, for the LG TV, in `titles.ts`. Loading the lists of episodes is in `TitleStore.swift` and the new `episodes` call of the TV's service.
+- A watched mark without a file is no longer forgotten after 90 days.
+- The LG TV still keeps the newest 3,000 positions. A few very long shows can fill that; the oldest marks then go from the TV, and stay on the other devices.
+
+### Test steps
+
+A172 to A176 in the functional spec.
+
 ## The Apple TV app closed when a video started (Apple TV 0.12)
 
 ### Cause

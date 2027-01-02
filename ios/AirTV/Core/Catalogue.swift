@@ -257,7 +257,10 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
 
     /// The version watched last, or the largest.
     func version(season: Int? = nil, episode: Int? = nil, _ positions: Positions) -> Video? {
-        let all = versions(season: season, episode: episode)
+        Self.usual(versions(season: season, episode: episode), positions)
+    }
+
+    private static func usual(_ all: [Video], _ positions: Positions) -> Video? {
         let watched = all.compactMap { video in positions[video.id].map { (video, $0.changed) } }
         return watched.max { $0.1 < $1.1 }?.0 ?? all.first
     }
@@ -337,8 +340,15 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
     /// The newest file of each episode in the range, in order. For anything but a show, every video, or one file of a movie.
     private func files(in range: Range, _ positions: Positions) -> [(video: Video, place: Place?)] {
         guard kind == .show, !isCollection else { return (isCollection ? entries.map(\.video) : [version(positions)].compactMap(\.self)).map { ($0, nil) } }
+        // A long show has hundreds of episodes, so the files are gone through only once.
+        var versions: [Place: [Video]] = [:]
+        for entry in entries {
+            guard let season = entry.season else { continue }
+            for episode in entry.episodes { versions[Place(season: season, episode: episode), default: []].append(entry.video) }
+        }
         let wanted = switch range {
-        case .all: places
+        // Specials that are not in TorBox are marked by themselves, or with their season.
+        case .all: places.filter { $0.season != 0 || versions[$0]?.contains { $0.id.kind != .link } == true }
         case .season(let season): places.filter { $0.season == season }
         case .place(let place): [place]
         case .upTo(let end):
@@ -346,7 +356,10 @@ struct TitleCard: Identifiable, Equatable, Hashable, Sendable {
             places.filter { ($0.season == 0) == (end.season == 0) && ($0.season, $0.episode) <= (end.season, end.episode) }
         }
         var seen: Set<FileID> = []
-        return wanted.compactMap { place in version(season: place.season, episode: place.episode, positions).map { ($0, place) } }
+        return wanted.compactMap { place in
+            let all = (versions[place] ?? []).sorted { ($0.size, $1.id.description) > ($1.size, $0.id.description) }
+            return Self.usual(all, positions).map { ($0, place) }
+        }
             .filter { seen.insert($0.video.id).inserted }
     }
 

@@ -26,6 +26,8 @@ struct Positions: Codable, Equatable, Sendable {
     private(set) var records: [String: PositionRecord] = [:]
     /// The titles that were played through an addon's own link, as their file IDs say them. It saves looking every episode up.
     private(set) var linked: Set<Int> = []
+    /// The movie or the episodes of each of them, as the second number of the file ID.
+    private(set) var linkedFiles: [Int: Set<Int>] = [:]
 
     static let watchedShare = 0.9
     private static let continueAfter = 60.0
@@ -47,7 +49,9 @@ struct Positions: Codable, Equatable, Sendable {
     static func == (first: Positions, second: Positions) -> Bool { first.records == second.records }
 
     private mutating func note(_ file: String) {
-        if file.hasPrefix("link:"), let id = FileID(file) { linked.insert(id.download) }
+        guard file.hasPrefix("link:"), let id = FileID(file) else { return }
+        linked.insert(id.download)
+        linkedFiles[id.download, default: []].insert(id.file)
     }
 
     subscript(id: FileID) -> PositionRecord? { records[id.description] }
@@ -86,8 +90,8 @@ struct Positions: Codable, Equatable, Sendable {
         records.values.filter { $0.changed > time }.sorted { $0.changed > $1.changed }
     }
 
-    /// Files that have left TorBox keep their position for 90 days.
+    /// Files that have left TorBox keep their position for 90 days. Titles that never had a file there keep their watched mark.
     mutating func prune(existing: Set<String>, now: Double) {
-        records = records.filter { existing.contains($0.key) || now - $0.value.changed < Self.keepMissingFor }
+        records = records.filter { $0.value.watched && $0.key.hasPrefix("link:") || existing.contains($0.key) || now - $0.value.changed < Self.keepMissingFor }
     }
 }

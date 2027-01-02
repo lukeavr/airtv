@@ -1,4 +1,4 @@
-import type { Card, NextCard, Watched } from '../../../shared/internal';
+import type { Card, NextCard, SeasonList, Watched } from '../../../shared/internal';
 import { linkedItem, linkFile } from '../../../shared/streams';
 import type { FileRef, Release, Title, TitleFile } from '../../../shared/protocol';
 
@@ -18,8 +18,25 @@ export type Range = { place: Place } | { upTo: Place } | { season: number } | 'a
 /** The library on the TV: the titles, and how far each file has been watched. The iPad app has the same rules in Catalogue.swift. */
 export class Titles {
   list: Title[] = [];
-  watched: Record<string, Watched> = {};
+  /** Every episode of the shows that The Movie Database was asked about, for marks of what is not in TorBox. */
+  lists = new Map<string, SeasonList[]>();
+  /** The Movie Database can be asked. Without that, what is in TorBox is all there is. */
+  canAsk = false;
+  /** Told about a show whose list is needed, and is not known yet. */
+  needsList: (title: Title) => void = () => {};
+  private records: Record<string, Watched> = {};
+  /** The places of each title that were watched or started, and have a record without a file in TorBox. */
+  private linked?: Map<string, Place[]>;
   private byFile = new Map<string, { title: Title; file: TitleFile }>();
+
+  get watched(): Record<string, Watched> {
+    return this.records;
+  }
+
+  set watched(records: Record<string, Watched>) {
+    this.records = records;
+    this.linked = undefined;
+  }
 
   set(list: Title[]): void {
     this.list = list;
@@ -59,6 +76,66 @@ export class Titles {
     const [, kind, number] = /^(movie|show):(\d+)$/.exec(title.id) ?? [];
     if (!number || (kind === 'show') !== !!place) return undefined;
     return linkFile({ kind: kind as 'movie' | 'show', number: Number(number), ...place });
+  }
+
+  /** The title in The Movie Database, unless the card has seasons of other years. */
+  private own(title: Title): boolean {
+    return title.kind !== 'folder' && /^(movie|show):\d+$/.test(title.id);
+  }
+
+  /** It has files, or The Movie Database knows it. */
+  canMark(title: Title): boolean {
+    return title.files.length > 0 || this.own(title);
+  }
+
+  private linkedPlaces(title: Title): Place[] {
+    if (!this.linked) {
+      this.linked = new Map();
+      for (const file of Object.keys(this.records)) {
+        const item = linkedItem(file);
+        const record = this.records[file];
+        if (!item || !(record.watched || record.position > 0)) continue;
+        const id = `${item.kind}:${item.number}`;
+        const place = { season: item.season ?? 0, episode: item.episode ?? 0 };
+        const all = this.linked.get(id);
+        if (all) all.push(place);
+        else this.linked.set(id, [place]);
+      }
+    }
+    return this.linked.get(title.id) ?? [];
+  }
+
+  /** The episodes that have been shown, without the specials. One without a date can only be marked by itself. */
+  private aired(list: SeasonList[]): Place[] {
+    const now = new Date();
+    const two = (value: number) => String(value).padStart(2, '0');
+    const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+    const all: Place[] = [];
+    for (const { season, episodes } of list) for (const { number, aired } of episodes) if (aired && aired <= today) all.push({ season, episode: number });
+    return all;
+  }
+
+  /** Whether everything that the range needs is known. */
+  isWhole(title: Title, range: Range): boolean {
+    return !this.canAsk || title.kind !== 'show' || !this.own(title) || (range !== 'all' && 'place' in range) || this.lists.has(title.id);
+  }
+
+  /**
+   * The title with a file for each episode that has been shown and is not in TorBox, for marking. Its ID is the one that an addon's link to it
+   * has, so the mark reaches the other devices and Trakt in the same way. The iPad app has the same rules in Marking.swift.
+   */
+  forMarks(title: Title, range: Range): Title {
+    if (!this.own(title)) return title;
+    const file = (place?: Place): TitleFile => {
+      const name = title.name + (place ? `, S${place.season} E${place.episode}` : '');
+      return { file: this.linkOf(title, place)!, title: name, name, detail: '', folder: '', season: place?.season, episodes: place && [place.episode] };
+    };
+    if (title.kind === 'movie') return title.files.length ? title : { ...title, files: [file()] };
+    const key = ({ season, episode }: Place) => `${season}:${episode}`;
+    const known = new Set(this.places(title).map(key));
+    const missing = [...this.aired(this.lists.get(title.id) ?? []), ...this.linkedPlaces(title), ...(range !== 'all' && 'place' in range ? [range.place] : [])]
+      .filter((place) => !known.has(key(place)) && known.add(key(place)));
+    return { ...title, files: title.files.concat(missing.map(file)) };
   }
 
   /** The source that was watched last, also an addon's own link, so that another source carries on from the same place. */
@@ -115,7 +192,8 @@ export class Titles {
     if (title.kind === 'folder') return title.files;
     if (title.kind === 'movie') return [this.version(title)];
     const wanted = this.places(title).filter((place) => {
-      if (range === 'all') return true;
+      // Specials that are not in TorBox are marked by themselves, or with their season.
+      if (range === 'all') return !!place.season || this.versions(title, place).some(({ file }) => !file.startsWith('link:'));
       if ('season' in range) return place.season === range.season;
       if ('place' in range) return place.season === range.place.season && place.episode === range.place.episode;
       // Specials are listed last, but do not come after the other seasons.
@@ -133,6 +211,7 @@ export class Titles {
   /** Everything has been watched. This is asked for every poster on the screen, so it goes through the files only once. */
   isDone(title: Title): boolean {
     const { watched } = this;
+    if (!title.files.length) return this.isOutsideDone(title);
     if (!title.files.some((file) => watched[file.file]?.watched || this.recordOf(title, file)?.watched)) return false;
     if (title.kind === 'folder') return title.files.every(({ file }) => watched[file]?.watched);
     if (title.kind === 'movie') return !!this.record(title)?.watched;
@@ -147,8 +226,23 @@ export class Titles {
     return Array.from(newest.values()).every((record) => record?.watched);
   }
 
+  /** The same for a title that is not in TorBox: every episode of a show that has been shown, without the specials. */
+  private isOutsideDone(title: Title): boolean {
+    if (title.kind !== 'show') return !!this.record(title)?.watched;
+    // Most shows have no record at all, and need no list.
+    if (!this.linkedPlaces(title).some((place) => place.season > 0 && this.record(title, place)?.watched)) return false;
+    const list = this.lists.get(title.id);
+    if (!list) {
+      this.needsList(title);
+      return false;
+    }
+    const all = this.aired(list).filter(({ season }) => season > 0);
+    return all.length > 0 && all.every((place) => this.record(title, place)?.watched);
+  }
+
   /** Not watched to the end, but some of it was. */
   isUnderWay(title: Title): boolean {
+    if (!title.files.length) return this.linkedPlaces(title).length > 0 && !this.isDone(title);
     return !this.isDone(title) && title.files.map((file) => this.recordOf(title, file)).some((record) => record && (record.watched || record.position >= 1 || record.next));
   }
 
@@ -165,6 +259,9 @@ export class Titles {
   /** The last episode of a season, or the episode itself, when there are others before it. */
   end(title: Title, range: { place: Place } | { season: number }): Place | undefined {
     const places = this.places(title);
+    // The seasons before it are there, although their episodes are not known yet.
+    const number = 'season' in range ? range.season : range.place.season;
+    if (number > 1 && this.canAsk && this.own(title) && !this.lists.has(title.id)) return 'season' in range ? { season: number, episode: Infinity } : range.place;
     const inSeason = 'season' in range ? places.filter(({ season }) => season === range.season) : [];
     const end = 'season' in range ? inSeason[inSeason.length - 1] : range.place;
     const start = 'season' in range ? inSeason[0] : range.place;

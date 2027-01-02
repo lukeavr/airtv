@@ -1,0 +1,10 @@
+Vendor/
+Info.plist
+Shared/
+build/
+ipa/
+build.log
+libraries.txt
+*.xcodeproj
+*.log
+crashes.txt

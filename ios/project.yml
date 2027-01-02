@@ -24,7 +24,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.ios
         PRODUCT_NAME: AirTV
-        MARKETING_VERSION: "0.40"
+        MARKETING_VERSION: "1.50"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]
@@ -84,7 +84,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.airtv.tv
         PRODUCT_NAME: AirTV
         PRODUCT_MODULE_NAME: AirTVForAppleTV
-        MARKETING_VERSION: "0.12"
+        MARKETING_VERSION: "1.50"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: [$(inherited), -ObjC]

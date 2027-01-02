@@ -34,6 +34,8 @@ final class TitleStore {
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var learning: Task<Void, Never>?
     @ObservationIgnored private var details: [TitleID: TitleDetails] = [:]
+    /// Marked shows whose lists of episodes have been asked for, for the tick on their posters.
+    @ObservationIgnored private var asked: Set<TitleID> = []
     /// Not ignored, so that names on the screen follow when an episode's name arrives.
     private var episodes: [String: [EpisodeDetails]] = [:]
 
@@ -98,7 +100,7 @@ final class TitleStore {
         removeKey()
         arranging?.cancel()
         (matches, library, catalogue, isReady) = (Matches(), Library(), Catalogue(), false)
-        (details, episodes, seen, missingLanguages) = ([:], [:], [:], [])
+        (details, episodes, seen, asked, missingLanguages) = ([:], [:], [:], [], [])
         learning?.cancel()
         localCards = []
         matchesFile.delete()
@@ -125,6 +127,8 @@ final class TitleStore {
             catalogue = made
             localCards = home.local.library.cards(made)
             isReady = true
+            // A list that did not arrive is asked for again.
+            asked = []
             if waiting == 0 {
                 home.tv.libraryChanged()
                 home.trakt.sync(after: 5)
@@ -440,6 +444,58 @@ final class TitleStore {
         return catalogue.card(for: video.id)?.kind == .show && catalogue.entry(for: video.id)?.season != nil ? .episode : .video
     }
 
+    // MARK: Marking as watched
+
+    /// What can be marked, from the lists of episodes that have been loaded so far.
+    func marking(_ card: TitleCard, _ range: TitleCard.Range) -> Marking {
+        let id = card.summary?.id
+        return Marking(card, range, home.app.positions, seasons: seasons(id), today: Self.today, canAsk: !key.isEmpty) { season in list(id, season) }
+    }
+
+    /// Marks a title or a part of it, also what is not in TorBox. The lists of episodes are loaded first. Returns what to say when one did not arrive.
+    func mark(_ card: TitleCard, _ range: TitleCard.Range, watched: Bool) async -> String? {
+        if watched, let id = card.ownTitle, id.kind == .show { await loadLists(id, for: range) }
+        let marking = marking(card, range)
+        let files = marking.files(watched: watched)
+        if !files.isEmpty { home.app.mark(files, watched: watched) }
+        guard watched, !marking.isWhole else { return nil }
+        return files.isEmpty ? "The list of episodes could not be loaded, so nothing was marked. Try again in a moment."
+            : "The list of episodes could not be loaded in full, so some episodes were not marked. Try again in a moment."
+    }
+
+    /// Whether the poster has a tick. For a marked show that is not in TorBox, the lists of episodes are loaded when they are not here yet.
+    func isDone(_ card: TitleCard) -> Bool {
+        let id = card.summary?.id
+        if let isDone = card.isDone(home.app.positions, seasons: seasons(id), today: Self.today, episodes: { list(id, $0) }) { return isDone }
+        if let id, !key.isEmpty, asked.insert(id).inserted { Task { await loadLists(id, for: .all) } }
+        return false
+    }
+
+    /// Loads the lists of a show that was started, so that its menus know whether all of it has been watched.
+    func prepareMarks(_ card: TitleCard) async {
+        guard let id = card.ownTitle, id.kind == .show, marking(card, .all).offersUnwatched else { return }
+        await loadLists(id, for: .all)
+    }
+
+    /// Changes when a list of episodes arrives. Reading it makes a view that draws its ticks later follow along.
+    var loadedLists: Int { episodes.count }
+
+    private func seasons(_ id: TitleID?) -> [Int]? { id.flatMap { details[$0] }?.seasons.map(\.number) }
+    private func list(_ id: TitleID?, _ season: Int) -> [EpisodeDetails]? { id.flatMap { episodes[Self.name($0, season)] } }
+
+    private func loadLists(_ id: TitleID, for range: TitleCard.Range) async {
+        let wanted = Marking.seasons(for: range, of: await details(id)?.seasons.map(\.number)) ?? []
+        await withTaskGroup(of: Void.self) { group in
+            for season in wanted { group.addTask { _ = await self.episodeList(id, season: season) } }
+        }
+    }
+
+    /// The date on this device, as The Movie Database writes it.
+    private static var today: String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: .now)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
     // MARK: Names
 
     /// The name of a movie or an episode, or the file's own name when it is not known.
@@ -518,7 +574,11 @@ final class TitleStore {
             details[id] = saved
             return saved
         }
-        guard !key.isEmpty, let new = try? await MovieDatabase(key: key).details(id) else { return saved }
+        guard !key.isEmpty, let new = try? await MovieDatabase(key: key).details(id) else {
+            // An old copy is better than none.
+            details[id] = saved
+            return saved
+        }
         details[id] = new
         file.save(new)
         return new
@@ -550,7 +610,10 @@ final class TitleStore {
             return saved
         }
         guard !key.isEmpty else { return saved }
-        guard let new = try? await MovieDatabase(key: key).episodes(id, season: season) else { return saved }
+        guard let new = try? await MovieDatabase(key: key).episodes(id, season: season) else {
+            if let saved, episodes[name] == nil { episodes[name] = saved }
+            return saved
+        }
         episodes[name] = new
         file.save(new)
         return new

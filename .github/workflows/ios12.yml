@@ -1,0 +1,176 @@
+name: iOS 12
+
+# AirTV for the first iPad Air. Xcode 27 refuses iOS 12, so this one uses Xcode 16.4.
+on:
+  push:
+    branches: ["**"]
+    paths: ["ios12/**", ".github/workflows/ios12.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios12-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-secrets.sh
+      - run: npm ci
+        working-directory: tv
+      - name: Test the WebSocket code against a real server
+        run: |
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/codec" ios12/Link/WebSocketCodec.swift ios12/Checks/codec.swift
+          node ios12/Checks/codec.mjs "$RUNNER_TEMP/codec"
+      - name: Test the MKV code against ffprobe
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg)
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/matroska" ios12/Video/Matroska.swift ios12/Video/HEVCSettings.swift ios12/Checks/matroska.swift
+          ios12/Checks/matroska.sh "$RUNNER_TEMP/matroska" "$RUNNER_TEMP/samples"
+      - name: Test the change to VLC's picture code
+        run: cc -Wall -Werror -Iios12/Engine -o "$RUNNER_TEMP/shader" ios12/Engine/Shader.c ios12/Checks/shader.c && "$RUNNER_TEMP/shader"
+      - name: Test the library, the import and the export
+        run: ios12/Checks/logic.sh
+
+  # The Macs do not wait for `check`, which a slow download server can hold up. It still has to pass.
+  build:
+    # GitHub is often short of its newer Macs, which the simulators need. An older one builds the app just as well.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      # The link and checksum are the ones in VideoLAN's own MobileVLCKit.podspec, at its tag 3.7.5.
+      VLC: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.0-20260922-1512.tar.xz
+      VLC_SHA256: c649c4c47bd065b3a5511746361b5a9066a34033f2df9cbc9454409c0f363b52
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: ios12/Vendor
+          key: vlckit-3.7.4-arm64
+
+      - name: Get the video engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vlc.tar.xz" "$VLC"
+          echo "$VLC_SHA256  $RUNNER_TEMP/vlc.tar.xz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/vlc" ios12/Vendor
+          tar -xf "$RUNNER_TEMP/vlc.tar.xz" -C "$RUNNER_TEMP/vlc"
+          mv "$(find "$RUNNER_TEMP/vlc" -path '*/ios-arm64_armv7_armv7s/MobileVLCKit.framework' -type d)" ios12/Vendor/
+          lipo ios12/Vendor/MobileVLCKit.framework/MobileVLCKit -thin arm64 -output "$RUNNER_TEMP/thin"
+          mv "$RUNNER_TEMP/thin" ios12/Vendor/MobileVLCKit.framework/MobileVLCKit
+          strings -a ios12/Vendor/MobileVLCKit.framework/MobileVLCKit | grep -E '^Lavc[0-9]' | sort -u
+
+      - name: Check that the engine still has the places that the app changes
+        run: |
+          engine=ios12/Vendor/MobileVLCKit.framework/MobileVLCKit
+          otool -Iv "$engine" > "$RUNNER_TEMP/symbols"
+          for name in glShaderSource VTIsHardwareDecodeSupported; do grep " _$name$" "$RUNNER_TEMP/symbols"; done
+          strings -a "$engine" > "$RUNNER_TEMP/strings"
+          for text in 'gl_FragColor = result * FillColor;' 'void main(void) {' 'Coefficients' 'videotoolbox-hw-decoder-only' \
+            'videotoolbox-cvpx-chroma' "device doesn't support HEVC"; do
+            grep -F -m1 -- "$text" "$RUNNER_TEMP/strings" || { echo "FAILED: the engine lacks: $text"; exit 1; }
+          done
+          # Whether VLC has a color conversion of its own. The app's replaces it either way.
+          grep -E -i 'libplacebo|tone-mapping|result = %s' "$RUNNER_TEMP/strings" | sort -u | head -20 || true
+          cc -Wall -Iios12/Engine -dynamiclib -DLIBRARY -framework VideoToolbox -framework CoreMedia -install_name "$RUNNER_TEMP/MobileVLCKit" -o "$RUNNER_TEMP/MobileVLCKit" ios12/Checks/redirect.c
+          cc -Wall -Iios12/Engine -framework VideoToolbox -framework CoreMedia -o "$RUNNER_TEMP/redirect" ios12/Checks/redirect.c ios12/Engine/*.c "$RUNNER_TEMP/MobileVLCKit"
+          "$RUNNER_TEMP/redirect"
+
+      - name: Build
+        working-directory: ios12
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          python3 -I prepare.py
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+          xcodebuild build -project AirTV12.xcodeproj -scheme AirTV12 -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee build.log | grep -E 'error:|warning: .*(iOS|deployment)|BUILD'
+
+      - name: Check that it can open on iOS 12
+        working-directory: ios12
+        run: |
+          app=build/Build/Products/Release-iphoneos/AirTV12.app
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist"
+          find "$app" -type f | while read -r file; do
+            file "$file" | grep -q Mach-O || continue
+            echo "== $file"
+            vtool -show-build "$file" | grep -E 'minos|version|sdk'
+            otool -L "$file"
+          done | tee libraries.txt
+          # These came with iOS 13 or later. Without "weak", iOS 12 would refuse to open the app.
+          if grep -E 'Concurrency|SwiftUI|Combine|CryptoKit' libraries.txt | grep -v weak; then exit 1; fi
+
+      - name: Package
+        working-directory: ios12
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/AirTV12.app ipa/Payload/
+          (cd ipa && zip -qry ../AirTV-iOS12.ipa Payload)
+          ls -lh AirTV-iOS12.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirTV-iOS12-ipa-${{ matrix.mac }}
+          path: ios12/AirTV-iOS12.ipa
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios12-logs-${{ matrix.mac }}
+          path: |
+            ios12/build.log
+            ios12/libraries.txt
+            ios12/build/Build/Products/Release-iphoneos/AirTV12.app.dSYM
+
+      # The app's own connection code, on this Mac, against the TV service.
+      - name: Check the connection to the TV
+        env:
+          CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: |
+          swiftc -parse-as-library -swift-version 5 -o "$RUNNER_TEMP/check" ios12/Link/*.swift ios12/Checks/link.swift
+          (cd tv && npm ci && npm run build)
+          node tv/test/connection.mjs "$RUNNER_TEMP/check"
+
+  # Uses the app on a simulated iPad, with stand-ins for TorBox, The Movie Database and the TV. Simulated devices often hang GitHub's Macs, so this
+  # only runs when it is asked for, by hand or with [screens] in the commit message.
+  screens:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      VLC: https://download.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.0-20260922-1512.tar.xz
+      VLC_SHA256: c649c4c47bd065b3a5511746361b5a9066a34033f2df9cbc9454409c0f363b52
+      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: ios12/Vendor
+          key: vlckit-3.7.4-simulator
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vlc.tar.xz" "$VLC"
+          echo "$VLC_SHA256  $RUNNER_TEMP/vlc.tar.xz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/vlc" ios12/Vendor
+          tar -xf "$RUNNER_TEMP/vlc.tar.xz" -C "$RUNNER_TEMP/vlc"
+          mv "$(find "$RUNNER_TEMP/vlc" -path '*simulator/MobileVLCKit.framework' -type d)" ios12/Vendor/
+      - run: ios12/Checks/screens.sh

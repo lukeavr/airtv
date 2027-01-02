@@ -20,6 +20,7 @@ struct LibraryPosters: View {
     var body: some View {
         WithPerceptionTracking {
             let positions = app.positions
+            let _ = TitleStore.shared.loadedLists
             PosterWall(
                 shape: .grid(minimum: width, maximum: width * 1.5), count: cards.count, end: cards.last?.id, nameLines: 2,
                 colours: PosterColours(scheme, card: cardScheme ?? scheme),
@@ -32,7 +33,7 @@ struct LibraryPosters: View {
     }
 
     private func look(_ card: TitleCard, _ positions: Positions) -> PosterLook {
-        let isDone = card.isDone(positions)
+        let isDone = TitleStore.shared.isDone(card)
         var share: Double?
         if card.kind == .movie, let record = card.record(positions), !record.watched, record.position >= 1 { share = record.share }
         return PosterLook(
@@ -56,6 +57,7 @@ struct ExplorePosters: View {
     var body: some View {
         WithPerceptionTracking {
             let positions = app.positions
+            let _ = TitleStore.shared.loadedLists
             let catalogue = TitleStore.shared.catalogue
             PosterWall(
                 shape: shape, count: titles.count, end: titles.last?.id, nameLines: 3, colours: PosterColours(scheme, card: cardScheme ?? scheme),
@@ -81,7 +83,7 @@ struct ExplorePosters: View {
     private func look(_ title: TitleSummary, _ catalogue: Catalogue, _ positions: Positions) -> PosterLook {
         let card = card(title, catalogue)
         let isInTorBox = !card.entries.isEmpty || catalogue.known.contains(title.id)
-        let isWatched = isInTorBox && card.isDone(positions)
+        let isWatched = TitleStore.shared.isDone(card)
         let seasons = title.id.kind == .show ? card.seasons.count : 0
         let detail = [title.year.map { String($0) }, seasons > 0 ? (seasons == 1 ? "1 season" : "\(seasons) seasons") : nil, isInTorBox ? "In TorBox" : nil]
             .compactMap { $0 }.joined(separator: ", ")
@@ -121,18 +123,20 @@ private struct PosterMenu {
         if let streams = StremioChoice.of(card, place: place), StremioStore.shared.isReady {
             choices.append(action("Stremio Addons", "sparkles") { choose(streams) })
         }
-        if !card.entries.isEmpty {
-            let isWatched = card.isWatched(.all, app.positions)
-            if !isWatched { choices.append(action(card.markName(.all, "watched"), "checkmark.circle") { mark(true) }) }
-            if isWatched || card.hasStarted(.all, app.positions) { choices.append(action(card.markName(.all, "unwatched"), "circle") { mark(false) }) }
-            if showsMatch, !TitleStore.shared.key.isEmpty {
+        if card.canMark {
+            let marking = TitleStore.shared.marking(card, .all)
+            if marking.offersWatched { choices.append(action(card.markName(.all, "watched"), "checkmark.circle") { mark(true) }) }
+            if marking.offersUnwatched { choices.append(action(card.markName(.all, "unwatched"), "circle") { mark(false) }) }
+            if showsMatch, !card.entries.isEmpty, !TitleStore.shared.key.isEmpty {
                 choices.append(action(card.summary == nil ? "Find this title" : "Change this title", "magnifyingglass") { navigation.matching = card })
             }
         }
         return choices.isEmpty ? nil : UIMenu(children: choices)
     }
 
-    private func mark(_ watched: Bool) { app.mark(card.files(toMark: .all, watched: watched, app.positions), watched: watched) }
+    private func mark(_ watched: Bool) {
+        Task { if let notice = await TitleStore.shared.mark(card, .all, watched: watched) { app.notice = notice } }
+    }
 
     private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> UIAction {
         UIAction(title: title, image: UIImage(systemName: symbol)) { _ in run() }
