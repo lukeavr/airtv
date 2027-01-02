@@ -1,10 +1,17 @@
 # AirTV functional spec
 
-29 Dec 2026 · @Luke
+2 Jan 2027 · @Luke
 
-**Version 15.12 (1.0 approved)**
+**Version 15.13 (1.0 approved)**
 
-This spec sets out exactly what the first release of AirTV does and how it is built. It is written against version 15.10 of the [AirTV design document](https://claude.ai/artifact/FTKuWRpyaMHf18WhEDC6dU). You approved it on 25 Dec 2026, and the build follows it.
+This spec sets out exactly what AirTV does and how it is built. It is written against version 15.11 of the [AirTV design document](AirTV%20design%20document.md). You approved version 1.0 on 25 Dec 2026, and the build follows it.
+
+**What it describes.** Version 1.50 of every app. On 2 Jan 2027 the branch `main` held 0.40 (Apple TV 0.12, LG TV 0.16.0). Two parts were built but not merged, and waited for your test:
+
+- Marking what is not in TorBox as watched: [pull request 13](https://github.com/lukeavr/airtv/pull/13)
+- The iOS 12 app: [pull request 9](https://github.com/lukeavr/airtv/pull/9)
+
+Unless a section says otherwise, “iPad and iPhone” means the app for iOS 27. What differs on older iPads is under [Older iPads](#older-ipads).
 
 ## Points to review
 
@@ -25,12 +32,17 @@ Pairing takes two short steps the first time: the TV asks you to allow the conne
 | Part | Identifier | Built with |
 | --- | --- | --- |
 | iOS and iPadOS app | `app.airtv.ios`, link scheme `airtv` | Swift and SwiftUI, Xcode 27, minimum iOS and iPadOS 27.0 |
-| iOS player | Package product `MPVKit` | [Streamyfin’s build of MPVKit](https://github.com/streamyfin/MPVKit), release `1.1.1-av1`, pinned by its checksum. It contains mpv 0.42.0 and FFmpeg 9.1. |
-| TV app | `app.airtv.tv` | TypeScript, no framework, bundled for Chrome 87 |
-| TV service | `app.airtv.tv.service` | TypeScript, bundled for Node.js 12.21 |
-| Repository | `lukeavr/airtv`, public | Folders `ios`, `tv/app`, `tv/service`, `shared` |
+| iPadOS 16 app | The same as the iOS app | Made from `ios/` by `ipados16/prepare.py` at each build. Xcode 26, minimum 16.6. [swift-perception](https://github.com/pointfreeco/swift-perception) 2.0.11 in place of Observation |
+| iOS 12 app | `app.airtv.ios12` | Swift and UIKit, Xcode 16.4, minimum 12.2, 64-bit only. Rules copied from `ios/` by `ios12/prepare.py`. VideoLAN’s MobileVLCKit 3.7.4 |
+| Apple TV app | `app.airtv.tv` | A second target in `ios/project.yml`. Swift and SwiftUI, minimum tvOS 26.0. The iOS app’s rules, services and player |
+| iOS player, also for iPadOS 16 and the Apple TV | Package product `MPVKit` | [Streamyfin’s build of MPVKit](https://github.com/streamyfin/MPVKit), release `1.1.1-av1`, pinned by its checksum. It contains mpv 0.42.0 and FFmpeg 9.1. |
+| LG TV app | `app.airtv.tv` | TypeScript, no framework, bundled for Chrome 87 |
+| LG TV service | `app.airtv.tv.service` | TypeScript, bundled for Node.js 12.21 |
+| Repository | `lukeavr/airtv`, public | Folders `ios`, `ios/AppleTV`, `ipados16`, `ios12` (pull request 9), `tv/app`, `tv/service`, `shared` |
 
-The TV service uses three packages, all plain JavaScript as [LG requires](https://webostv.developer.lge.com/develop/guides/js-service-basics): `ws` 8.x for the connection, `multicast-dns` 7.x for discovery, and `node-forge` 1.x to create its certificate. Exact versions are fixed in the lock file.
+Every app has the same version number from 1.50 on. An app that a version does not change skips it.
+
+The LG TV service uses three packages, all plain JavaScript as [LG requires](https://webostv.developer.lge.com/develop/guides/js-service-basics): `ws` 8.x for the connection, `multicast-dns` 7.x for discovery, and `node-forge` 1.x to create its certificate. Exact versions are fixed in the lock file.
 
 This build has the same mpv as the original MPVKit 1.1.1, plus an output that draws into Apple’s own video layer, which picture in picture needs. It is made for the Streamyfin app, which uses it for the same purpose. Pinning one version keeps it predictable. If it fails its test, the fallback is the original MPVKit 1.1.1, used up to build 0.5. The player sits behind one internal interface so it can be replaced without touching the screens.
 
@@ -92,7 +104,7 @@ A file’s permanent ID in AirTV is its type, download ID and file ID, for examp
 - **On opening the app** and on returning after more than 10 minutes, AirTV shows the saved list at once and then loads a new one.
 - **On pulling down,** it adds `bypass_cache=true` to ask for a fresh copy. This is limited to once every 30 seconds.
 - **The three lists load side by side.** If one fails, its saved items stay visible and a message names the list that failed.
-- **A download that has gone** is removed only after its list loads fully. Its watch position is kept for 90 days.
+- **A download that has gone** is removed only after its list loads fully. Its watch position is kept for 90 days. A watched mark on something that never had a file in TorBox is kept for good.
 
 ### Links
 
@@ -161,9 +173,9 @@ The title is made from the file name in this order:
 | --- | --- |
 | Saved | Every 5 seconds while playing, and on pause, skip, stop, close or handoff |
 | Appears in Continue Watching | After 60 seconds of a video, until it is watched. A watched video returns once more than 60 seconds of it have been played again, and resumes at the place reached this time. Skips do not count as playing, and the last 10% still counts as watched. |
-| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour on the iPad, iPhone and Apple TV, with a frosted border through which the picture shows, amber with a black border on the LG TV. A show’s poster gets this once every episode you have is watched. |
+| Watched | At 90% of its length. It leaves Continue Watching and starts from the beginning next time. Its picture is darkened, with a tick at the top right: in the accent colour on the iPad, iPhone and Apple TV, with a frosted border through which the picture shows, amber with a black border on the LG TV. A show’s poster gets this once every episode you have is watched. For a show that is not in TorBox, that is every episode that has come out, without the specials. |
 | Order | Most recently watched first, up to 20 videos |
-| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
+| Remove or mark by hand | Touch and hold an episode, movie, title card or video, or hold OK on the TV: Mark as watched, Mark as unwatched, Remove from Continue Watching. An episode also has Mark all up to here as watched. An episode in Continue Watching also has **Play from the beginning** and **Go to show**, then **TorBox**, **Stremio Addons** and the rest of the menu; a movie card has **Play from the beginning**, **TorBox**, **Stremio Addons** and the rest. Tapping or holding the season’s name, or holding OK on it on the TV, marks the season or everything up to its end. A title card marks the whole show. A show then carries on after the last episode marked as watched, or at the first one marked as unwatched. Specials are kept apart. What is not in TorBox can be marked in the same places. A season or a show takes every episode that has come out by The Movie Database’s dates, whether or not it is in TorBox; specials outside TorBox are left out of a whole show. If the list of episodes cannot be loaded, AirTV says that not everything was marked. The TV and the iPad share the marks at once while they are connected. A mark as watched also adds a play to Trakt with the current date and time (see Trakt). |
 
 A position record holds the file ID, title, folder, position, length, watched mark, whether it was marked as watched by hand, the time it changed and the device name. When two devices differ, the most recent change wins. Each device compares clocks when it connects, so a wrong clock on the TV does not cause mistakes.
 
@@ -245,7 +257,7 @@ The Library shows one of two lists. The **local library** has the movies and sho
 - **Adding.** **Add to Library** is directly below Play in the menu of a movie, show or episode, and at the top of a menu without Play. A title’s page also has it as a button. It becomes **Remove from Library** once the title is there. Adding a title from an episode adds the whole show. Only titles of The Movie Database can be added.
 - **Nothing changes in TorBox**, and nothing is downloaded.
 - **What it uses.** Sorting, filters, Recently added and search use the chosen library. Date added is when the title was added to it. Folders always shows TorBox. Continue Watching, Trakt and next episodes are the same in both.
-- **Files.** A title that is also in TorBox keeps its files, marks and progress. Another one plays through the Stremio addons, and cannot be marked as watched.
+- **Files.** A title that is also in TorBox keeps its files, marks and progress. Another one plays through the Stremio addons, and can be marked as watched in the same way.
 - **What is saved** for each title: its number, when it was added or removed, name, year, genres, score, picture paths, language and themes. The description is looked up when its page opens.
 - **Sharing.** A main TV and the devices linked to it have the same local library. Each keeps a copy that works by itself. When they connect, both send everything they have. For each title, whatever was done last counts, so a removed title is remembered for a year. Two times within 5 seconds count as the same action.
 - **Clear saved data** empties it on that device, and it comes back from the main TV if that one is added again. Forgetting the last device empties it on the TV.
@@ -277,7 +289,7 @@ Explore shows titles from The Movie Database, whether or not you have them. It n
 | Rows | Movies and TV shows people are watching; Because you watched, for the last two titles; In cinemas; New to watch at home, released in the last 90 days in the United States; Coming soon, in the next 120 days; New episodes this week; Highest rated movies and TV shows; Hidden gems, rated 7.3 or higher by 150 to 900 people. A row opens as a full list. |
 | Movies and TV shows | Every title, most popular first, by genre, decade back to the 1920s, theme from a fixed list of 34, lowest rating with at least 50 votes, and language |
 | Search bar | Movies and TV shows by name, a moment after you stop typing. People are left out. |
-| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Nothing else is marked on the card. Every title card on the Explore page is the same size. The name takes up to three lines and wraps, and the details sit directly below its last line, so shorter names leave blank space below the details: the year, the number of seasons when known, and “In TorBox” when present. Library cards are unchanged. No extra requests are made to The Movie Database for this. |
+| Marks | A play symbol and “In TorBox” on the titles you have, shown at the top right of the picture. Watched titles have the tick instead, also when they are not in TorBox. Every title card on the Explore page is the same size. The name takes up to three lines and wraps, and the details sit directly below its last line, so shorter names leave blank space below the details: the year, the number of seasons when known, and “In TorBox” when present. Library cards are unchanged. The Movie Database is only asked for the episodes of a show that is not in TorBox and has watched episodes. |
 
 - **A title you have** opens its usual page, where it plays.
 - **A title you do not have** opens the same page with Play through the Stremio addons when any are added, or “Not in TorBox” when none are. Its seasons, episodes, cast and trailer are shown.
@@ -399,6 +411,7 @@ The approved [mockups](https://claude.ai/artifact/YTMkrrCEsg7rNyBcDGZ2ME) set th
 - **At the end,** Play next appears if there is another episode, or another video in the same folder in name order. Nothing starts by itself. Without one, the player closes after 5 seconds.
 - **Locking the device or a phone call** pauses and saves, also in the small window. The video stays paused when you return. The one exception is when AirTV itself opens Shortcuts to wake the TV. When you press play again, in the app or in the small window, AirTV first takes back the video chip that iOS removed on locking, so that HDR colours stay right.
 - **Headphones unplugged** pauses the video.
+- **Live streams from Twitch,** also on the Apple TV: a request without an answer is given up after 4 seconds and made again. About 11 seconds are kept ready. When nothing new has come for 10 seconds and nothing is left, the stream is opened again, for up to 30 seconds, with the last picture on the screen.
 - **Mobile data.** The iPhone asks once: **Stream over mobile data?** Your answer is saved and can be changed in Settings. If you decline, videos do not start without Wi-Fi.
 
 **Skip buttons.** From build 0.16, a button appears during a recap, intro, preview or credits. Not every title has them. The times come from four places, best first:
@@ -572,6 +585,68 @@ The first page has three groups: TorBox, Movie and show details, Trakt and Strem
 
 Every control has a spoken label and is at least 44 by 44 points. Text grows with the system setting, and lists reflow rather than cut off. Reduce Motion, Reduce Transparency and Increase Contrast are followed. The scrub bar moves in 10-second steps with VoiceOver.
 
+## Older iPads
+
+Two apps bring AirTV to iPads that cannot have iOS 27. They use the same TorBox key, messages, profiles and watch history, and take the same settings file.
+
+### iPadOS 16
+
+For iPads that stop at iPadOS 16. Tested on the first 12.9-inch iPad Pro with iPadOS 16.7. It is the whole app for iOS 27, made from its code, with these differences:
+
+| Subject | On iPadOS 16 |
+| --- | --- |
+| Liquid Glass | A plain blur, with a dark background over a video |
+| Foreign titles | Not translated |
+| Posters in the Library and Explore | Drawn by UIKit and used again while scrolling. Every row of the Library has room for two lines of name. The tick has a plain border |
+| Touch and hold in lists | The menu is ready a moment after scrolling stops |
+| Player menus | Always on a dark background |
+| Player buttons | The whole room of a button takes the touch. The first tap on the picture shows the controls at once. The close button pauses and closes on the first tap, also just beside it |
+| Picture in picture | A window that AirTV fills itself, without pause and skip: pause from Control Centre or go back to AirTV. Touch and hold the button to try iPadOS’s own window, which stayed empty in the tests. If AirTV closes right after the small window is offered, the next start leaves it out and uses iPadOS’s own |
+| Get Wallpaper in Shortcuts | Not connected to Set AirTV Background by itself |
+| Problem report | Also has late pictures while scrolling, the state of the small window, taps on the close button, and why AirTV closed by itself |
+
+### iOS 12
+
+For the first iPad Air, which stops at iOS 12.5.8. Its screens and player are its own. It is an ordinary app for iPhones with a 64-bit chip too, but has only been tried on that iPad. It installs beside the old test app.
+
+| Subject | On iOS 12 |
+| --- | --- |
+| Places | Library, Explore, Folders and Settings in a tab bar, with a bar above it while the TV plays |
+| Library | Posters, Continue Watching, search, sorting, movies or shows, and the TorBox or local library. It starts with the TorBox library. **Add to local library** is under More on a title’s page |
+| Watched marks | As in the other apps. Touch and hold a poster; seasons and shows are under More, episodes under their three dots |
+| Look | Dark to start with, or light, because iOS 12 has no dark mode. Accent, and a wallpaper with frosting |
+| Plays here | Up to 1080p: H.264 in 8 bits, and HEVC in 8 and 10 bits. HDR10 and HLG are converted for an ordinary screen |
+| Warns first | 4K HEVC, 10-bit H.264 and Dolby Vision profile 5. The warning has **Play on** the TV, when one is added, **Play here anyway** and **Cancel**. 4K HEVC showed no picture on the iPad Air |
+| Skips | Buttons for 10 seconds back and forward. There is no double tap. Several skips in a row become one, sent 0.4 seconds after the last, and the next waits until the player has arrived |
+| Sleep, or leaving the app | The player lets go of the video. Play opens it again at the same place |
+| Subtitles | In the video, separate SRT files, and English ones found online |
+| Skip buttons and next episode | As in the other apps, also through an addon |
+| Trakt and Stremio addons | As in the other apps |
+| The TV | Pairing, profiles, handing over in both directions, the remote and watch history. The LG TV is woken by the network-wide signal itself, with the hardware address typed in on the TV’s page in Settings |
+| Export and import | The same file, also by AirDrop |
+| **Not there** | Switching on an Apple TV, YouTube, Twitch, control between iPhones and iPads, picture in picture, and the video on the lock screen |
+
+**How it plays.** VLC asks whether the chip can decode HEVC and skips Apple’s decoder if not. On iOS 12 Apple’s decoder also works without the chip, so the app answers yes. VLC’s own conversion of HDR colours is replaced by AirTV’s. Both are done while the app runs, and the build stops when a new version of VLC no longer has those places.
+
+| Measured on the first iPad Air | Result |
+| --- | --- |
+| HEVC 1080p, 8 and 10-bit, and H.264 1080p | Smooth: every picture shown, for 4 minutes with 10-bit HEVC |
+| HEVC 1080p with VLC’s own decoder | 63 to 100% of the pictures shown in each minute |
+| HEVC 4K 10-bit, Apple’s decoder | 0.56 to 1.04 times the speed needed |
+
+### Tests for the older iPads
+
+The acceptance tests apply to them too, for what they have. These are for what is different.
+
+| ID | Do this | Passes when |
+| --- | --- | --- |
+| B1 | iPadOS 16: play a video, tap picture in picture, then go to the Home Screen during another | The small window shows the video both times, and opens by itself the second time |
+| B2 | iPadOS 16: tap the X while playing, and again while paused | The player closes on the first tap |
+| B3 | iPadOS 16 and iOS 12: hand a video to the Apple TV, use the remote, and bring it back | It carries on at the same place each time |
+| B4 | iOS 12: mark a season as watched, then look at the show’s page | The episodes have the mark, and the page still has its Play button |
+| B5 | iOS 12, plugged in: tap skip quickly several times, then press the sleep button, wake the iPad and tap Play | One jump to the right place, and the video carries on where it was |
+| B6 | iOS 12: open a 4K HEVC video | The warning offers the TV first |
+
 ## Connecting to the TV
 
 The iPad uses two connections. LG’s own remote connection opens AirTV and changes the volume. AirTV’s own encrypted connection carries everything else.
@@ -620,6 +695,8 @@ Profiles are only on the LG TV and the Apple TV. Each has its own local library 
 - It gets `matches` (which files belong to which titles) and `choices` (languages and hidden files) instead of `library`, and reads TorBox by itself.
 - **Switch on and open from here** in Settings asks the Apple TV for a code of four digits once. After that, a handoff wakes it, opens AirTV and waits up to 30 seconds for it. The volume in the remote uses the same connection.
 - Without that, AirTV has to be open on the Apple TV, and the app says so.
+- When a video starts, AirTV asks the TV for its frame rate and HDR, if Match Content is on in the Apple TV’s settings. It waits up to 6 seconds for the picture to come back.
+- **Last crash.** If AirTV closed by itself, Settings shows this line the next time, with where it happened. It has no titles, links or keys.
 
 ### Is the TV on?
 
@@ -658,7 +735,7 @@ If you leave AirTV while the TV wakes, the video carries on in picture in pictur
 
 ## Handoff
 
-![Diagram: The iPad keeps playing until the TV starts (handoff · from the tap to the remote)](images/chart-4e7b7a94e3ba80e1.png)
+**The iPad keeps playing until the TV starts:**
 
 + You tap the TV; tracks checked
 + Is the TV on?
@@ -934,13 +1011,19 @@ AirTV first asks Trakt whether anything has changed, and reads only new plays. U
 
 | Build | Runs on | Steps | Result |
 | --- | --- | --- | --- |
-| iOS | GitHub’s [`xcode-27` runner](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) | Create the project with XcodeGen, build unsigned for devices | `AirTV.ipa` for Sideloadly |
-| TV | GitHub on Linux | Check types, run tests, package with LG’s `ares-package` | `airtv.ipk` and an install script for SSH |
+| iOS (`ios.yml`) | GitHub’s [`xcode-27` runner](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) | Create the project with XcodeGen, build unsigned for devices, test the rules on Linux | `AirTV.ipa` for Sideloadly, and `AirTV-AppleTV.ipa` for atvloadly |
+| Apple TV (`appletv.yml`) | `macos-26`, which is free more often | Builds only the Apple TV app, and fails without AVKit | `AirTV-AppleTV.ipa` |
+| Apple TV player (`appletv-player.yml`) | `macos-26` | Plays a sample in a simulated Apple TV, chosen there and handed over | Pass or fail |
+| iPadOS 16 (`ipados16.yml`) | `macos-26-intel` | `prepare.py`, then a check for what iPadOS 16 lacks, then the build | `AirTV-iPadOS16.ipa` |
+| iOS 12 (`ios12.yml`, pull request 9) | `macos-15-intel`; `macos-15` for the simulator | `prepare.py`, checks of the engine, the build, a check that iOS 12 can open it, and the connection to the TV service | `AirTV-iOS12.ipa` |
+| LG TV (`tv.yml`) | GitHub on Linux | Check types, run tests, package with LG’s `ares-package` | `airtv.ipk` and an install script for SSH |
+| Connection (`connection.yml`) | `xcode-27` | The iPad’s connection code against the TV service | Pass or fail |
 
-- Both run on every change to the main branch and on request. Results are kept for 30 days, and tagged versions are kept as GitHub releases.
+- Each runs when its own files change, and on request. `[skip ci]` in a commit message starts none. The iPadOS 16 app does not build by itself after a change in `ios/`: start it by hand. The simulated iPads for iOS 12 run only by hand or with `[screens]` in the message.
+- Results are kept for 30 days, and tagged versions are kept as GitHub releases.
 - Tests use made-up library data. No key, link or home address is stored in the repository or in GitHub.
 - A check on every change searches for anything that looks like a key, a link with a token or a home network address, and fails the build if it finds one.
-- Screenshots cover the mockup screens on a simulated iPad and iPhone, in light and dark, and at the largest text size.
+- The iOS app’s screenshots on a simulated iPad and iPhone run only by hand or for a tag, because the simulator hangs GitHub’s Macs.
 
 **iOS permissions.** The app declares local network use, the Bonjour types `_airtv._tcp` and `_airtv-device._tcp`, the `airtv` link scheme, notifications, playing sound in the background (for picture in picture and the backup wake method) and permission to open `shortcuts` links. It uses Apple’s Network framework for both TV connections. Finding the TV through Bonjour [does not need Apple’s special permission](https://developer.apple.com/forums/thread/803362), so a free account is enough.
 
@@ -1131,13 +1214,21 @@ The first release is ready when all of these pass on your iPad, iPhone and TV.
 | A169 | During a Twitch stream, switch Wi-Fi off for 5 seconds and on again, then for 25 seconds | After 5 seconds the stream carries on. After 25 seconds the last picture stays until the stream is back |
 | A170 | On the Apple TV, start a TorBox video, then hand one over from the iPad and one from the iPhone. Include a video with subtitles on and one in HDR, with Match Content on and off in the Apple TV's settings | Each plays with picture and sound, and AirTV stays open |
 | A171 | If AirTV closes by itself on the Apple TV, open it again and go to Settings, Last crash | The page shows where it happened. Without a crash, the line is not there |
+| A172 | On the iPhone, iPad, Apple TV and LG TV, hold a movie in Explore that is not in TorBox and choose Mark as watched | The poster gets the tick. The other devices show it too, and Trakt gets one play |
+| A173 | Hold a show in Explore that is not in TorBox and choose Mark show as watched, then open it | Every episode that has come out has the tick, and none that is still to come. Specials have none. The poster has the tick |
+| A174 | On that page, mark an episode as unwatched, then hold a later one and choose Mark all up to here as watched. Do the same with a season | The ticks follow, also on the other devices. The poster has the tick only when all are watched |
+| A175 | Mark a season as watched of which TorBox has only some episodes | All its episodes that have come out have the tick |
+| A176 | With the iPad offline, mark a show as watched that was never opened | AirTV says that nothing was marked |
 
 ## Version history
 
 This document follows the same numbering as the design document. Drafts are 0.1, 0.2 and so on, and your approval makes it 1.0.
 
+The handover of 2 Jan 2027 completed 15.13 before it was merged: it added Older iPads with B1 to B6, the Apple TV’s Last crash, how live streams wait, the list of builds, and what is merged.
+
 | Version | Date | What changed | Reason |
 | --- | --- | --- | --- |
+| 15.13 | 29 Dec 2026 | Version 1.50 of every app. Titles, seasons and episodes that are not in TorBox can be marked as watched. A172 to A176 added. | You asked for it |
 | 15.12 | 29 Dec 2026 | Apple TV: videos play, and Settings shows the last crash. A170 and A171 added. | Your report that the Apple TV app closes when a video starts |
 | 15.11 | 29 Dec 2026 | Live streams that ask again after 4 seconds, keep 11 seconds ready, and keep their last picture while they are opened again. A168 and A169 added. | Your problem report on build 0.39 |
 | 15.10 | 29 Dec 2026 | Light cards in every list in light mode. A166 and A167 added. | Your notes on build 0.38 |

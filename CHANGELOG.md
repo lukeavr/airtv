@@ -27,6 +27,19 @@ A170 and A171 in the functional spec.
 
 Luke tested 0.12 on the Apple TV on 29 December 2026: it works correctly. Last crash in Settings has not been seen there, because nothing crashed.
 
+## AirTV for iOS 12 (test app 0.3, then 1.0 to 1.1.2 and 1.50)
+
+**Not in `main` yet:** it is on `claude/project-thread-ujc5jf`, [pull request 9](https://github.com/lukeavr/airtv/pull/9). What each version changed, and the measurements, are in `ios12/README.md` there.
+
+- **New:** AirTV for the first iPad Air, which stops at iOS 12.5.8. The screens are UIKit and the player is VLC. The rules are copied from `ios/` at each build.
+- **0.3 (test app):** HEVC through Apple's decoder inside VLC, and AirTV's own conversion of HDR colours. Luke's test: 1080p is smooth and its HDR colours look perfect. 4K HEVC has no picture on the iPad.
+- **1.0:** library, title pages, player, the TV, import and export. Luke's test: closing a video froze the app. The import worked.
+- **1.0.1:** the engine stops in the background. Luke's test: closing and skipping work.
+- **1.1:** Explore, Stremio addons, Trakt, English subtitles from the internet, skip buttons and wallpapers.
+- **1.1.1:** the player answers the first tap. Luke's test: signing in to Trakt works. The iPad restarted while skipping and waking, which stopped when it was plugged in, so its battery is the likely cause.
+- **1.1.2:** quick skips become one, and the video is let go when the iPad sleeps.
+- **1.50:** titles outside TorBox can be marked as watched. Not tested by Luke yet.
+
 ## AirTV for iPadOS 16 (0.37 and later)
 
 ### What changed
@@ -91,7 +104,7 @@ Luke tested 0.12 on the Apple TV on 29 December 2026: it works correctly. Last c
 
 ### What has not run on a device
 
-Playing to and controlling a TV, and the smoother scrolling. Luke has not said how each video format plays.
+Playing to and controlling a TV. Luke has not said how each video format plays. Luke tested 0.40 (12) on 29 December 2026: it works. Nothing was said about picture in picture or the close button by name.
 
 ## Twitch pauses on the iPad (0.40)
 
@@ -300,7 +313,7 @@ A140 to A143 in the functional spec.
 
 ### What has not run on a device
 
-All of it. It has not been compiled with Apple's tools yet, because that needs a Mac build.
+All of it. Luke tested 0.35 on 29 December 2026 and had no notes on this.
 
 ## Volume buttons, lock screen and quality for YouTube on the TV (0.35)
 
